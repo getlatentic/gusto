@@ -60,21 +60,7 @@ func Converse(in io.Writer, out io.Reader, turn Turn, keep func(line string) err
 	if err != nil {
 		return Ended{Session: session}, err
 	}
-	prompting := make(chan struct{})
-	defer close(prompting)
-	if turn.Stop != nil {
-		go func() {
-			select {
-			case <-turn.Stop:
-				c.cancel(session)
-			case <-prompting:
-			}
-		}()
-	}
-	answer, err := c.call("session/prompt", map[string]any{
-		"sessionId": session,
-		"prompt":    []map[string]string{{"type": "text", "text": turn.Brief}},
-	})
+	answer, err := prompt(c, session, turn)
 	if err != nil {
 		return Ended{Session: session}, err
 	}
@@ -83,6 +69,42 @@ func Converse(in io.Writer, out io.Reader, turn Turn, keep func(line string) err
 	}
 	_ = json.Unmarshal(answer, &ended)
 	return Ended{Session: session, Stop: ended.StopReason}, nil
+}
+
+// prompt sends the brief and waits for the turn to end. An agent drops a cancel it reads before the prompt it targets,
+// so the stop is watched for only once the prompt is written, and a turn stopped before then is never prompted.
+func prompt(c *conn, session string, turn Turn) (json.RawMessage, error) {
+	if stopped(turn.Stop) {
+		return json.RawMessage(`{"stopReason":"cancelled"}`), nil
+	}
+	id, err := c.request("session/prompt", map[string]any{
+		"sessionId": session,
+		"prompt":    []map[string]string{{"type": "text", "text": turn.Brief}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if turn.Stop != nil {
+		prompting := make(chan struct{})
+		defer close(prompting)
+		go func() {
+			select {
+			case <-turn.Stop:
+				c.cancel(session)
+			case <-prompting:
+			}
+		}()
+	}
+	return c.answer("session/prompt", id)
+}
+
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
 }
 
 // continuing is how an agent can take up a session it held before. The
