@@ -84,6 +84,7 @@ export function conversationOf(
     Mentions: null,
     Names: null,
     Stream: null,
+    Live: null,
     Version: "1",
     Headcount: 2,
     Settings: {

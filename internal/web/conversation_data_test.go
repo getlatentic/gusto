@@ -27,6 +27,7 @@ type conversationJSON struct {
 	Hint              string
 	Mentions          []mentionable
 	Names             []string
+	Live              *liveChannel
 	Stream            *liveStream
 	Version           string
 	Headcount         int

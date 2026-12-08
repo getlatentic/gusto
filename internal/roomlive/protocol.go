@@ -7,8 +7,9 @@
 // socket are carried out by the same code as the page's own routes.
 //
 // A room has two channels. The stream, room:<id>, is durable and positioned: it carries what happened, each turn or note as the
-// same JSON the page's snapshot of the conversation gives, built once for everybody, in the order it was logged. The other, live:<id>, is ephemeral: who is here and who is
-// typing. Nothing on it is ever logged.
+// same JSON the page's snapshot of the conversation gives, built once for everybody, in the order it was logged. The other, live:<id>, is ephemeral: who is here, who is
+// typing, and what each reply still being written is doing. Nothing on it is ever logged. A conversation with one agent, which
+// is not a room, has the live channel alone, for its reply being written.
 package roomlive
 
 import (
@@ -27,7 +28,7 @@ const (
 // StreamChannel is the durable channel of a room's events.
 func StreamChannel(room string) string { return streamPrefix + room }
 
-// LiveChannel is the ephemeral channel of a room: presence and typing.
+// LiveChannel is the ephemeral channel of a room or a conversation: presence, typing and replies being written.
 func LiveChannel(room string) string { return livePrefix + room }
 
 // channelRoom splits a channel into its room, and says whether it is a stream or the live channel.
@@ -65,6 +66,9 @@ const (
 // The types of frame on a room's live channel.
 const (
 	FrameTyping = "typing"
+	// FrameReply is what a reply still being written has done so far. The server publishes it when that changes, and everything
+	// again when somebody new starts watching, so a page needs no request of its own while its socket is up.
+	FrameReply = "reply"
 )
 
 // Frame is a message on a room's stream, as the browser receives it.

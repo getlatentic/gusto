@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react"
+import { useMemo } from "react"
 
 import { Notice } from "@/components/page"
 import { pending, typingWords } from "@/domain/live-room"
@@ -6,44 +6,39 @@ import { useArrivals } from "@/motion/use-arrivals"
 import { RunningReply } from "@/pages/conversation/running-reply"
 import { TurnItem } from "@/pages/conversation/turn-item"
 import type { ConversationData, TurnView } from "@/pages/conversation/types"
-import { useProgress } from "@/pages/conversation/use-progress"
+import { useFollowEnd } from "@/pages/conversation/use-follow-end"
+import { useRoomProgress } from "@/pages/conversation/use-live-reply"
+import { useTypists } from "@/pages/conversation/use-room-live"
 import { withBase } from "@/lib/base"
 
-// The page keeps following the end of the conversation while the person is within this many pixels of it.
-const followWithin = 96
-
-// TurnList is the conversation so far, newest last. It opens at the end, and stays there as turns come in, unless the person
-// has scrolled up to read.
+// TurnList is the conversation so far, newest last. It opens at the end, and stays there as turns come in and as a reply being
+// written grows, unless the person has scrolled up to read.
 export function TurnList({
   page,
   turns,
-  typing,
   failed,
   onStarter,
 }: {
   page: ConversationData
   turns: TurnView[]
-  typing: string[]
   failed: string
   onStarter: (said: string) => void
 }) {
-  const region = useRef<HTMLDivElement>(null)
+  const { region, content, onScroll } = useFollowEnd()
   useArrivals(
     region,
     turns.map((turn) => turn.ID)
   )
-  const following = useRef(true)
-  const progress = useProgress(page.Path, page.Instance.Room && pending(turns))
+  const progress = useRoomProgress(page, page.Instance.Room && pending(turns))
   const last = turns[turns.length - 1]
-  // Keeping the end in view is the page's layout following its content, which only an effect can do.
-  useLayoutEffect(() => {
-    const at = region.current
-    if (at && following.current) at.scrollTop = at.scrollHeight
-  }, [turns.length, last?.ID, last?.Done, page.Waiting])
-  const words = typingWords(typing)
   const running = !page.Instance.Room && page.Waiting
   // The reply being written is drawn in its own turn, under the agent's name, when that turn is on the page.
   const replying = running && last && !last.Done ? last.ID : ""
+  const since = replying && last.Started ? last.Started * 1000 : undefined
+  const live = useMemo(
+    () => <RunningReply page={page} inTurn since={since} />,
+    [page, since]
+  )
   return (
     <div
       ref={region}
@@ -51,13 +46,9 @@ export function TurnList({
       aria-label="Conversation"
       tabIndex={0}
       className="relative overflow-y-auto px-6 py-8 focus-visible:-outline-offset-2 max-nav:px-4 max-nav:py-6"
-      onScroll={(event) => {
-        const at = event.currentTarget
-        following.current =
-          at.scrollHeight - at.scrollTop - at.clientHeight < followWithin
-      }}
+      onScroll={onScroll}
     >
-      <div className="mx-auto max-w-208">
+      <div ref={content} className="mx-auto max-w-208">
         {failed && <Notice>{failed}</Notice>}
         {turns.length > 0 ? (
           <ol aria-label="Messages" className="m-0 list-none p-0">
@@ -66,11 +57,7 @@ export function TurnList({
                 <TurnItem
                   turn={turn}
                   progress={progress[turn.ID]}
-                  live={
-                    turn.ID === replying ? (
-                      <RunningReply page={page} inTurn />
-                    ) : undefined
-                  }
+                  live={turn.ID === replying ? live : undefined}
                 />
               </li>
             ))}
@@ -79,20 +66,28 @@ export function TurnList({
           !running && <Empty page={page} onStarter={onStarter} />
         )}
         {running && !replying && <RunningReply page={page} />}
-        {page.Stream && (
-          <p
-            className="m-0 mt-2 h-5 text-xs text-subtle"
-            aria-hidden="true"
-            data-testid="typing"
-          >
-            {words}
-          </p>
-        )}
-        <p className="sr-only" role="status">
-          {words}
-        </p>
+        {page.Stream && <TypingLine room={page.Instance.ID} />}
       </div>
     </div>
+  )
+}
+
+// TypingLine says who else is typing in a room. It follows the time on its own, so the list above is not drawn again for it.
+function TypingLine({ room }: { room: string }) {
+  const words = typingWords(useTypists(room))
+  return (
+    <>
+      <p
+        className="m-0 mt-2 h-5 text-xs text-subtle"
+        aria-hidden="true"
+        data-testid="typing"
+      >
+        {words}
+      </p>
+      <p className="sr-only" role="status">
+        {words}
+      </p>
+    </>
   )
 }
 

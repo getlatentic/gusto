@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import type { ReplyFrame } from "@/domain/live-reply"
+
 import { turnOf } from "@/pages/conversation/fixture"
 import type { LiveFrame, TurnsData } from "@/pages/conversation/types"
 import { makeStore } from "@/store"
 import { api } from "@/store/api"
-import { roomApi, type RoomArg } from "@/store/room-live"
+import { checkEvery, roomApi, type RoomArg } from "@/store/room-live"
 
 // A stand-in for the room's socket, which the test drives as the server would.
 const opened: {
@@ -14,6 +16,7 @@ const opened: {
 vi.mock("@/lib/room-socket", () => ({
   RoomSocket: class {
     online = true
+    following = true
     events: Record<string, (...args: never[]) => void>
     closed = false
     constructor(
@@ -37,6 +40,7 @@ const arg: RoomArg = {
   thread: "1",
   me: "ada@acme.com",
   stream: { Path: "/live?room=r", Seq: 3, Epoch: "e" },
+  live: { Path: "/live?room=r" },
   settings: "s",
 }
 
@@ -135,4 +139,59 @@ describe("a room kept live in the store", () => {
     await vi.waitFor(() => expect(opened[0].closed).toBe(true))
     expect(store.getState().rooms.r).toBeUndefined()
   })
+
+  it("keeps each reply being written as the live channel tells it, and forgets one that ended", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(snapshot)))
+    )
+    const store = makeStore()
+    const read = store.dispatch(roomApi.endpoints.turns.initiate(arg))
+    await read
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
+    const socket = opened[0]
+    socket.events.onFollowing(true as never)
+    socket.events.onReply(reply({ what: "Read", steps: 2 }) as never)
+    expect(store.getState().rooms.r.following).toBe(true)
+    expect(store.getState().rooms.r.replies.t2.steps).toBe(2)
+    socket.events.onReply(reply({ done: true }) as never)
+    expect(store.getState().rooms.r.replies.t2).toBeUndefined()
+    read.unsubscribe()
+  })
+
+  it("takes the turns of a conversation with one agent again when its reply ends", async () => {
+    const fetched = vi.fn(async () => new Response(JSON.stringify(snapshot)))
+    vi.stubGlobal("fetch", fetched)
+    const store = makeStore()
+    const alone = { ...arg, stream: null }
+    const read = store.dispatch(roomApi.endpoints.turns.initiate(alone))
+    await read
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
+    const before = fetched.mock.calls.length
+    opened[0].events.onReply(reply({ thread: "other", done: true }) as never)
+    expect(fetched.mock.calls.length).toBe(before)
+    opened[0].events.onReply(reply({ done: true }) as never)
+    await vi.waitFor(() =>
+      expect(fetched.mock.calls.length).toBeGreaterThan(before)
+    )
+    read.unsubscribe()
+  })
+
+  it("asks whether anything moved on less often while it is told", () => {
+    expect(checkEvery(false, true)).toBe(3)
+    expect(checkEvery(true, true)).toBe(10)
+    expect(checkEvery(true, false)).toBe(30)
+  })
 })
+
+function reply(change: Partial<ReplyFrame>): ReplyFrame {
+  return {
+    v: 1,
+    type: "reply",
+    room: "r",
+    thread: "1",
+    turn: "t2",
+    steps: 0,
+    ...change,
+  }
+}

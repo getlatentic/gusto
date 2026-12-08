@@ -47,5 +47,5 @@ export function renderRoutes(
       </TooltipProvider>
     </Provider>
   )
-  return { ...drawn, asked }
+  return { ...drawn, asked, store }
 }
