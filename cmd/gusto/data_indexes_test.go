@@ -1,0 +1,53 @@
+package main
+
+import (
+	"context"
+	"testing"
+
+	"github.com/getlatentic/gusto/internal/datadir"
+	"github.com/getlatentic/gusto/internal/taskindex"
+	"github.com/getlatentic/gusto/internal/usage"
+)
+
+// A release reads an index only up to the schema it knows, so a rollback to it takes the index there too.
+func TestDataRollbackTakesTheIndexesToTheSchemaTheReleaseKnows(t *testing.T) {
+	installed(t)
+	stores := fromEnv(t).stores
+	if err := ready(stores); err != nil {
+		t.Fatal(err)
+	}
+	where := indexesOf(stores)
+	store, err := where.openUsage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	if code := dataRollback([]string{"-to", "v0.1.1"}); code != 0 {
+		t.Fatalf("rolling back to v0.1.1 gave %d", code)
+	}
+	release, _ := datadir.Named("v0.1.1")
+	if current, _, err := usage.Version(context.Background(), where.url, where.dataDir()); err != nil || current != release.Indexes[datadir.UsageIndex] {
+		t.Errorf("the usage index is at %d after the rollback (%v), and v0.1.1 reads %d", current, err, release.Indexes[datadir.UsageIndex])
+	}
+}
+
+// No release can be listed as reading an index past the schema this one knows, or a rollback to it would be a step forward.
+func TestEveryReleaseReadsAnIndexNoNewerThanThisOne(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	_, usageLatest, err := usage.Version(ctx, "", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, taskLatest, err := taskindex.Version(ctx, "", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := map[datadir.Index]int{datadir.UsageIndex: usageLatest, datadir.TaskIndex: taskLatest}
+	for _, release := range datadir.Releases {
+		for index, version := range release.Indexes {
+			if version > latest[index] {
+				t.Errorf("%s reads the %s index at %d, and this release knows %d", release.Name, index, version, latest[index])
+			}
+		}
+	}
+}

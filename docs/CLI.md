@@ -1480,7 +1480,7 @@ Take the data back to what an earlier release wrote
 gusto data rollback -to <release>
 ```
 
-Takes every data directory back to the format a named release wrote, so that release can run on it. It checks every directory first and changes none if any cannot go back.
+Takes every data directory back to the format a named release wrote, and every index back to the schema it reads, so that release can run on it. It checks every directory and index first and changes none if any cannot go back.
 
 Flags:
 

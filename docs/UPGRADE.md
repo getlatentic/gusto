@@ -49,7 +49,7 @@ Keep the newer release installed, because only it can undo what it did:
 gusto data rollback -to v0.1.0-rc.2
 ```
 
-It checks every store first. If one has a migration that cannot be undone, it names the store and changes nothing. Otherwise it takes each store back to the format that release wrote. Install that release and start it. Tasks and messages made under the newer release stay, in the older format.
+It checks every store and index first. If one has a migration that cannot be undone, it names it and changes nothing. Otherwise it takes each store back to the format that release wrote, and the usage and task indexes back to the schema version that release reads. Install that release and start it. Tasks and messages made under the newer release stay, in the older format.
 
 The release v0.1.0-rc.2 wrote every store at format 1, so rolling back to it (`gusto data rollback -to <release>`) undoes nothing. A release that changes a format adds itself to `internal/datadir/releases.go`.
 
@@ -71,3 +71,13 @@ A change that makes an old release misread what a new one wrote is a new format:
 4. Test the step on data the previous release made.
 
 A test fails when a format has no step out of it, or when a release lists a format this one does not have.
+
+## Changing an index's schema
+
+The usage and task indexes are databases with numbered migrations in `internal/usage/migrations` and `internal/taskindex/migrations`. An older release refuses an index at a newer schema version, so:
+
+1. Add `NNNN_name.sql` for each dialect, and `NNNN_name.down.sql` beside it to undo it. A migration with no down file cannot be rolled back past.
+2. List the schema version each release reads under its `Indexes` in `internal/datadir/releases.go`.
+3. Test that the index goes back to the previous release's version and keeps its rows.
+
+`deploy/upgrade-check.sh` rolls back to the last two releases and starts them, so a migration that cannot be undone fails it.
