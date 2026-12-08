@@ -44,9 +44,9 @@ The console has the same page at `/admin/usage`, next to Spending.
 
 ## The request log
 
-The console's **Requests** tab, at `/admin/requests`, lists every call on its own line, the latest first: the time, the outcome and status, who asked, the agent, the conversation, the model, the tokens, the cost and how long it took. It takes the same filters, and the **OK**, **Failed** and **Refused** buttons set `outcome`. New calls appear while the page is open: the server says when calls were written, and the page reads its first page again.
+The console's **Requests** tab, at `/admin/requests`, lists every call on its own line, the latest first: the time (UTC), the outcome and status, who asked, the agent, the conversation, the model, the tokens, the cost and how long it took. It takes the same filters, and the **OK**, **Failed** and **Refused** buttons set `outcome`. New calls appear while the page is open: the server says when calls were written, and the page reads its first page again. The **Live** switch pauses that, and a later page never moves.
 
-Click a line to open its details: why it failed in words (from the provider's status, the error on the way, or the cap that refused it), the error as the proxy wrote it, the tokens with the cached ones, the cost, the time, and links to the conversation's calls and the turn's record. Only admins see the log.
+Click a line to open its details: why it failed in words (from the provider's status, the error on the way, or the cap that refused it), the error as the proxy wrote it, the tokens with the cached ones, the cost, the time, links to the conversation's calls and the turn's record, and the conversation's latest calls with the same turn's marked. The address names the open call, so a link opens it. `j` and `k`, or the arrows, step to the older and newer call. Only admins see the log.
 
 The page works without JavaScript. The selects send the form when they change, and the **Filter** button sends it otherwise.
 

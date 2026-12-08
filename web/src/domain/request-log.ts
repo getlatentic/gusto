@@ -28,3 +28,25 @@ export function tokensOf(row: RequestRow): string {
 export function followsLive(search: string): boolean {
   return !new URLSearchParams(search).get("after")
 }
+
+// steppedFrom is the call a step away from the one open, newer for -1 and older for 1, or none past either end of the page.
+export function steppedFrom(
+  rows: RequestRow[],
+  id: string,
+  by: -1 | 1
+): RequestRow | undefined {
+  const at = rows.findIndex((row) => row.ID === id)
+  return at < 0 ? undefined : rows[at + by]
+}
+
+// stepOf is the step a key in the open call asks for: j or the down arrow for the older call, k or the up arrow for the newer.
+export function stepOf(key: string): -1 | 1 | undefined {
+  if (key === "j" || key === "ArrowDown") return 1
+  if (key === "k" || key === "ArrowUp") return -1
+  return undefined
+}
+
+// callInHash is the call the address's hash names, which is how a link opens one call.
+export function callInHash(hash: string): string {
+  return decodeURIComponent(hash.replace(/^#/, ""))
+}

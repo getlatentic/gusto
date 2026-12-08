@@ -103,8 +103,8 @@ func (s *Server) requestRows(rows []usage.Row) []requestRow {
 	out := make([]requestRow, 0, len(rows))
 	for _, row := range rows {
 		harness := s.harnessOf(row.Engine)
-		line := requestRow{ID: row.Task + ":" + strconv.Itoa(row.Line), At: row.At.Local().Format("2 Jan 15:04:05"),
-			AtFull: row.At.Local().Format("2006-01-02 15:04:05 MST"), Outcome: string(row.Of()), Status: row.Status, Line: row.Line,
+		line := requestRow{ID: row.Task + ":" + strconv.Itoa(row.Line), At: row.At.UTC().Format("2 Jan 15:04:05"),
+			AtFull: row.At.UTC().Format("2006-01-02 15:04:05 UTC"), Outcome: string(row.Of()), Status: row.Status, Line: row.Line,
 			Person: s.whoReads(row.Person), Agent: row.Agent, Engine: row.Engine, Mark: logo(harness), MarkDark: logoDark(harness),
 			Session: row.Session, SessionHref: "/admin/usage/" + url.PathEscape(row.Session), Record: "/jobs/" + url.PathEscape(row.Task),
 			Model: row.Model, Provider: row.Provider, Key: row.Credential, Translated: row.Translated,

@@ -39,7 +39,7 @@ export function RequestTable({
       <Table className="[&_td]:whitespace-nowrap">
         <TableHeader>
           <TableRow>
-            <TableHead>Time</TableHead>
+            <TableHead>Time (UTC)</TableHead>
             <TableHead>Status</TableHead>
             <TableHead className={hides.person}>Person</TableHead>
             <TableHead className={hides.agent}>Agent</TableHead>

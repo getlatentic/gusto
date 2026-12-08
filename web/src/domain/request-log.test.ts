@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  callInHash,
   followsLive,
   outcomeOf,
   statusOf,
+  stepOf,
+  steppedFrom,
   tokensOf,
 } from "@/domain/request-log"
 import type { RequestRow } from "@/lib/types"
@@ -59,5 +62,21 @@ describe("the request log's words", () => {
     expect(followsLive("")).toBe(true)
     expect(followsLive("?outcome=failed")).toBe(true)
     expect(followsLive("?outcome=failed&after=abc")).toBe(false)
+  })
+
+  it("steps to the newer and older call on the page, and stops at its ends", () => {
+    const rows = [row({ ID: "a:0" }), row({ ID: "b:0" }), row({ ID: "c:0" })]
+    expect(steppedFrom(rows, "b:0", 1)?.ID).toBe("c:0")
+    expect(steppedFrom(rows, "b:0", -1)?.ID).toBe("a:0")
+    expect(steppedFrom(rows, "c:0", 1)).toBeUndefined()
+    expect(steppedFrom(rows, "gone", 1)).toBeUndefined()
+    expect(stepOf("j")).toBe(1)
+    expect(stepOf("ArrowUp")).toBe(-1)
+    expect(stepOf("x")).toBeUndefined()
+  })
+
+  it("reads the call a link names from its hash", () => {
+    expect(callInHash("#t-cut%3A3")).toBe("t-cut:3")
+    expect(callInHash("")).toBe("")
   })
 })

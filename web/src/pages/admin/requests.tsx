@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useLocation } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import { DownloadIcon, EllipsisIcon } from "lucide-react"
 
 import { Loading } from "@/components/controls"
@@ -23,10 +23,12 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { AppLink } from "@/components/app-link"
-import { followsLive } from "@/domain/request-log"
+import { callInHash, followsLive, steppedFrom } from "@/domain/request-log"
 import { dataOf, usePageData, useRefreshPage } from "@/lib/api"
 import { withBase } from "@/lib/base"
-import type { RequestsData, RequestsView } from "@/lib/types"
+import type { RequestRow, RequestsData, RequestsView } from "@/lib/types"
+import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
 import { useLiveRefresh } from "@/pages/admin/use-live-refresh"
 
 // The console's request log: every model call on its own line, the latest first, new ones arriving while it is open.
@@ -77,10 +79,20 @@ function ExportMenu({ href }: { href: string }) {
 }
 
 function Requests({ view, base }: { view: RequestsView; base: string }) {
-  const [openID, setOpenID] = useState<string>()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [following, setFollowing] = useState(true)
   const refresh = useRefreshPage()
-  useLiveRefresh(view.Live, followsLive(useLocation().search), refresh)
-  const open = view.Rows?.find((row) => row.ID === openID)
+  useLiveRefresh(view.Live, following && followsLive(location.search), refresh)
+  // The open call is in the address's hash, so a link opens it, and the page's data, which the hash is not part of, is not read again.
+  const openID = callInHash(location.hash)
+  const rows = view.Rows ?? []
+  const open = rows.find((row) => row.ID === openID)
+  const show = (row?: RequestRow) =>
+    navigate(
+      { ...location, hash: row ? encodeURIComponent(row.ID) : "" },
+      { replace: true }
+    )
   return (
     <>
       {view.Building.building && (
@@ -90,15 +102,27 @@ function Requests({ view, base }: { view: RequestsView; base: string }) {
         </Notice>
       )}
       <UsageToolbar key={JSON.stringify(view.Values)} view={view} base={base} />
-      <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex items-center justify-end gap-4">
+        {view.Live && (
+          <Label className="gap-2 font-normal text-muted-foreground">
+            <Switch checked={following} onCheckedChange={setFollowing} />
+            Live
+          </Label>
+        )}
         <StateToggle states={view.Outcomes} label="Which calls" />
       </div>
-      {view.Rows?.length ? (
-        <RequestTable view={view} onOpen={(row) => setOpenID(row.ID)} />
+      {rows.length ? (
+        <RequestTable view={view} onOpen={show} />
       ) : (
         <Nothing view={view} base={base} />
       )}
-      <RequestDrawer row={open} onClose={() => setOpenID(undefined)} />
+      <RequestDrawer
+        row={open}
+        newer={open && steppedFrom(rows, open.ID, -1)}
+        older={open && steppedFrom(rows, open.ID, 1)}
+        onOpen={show}
+        onClose={() => show()}
+      />
     </>
   )
 }

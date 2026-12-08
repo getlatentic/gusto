@@ -177,4 +177,73 @@ describe("the request log", () => {
     await screen.findAllByTestId("request-row")
     expect(Stream.opened.filter((each) => !each.closed)).toHaveLength(0)
   })
+
+  it("opens the call a link names, steps with j and k, and lists the conversation's calls", async () => {
+    vi.stubGlobal("EventSource", Stream)
+    renderPage(
+      "/admin/requests#t-cut%3A3",
+      "/admin/requests",
+      <RequestsPage />,
+      {
+        "/admin/requests": requests([answered, failed]),
+        "/admin/usage/room:1": {
+          Base: "/admin/usage",
+          Session: {
+            ID: "room:1",
+            Person: "Ada",
+            Agent: "Nova",
+            Engine: "Codex",
+            Search: "",
+            Calls: [
+              {
+                At: "8 Dec 05:40:01",
+                AtFull: "",
+                Task: "t-cut",
+                Record: "/jobs/t-cut",
+                Model: "gpt-5",
+                Provider: "openai",
+                Key: "",
+                In: "—",
+                Out: "—",
+                Cache: "—",
+                Cost: "no price",
+                Refused: "",
+                Translated: "",
+                Status: 0,
+                Unpriced: true,
+              },
+            ],
+            Next: "",
+            Newest: "",
+          },
+        },
+      }
+    )
+    const drawer = await screen.findByRole("dialog")
+    expect(drawer.textContent).toContain("never got an answer")
+    expect(
+      await screen.findByRole("region", { name: "This conversation's calls" })
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Older call (j)" })
+    ).toHaveProperty("disabled", true)
+    fireEvent.keyDown(drawer, { key: "k" })
+    await vi.waitFor(() =>
+      expect(screen.getByRole("dialog").textContent).toContain("OK call")
+    )
+  })
+
+  it("stops following new calls when Live is switched off", async () => {
+    Stream.opened = []
+    vi.stubGlobal("EventSource", Stream)
+    renderPage("/admin/requests", "/admin/requests", <RequestsPage />, {
+      "/admin/requests": requests([answered]),
+    })
+    await screen.findAllByTestId("request-row")
+    expect(Stream.opened.filter((each) => !each.closed)).toHaveLength(1)
+    fireEvent.click(screen.getByRole("switch", { name: "Live" }))
+    await vi.waitFor(() =>
+      expect(Stream.opened.filter((each) => !each.closed)).toHaveLength(0)
+    )
+  })
 })
