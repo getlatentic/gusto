@@ -4,9 +4,9 @@ import type { DateRange } from "react-day-picker"
 import { CalendarIcon, CheckIcon, PlusCircleIcon, XIcon } from "lucide-react"
 
 import { SearchBox } from "@/components/search-box"
+import { LazyCalendar, preloadCalendar } from "@/components/usage/lazy-calendar"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
 import {
   Command,
   CommandEmpty,
@@ -184,6 +184,8 @@ function DateRangeButton({
               "font-normal",
               !shown.from && !shown.to && "text-muted-foreground"
             )}
+            onPointerEnter={preloadCalendar}
+            onFocus={preloadCalendar}
           />
         }
       >
@@ -215,7 +217,7 @@ function DateRangeButton({
             Any date
           </Button>
         </div>
-        <Calendar
+        <LazyCalendar
           mode="range"
           numberOfMonths={2}
           defaultMonth={
