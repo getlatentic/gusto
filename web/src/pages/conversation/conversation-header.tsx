@@ -8,13 +8,14 @@ import {
 } from "@/components/ui/popover"
 import type { Present } from "@/lib/room-socket"
 import { useConversation } from "@/pages/conversation/conversation-context"
+import { DetailMenu } from "@/pages/conversation/detail-menu"
 import type { RoomDialog } from "@/pages/conversation/room-dialog"
 import { RoomMenu } from "@/pages/conversation/room-menu"
 import { withBase } from "@/lib/base"
 
 const labelled = "max-sm:[&>span]:sr-only"
 
-// ConversationActions are what the page bar of a conversation offers at its right: who is here, where the agent runs, the app
+// ConversationActions are what the page bar of a conversation offers at its right: who is here, how much to show, where the agent runs, the app
 // it made, its files, and in a room its members and everything else.
 export function ConversationActions({
   here,
@@ -47,6 +48,7 @@ export function ConversationActions({
           ))}
         </ul>
       )}
+      <DetailMenu />
       <Sandbox />
       {(page.Apps ?? []).map((app) => (
         <a

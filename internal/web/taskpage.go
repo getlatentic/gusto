@@ -8,6 +8,7 @@ import (
 
 	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/record"
+	"github.com/getlatentic/gusto/pkg/harness"
 	"github.com/getlatentic/gusto/pkg/spend"
 	"github.com/getlatentic/gusto/pkg/task"
 )
@@ -20,6 +21,15 @@ type ran struct {
 	Input  json.RawMessage `json:"input"`
 	// At is how much of the transcript had been written when it ran, which puts it among the words around it. A run from before it was kept has none.
 	At *int64 `json:"at,omitempty"`
+	ID string `json:"id,omitempty"`
+	// Failed is whether the call failed, as the agent said on the call itself or on a line of its own that names it.
+	Failed bool `json:"failed,omitempty"`
+}
+
+// outcome is a line that says how a call named earlier went.
+type outcome struct {
+	Of     string `json:"of"`
+	Failed bool   `json:"failed"`
 }
 
 // Says is the line a person reads for it: the harness's own title when it
@@ -47,25 +57,75 @@ func (r ran) Says() string {
 	return string(r.Input)
 }
 
-// ranBy reads what a run did. It is bounded, because a harness that loops
-// can write thousands, and the file itself is one link away.
+// ranBy reads what a run did, and how each call went. It is bounded, because a harness that loops can write thousands, and
+// the file itself is one link away: it keeps the first calls, and reads on past them only for how those went.
 func ranBy(dir task.Dir) []ran {
 	file, err := os.Open(dir.OutFile("commands.jsonl"))
 	if err != nil {
 		return nil
 	}
 	defer file.Close()
-	const most = 200
-	var done []ran
+	var calls ranCalls
 	lines := bufio.NewScanner(file)
 	lines.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for lines.Scan() && len(done) < most {
-		var one ran
-		if json.Unmarshal(lines.Bytes(), &one) == nil {
-			done = append(done, one)
-		}
+	for read := 0; read < mostLines && !calls.complete() && lines.Scan(); read++ {
+		calls.add(lines.Bytes())
 	}
-	return done
+	return calls.done
+}
+
+const (
+	mostCalls = 200
+	// mostLines bounds the reading when calls that were kept never say how they went.
+	mostLines = 10 * mostCalls
+)
+
+// ranCalls is what ranBy has read so far: the calls kept, where each named one is, and how many have not said how they went.
+type ranCalls struct {
+	done    []ran
+	byID    map[string]int
+	waiting int
+}
+
+func (c *ranCalls) complete() bool { return len(c.done) == mostCalls && c.waiting == 0 }
+
+// add takes one line: a call, kept while there is room, or how a kept call went.
+func (c *ranCalls) add(line []byte) {
+	var one ran
+	if json.Unmarshal(line, &one) != nil {
+		return
+	}
+	if one.Tool == "" {
+		c.settle(line)
+		return
+	}
+	if len(c.done) == mostCalls {
+		return
+	}
+	_, one.Failed = harness.Outcome(one.Status)
+	if one.ID != "" {
+		if c.byID == nil {
+			c.byID = map[string]int{}
+		}
+		c.byID[one.ID] = len(c.done)
+		c.waiting++
+	}
+	c.done = append(c.done, one)
+}
+
+// settle marks the call an outcome line names with how it went.
+func (c *ranCalls) settle(line []byte) {
+	var told outcome
+	if json.Unmarshal(line, &told) != nil {
+		return
+	}
+	at, found := c.byID[told.Of]
+	if !found {
+		return
+	}
+	delete(c.byID, told.Of)
+	c.waiting--
+	c.done[at].Failed = told.Failed
 }
 
 // calls is a run's traffic through the proxy: the model calls it made, what

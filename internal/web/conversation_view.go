@@ -46,6 +46,8 @@ type turnView struct {
 	Steps     []step
 	Apps      string
 	ReplyHTML string
+	// FinalHTML is the reply's last words alone, for a reader who wants only the answer; empty when they are all of it.
+	FinalHTML string
 	Capped    *cappedView
 	StoppedBy string
 	Stopped   string
@@ -151,6 +153,9 @@ func (s *Server) resultOf(view *turnView, shown turn, scene turnScene) {
 	view.Steps, view.Apps = shown.Steps, shown.Apps
 	if shown.Replied != "" {
 		view.ReplyHTML = string(s.replyIn(shown.Replied, scene.held.ID, scene.dir, scene.path))
+	}
+	if shown.Final != "" {
+		view.FinalHTML = string(s.replyIn(shown.Final, scene.held.ID, scene.dir, scene.path))
 	}
 	stoppedOf(view, shown)
 	view.Blocked, view.Refused = shown.Blocked, shown.Refused

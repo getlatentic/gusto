@@ -6,7 +6,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { finishedStepsShown, replyShown } from "@/domain/chat-detail"
 import { plural } from "@/lib/format"
+import { useConversation } from "@/pages/conversation/conversation-context"
 import type { ConversationData, TurnView } from "@/pages/conversation/types"
 import { withBase } from "@/lib/base"
 
@@ -14,7 +16,8 @@ const alert = "m-0 rounded-sm bg-bad-wash px-4 py-3 text-sm text-bad"
 const disclosure =
   "inline-flex min-h-6 w-fit cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent py-0.5 pr-2 pl-1 text-xs hover:bg-muted [&_svg]:size-3.5"
 
-// ReplyResult is what a finished reply came to: the steps it took, its words, and why it stopped when it stopped early.
+// ReplyResult is what a finished reply came to: the steps it took and its words, as much as the conversation is set to show,
+// and why it stopped when it stopped early.
 export function ReplyResult({
   turn,
   page,
@@ -24,15 +27,17 @@ export function ReplyResult({
   page: ConversationData
   admin: boolean
 }) {
+  const { detail } = useConversation()
+  const reply = replyShown(turn, detail)
   return (
     <div className="grid min-w-0 gap-1.5">
       <Steps turn={turn} />
-      {turn.ReplyHTML && (
+      {reply && (
         <div
           className="in-bubble prose min-w-0"
           data-msg-body
           // The reply's markdown is drawn and made safe by the server, which rewrites its links to the conversation's files.
-          dangerouslySetInnerHTML={{ __html: turn.ReplyHTML }}
+          dangerouslySetInnerHTML={{ __html: reply }}
         />
       )}
       <Capped turn={turn} admin={admin} />
@@ -58,14 +63,18 @@ export function ReplyResult({
 }
 
 function Steps({ turn }: { turn: TurnView }) {
-  const steps = turn.Steps ?? []
+  const { detail } = useConversation()
+  const steps = finishedStepsShown(turn.Steps ?? [], detail)
   if (steps.length === 0) return null
+  const failed = steps.filter((step) => step.Failed).length
   return (
     <Collapsible className="text-xs">
       <CollapsibleTrigger
         className={`${disclosure} text-subtle hover:text-foreground`}
       >
-        {steps.length} {plural(steps.length, "step")}
+        {detail === "failed"
+          ? `${failed} ${plural(failed, "step")} failed`
+          : `${steps.length} ${plural(steps.length, "step")}`}
       </CollapsibleTrigger>
       <CollapsibleContent>
         {turn.Apps && (
@@ -77,6 +86,9 @@ function Steps({ turn }: { turn: TurnView }) {
           {steps.map((step, index) => (
             <li key={index}>
               <span className="mr-2 font-semibold">{step.What}</span>
+              {step.Failed && (
+                <span className="mr-2 font-medium text-bad">failed</span>
+              )}
               {step.Detail && (
                 <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
                   {step.Detail}

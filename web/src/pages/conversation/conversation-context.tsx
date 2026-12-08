@@ -1,5 +1,6 @@
 import { createContext, useContext, type FormEvent } from "react"
 
+import type { ChatDetail } from "@/domain/chat-detail"
 import type { ConversationData } from "@/pages/conversation/types"
 
 // ConversationContext is what any part of one conversation may ask of the page around it: the page's data, to answer someone
@@ -18,6 +19,9 @@ export interface Conversation {
   // submit sends one of the room's forms without leaving the page.
   submit: (event: FormEvent<HTMLFormElement>) => Promise<void>
   post: (action: string, fields?: Record<string, string>) => Promise<void>
+  // detail is how much of an agent's work this device shows.
+  detail: ChatDetail
+  setDetail: (detail: ChatDetail) => void
 }
 
 export const ConversationContext = createContext<Conversation | null>(null)

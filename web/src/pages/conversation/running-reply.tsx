@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react"
-import { CheckIcon } from "lucide-react"
+import { CheckIcon, XIcon } from "lucide-react"
 
+import { doingWords, liveItemsShown } from "@/domain/chat-detail"
 import { dataOf, useData, useRefreshAll } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useArrivals } from "@/motion/use-arrivals"
+import { useConversation } from "@/pages/conversation/conversation-context"
 import type { ConversationData } from "@/pages/conversation/types"
 import { withBase } from "@/lib/base"
 
@@ -12,6 +14,7 @@ interface LiveItem {
   text?: string
   what?: string
   detail?: string
+  failed?: boolean
 }
 
 interface LiveTurn {
@@ -45,7 +48,8 @@ function useEnded(task: string, onEnded: () => void) {
 }
 
 // RunningReply is the reply of a conversation that is still being written: what it is doing now, how long it has taken, and
-// everything it has said and done so far, as it came. inTurn is that it is drawn in its turn; the message box stops it.
+// what it has said and done so far, as it came, as much as the conversation is set to show. inTurn is that it is drawn in its
+// turn; the message box stops it.
 export function RunningReply({
   page,
   inTurn,
@@ -53,6 +57,7 @@ export function RunningReply({
   page: ConversationData
   inTurn?: boolean
 }) {
+  const { detail } = useConversation()
   const refreshAll = useRefreshAll()
   const [started] = useState(() => Date.now())
   const [now, setNow] = useState(started)
@@ -64,17 +69,17 @@ export function RunningReply({
     return () => window.clearInterval(tick)
   }, [])
   useEnded(page.Latest, refreshAll)
-  const items = live?.items ?? []
+  const all = live?.items ?? []
+  const items = liveItemsShown(all, detail)
   const done = useRef<HTMLElement>(null)
   useArrivals(
     done,
     items.map((_, index) => String(index))
   )
-  const steps = items.filter((item) => item.kind === "step")
-  const latest = steps[steps.length - 1]
+  const latest = all.findLast((item) => item.kind === "step")
   // What the page said when it was drawn holds only until the live state comes: a turn that was waiting may have started since.
   const holding = live ? live.holding : page.Holding
-  const doing = holding || latest?.what || "Working"
+  const doing = doingWords(detail, holding, latest?.what)
   return (
     <section
       ref={done}
@@ -119,13 +124,20 @@ export function RunningReply({
                   item === latest ? "text-foreground" : "text-muted-foreground"
                 )}
               >
-                <CheckIcon
-                  aria-hidden="true"
-                  className={cn(
-                    "mt-0.5 size-3.5 flex-none",
-                    item === latest && "invisible"
-                  )}
-                />
+                {item.failed ? (
+                  <XIcon
+                    aria-label="Failed"
+                    className="mt-0.5 size-3.5 flex-none text-bad"
+                  />
+                ) : (
+                  <CheckIcon
+                    aria-hidden="true"
+                    className={cn(
+                      "mt-0.5 size-3.5 flex-none",
+                      item === latest && "invisible"
+                    )}
+                  />
+                )}
                 <span className="min-w-0">
                   <span className="mr-2 font-semibold">{item.what}</span>
                   {item.detail && (

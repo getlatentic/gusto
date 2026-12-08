@@ -248,3 +248,49 @@ describe("a room", () => {
     expect(within(dialog).getByText("you")).toBeTruthy()
   })
 })
+
+describe("how much of the agent's work shows", () => {
+  const working = () =>
+    conversationOf((page) => {
+      page.Turns = [
+        turnOf("t1", {
+          ReplyHTML: "<p>Looking first.</p><p>The tests pass now.</p>",
+          FinalHTML: "<p>The tests pass now.</p>",
+          Steps: [
+            { What: "Read", Detail: "a.txt" },
+            { What: "Ran", Detail: "make test", Failed: true },
+          ],
+        }),
+      ]
+    })
+
+  beforeEach(() => localStorage.clear())
+
+  it("shows every step and the whole reply at first", async () => {
+    draw(working())
+    const turn = await screen.findByText("Looking first.")
+    expect(turn).toBeTruthy()
+    expect(screen.getByText("2 steps")).toBeTruthy()
+  })
+
+  it("in Answer only shows the final words and no steps, and keeps the choice", async () => {
+    draw(working())
+    fireEvent.click(await screen.findByTestId("detail-menu"))
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Answer only/ })
+    )
+    expect(await screen.findByText("The tests pass now.")).toBeTruthy()
+    expect(screen.queryByText("Looking first.")).toBeNull()
+    expect(screen.queryByText("2 steps")).toBeNull()
+    expect(localStorage.getItem("gusto-chat-detail")).toBe("zen")
+  })
+
+  it("in Failed steps lists only the step that failed", async () => {
+    localStorage.setItem("gusto-chat-detail", "failed")
+    draw(working())
+    const disclosure = await screen.findByText("1 step failed")
+    fireEvent.click(disclosure)
+    expect(await screen.findByText("make test")).toBeTruthy()
+    expect(screen.queryByText("a.txt")).toBeNull()
+  })
+})

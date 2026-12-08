@@ -58,11 +58,14 @@ export interface TurnView {
   // Took is how long the reply took and Money what it cost, when it is done and priced, as the page says them.
   Took: string
   Money: string
-  Steps: { What: string; Detail: string }[] | null
+  // Steps is what the agent did, in words; Failed is a step the agent said failed.
+  Steps: { What: string; Detail: string; Failed?: boolean }[] | null
   // Apps is the apps the agent could use, in words, when it had any.
   Apps: string
   // ReplyHTML is the reply's markdown drawn as HTML by the server, with its links to files rewritten to open them here.
   ReplyHTML: string
+  // FinalHTML is the reply's last words alone, when they are not all of it.
+  FinalHTML?: string
   // Capped is the spending limit that stopped the reply: Credit says it is gusto's free credit, used up.
   Capped: {
     Credit: boolean
