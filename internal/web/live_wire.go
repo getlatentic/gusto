@@ -23,6 +23,20 @@ type liveStream struct {
 	Epoch string
 }
 
+// liveChannel is where a conversation's page opens the socket that tells it what its replies being written are doing, and who is
+// there; every conversation has one when the live layer is on, a room's alongside its stream.
+type liveChannel struct {
+	Path string
+}
+
+// liveOf is the socket a conversation's page follows its live channel on, or nothing when the live layer is off.
+func (s *Server) liveOf(held instance.Instance) *liveChannel {
+	if s.sockets == nil {
+		return nil
+	}
+	return &liveChannel{Path: livePath + "?room=" + url.QueryEscape(held.ID)}
+}
+
 // streamOf is where a room's stream stands now, or nothing when the room is not live.
 func (s *Server) streamOf(held instance.Instance) *liveStream {
 	if s.sockets == nil || !held.Room {
@@ -46,6 +60,9 @@ func (s *Server) UseLive(opts roomlive.Options) error {
 	s.instances.OnRoomEvent(live.Wake)
 	s.announce = newAnnouncer(s.instances)
 	s.index.OnChange(s.announce.note)
+	s.pulse = newReplyPulse(s, live, replyEvery)
+	s.index.OnChange(s.pulse.note)
+	live.OnJoin(s.pulse.again)
 	// A turn that was running when the server before this one stopped has ended as interrupted, and the people who were watching
 	// it have no event for that.
 	for _, record := range s.index.Recovered() {
@@ -53,7 +70,9 @@ func (s *Server) UseLive(opts roomlive.Options) error {
 	}
 	for _, queued := range s.index.Waiting() {
 		s.announce.note(queued.Record)
+		s.pulse.note(queued.Record)
 	}
+	go s.pulse.run()
 	return nil
 }
 
@@ -63,6 +82,7 @@ func (s *Server) CloseLive(ctx context.Context) error {
 		return nil
 	}
 	s.announce.stop()
+	s.pulse.stop()
 	return s.sockets.Shutdown(ctx)
 }
 
