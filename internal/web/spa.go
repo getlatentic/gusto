@@ -46,6 +46,7 @@ func (s *Server) appViews() []appView {
 		{"/admin", always, s.overviewData},
 		{"/admin/spending", always, func(r *http.Request) (map[string]any, error) { return s.spendData(r, "/admin/spending") }},
 		{"/admin/usage", always, func(r *http.Request) (map[string]any, error) { return s.usageData(r, "/admin/usage", true) }},
+		{requestsPath, always, s.requestsData},
 		{"/admin/usage/{session}", always, func(r *http.Request) (map[string]any, error) { return s.sessionData(r, "/admin/usage") }},
 		{peoplePath, s.hasRoster, s.peopleData},
 		{budgetsPath, s.hasOrgSettings, s.budgetsData},

@@ -86,7 +86,6 @@
 37 11 internal/setup/setup.go:(*Store).CarryFor
 17 13 internal/taskindex/taskindextest/fake.go:matches
 32 12 internal/usage/parse.go:parseFrom
-23 13 internal/usage/usagetest/fake.go:matches
 33 11 internal/vmwall/fetch.go:unpackInto
 36 11 internal/vmwall/fetch.go:unpackOne
 34 13 internal/vmwall/plan.go:Prepare

@@ -34,6 +34,7 @@ type Recorder struct {
 	store    Store
 	who      WhoFunc
 	provider ProviderFunc
+	feed     *Feed
 
 	batch int
 	every time.Duration
@@ -62,7 +63,7 @@ func NewRecorder(store Store, who WhoFunc, provider ProviderFunc) *Recorder {
 
 func newRecorder(store Store, who WhoFunc, provider ProviderFunc, queue int, retry time.Duration) *Recorder {
 	r := &Recorder{
-		store: store, who: who, provider: provider,
+		store: store, who: who, provider: provider, feed: NewFeed(),
 		batch: batchSize, every: flushEvery, retry: retry, now: time.Now,
 		queue: make(chan pending, queue),
 		stop:  make(chan struct{}), done: make(chan struct{}),
@@ -72,6 +73,9 @@ func newRecorder(store Store, who WhoFunc, provider ProviderFunc, queue int, ret
 	go r.run()
 	return r
 }
+
+// Feed tells its listeners each time calls are written.
+func (r *Recorder) Feed() *Feed { return r.feed }
 
 // Record queues the call that was written as the given line of the task's proxy record. It does not wait, and
 // a call that does not go to the model is not an index row.
@@ -200,6 +204,7 @@ func (r *Recorder) flush(held []pending) {
 		rows[i] = rowOf(p.task, p.line, p.call, known, r.provider, now)
 	}
 	if r.write(rows) {
+		r.feed.Tell()
 		return
 	}
 	tasks := make([]string, 0, len(who))

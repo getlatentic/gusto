@@ -9,7 +9,7 @@ import (
 
 var rowColumns = []string{"task", "line", "called_at", "session", "person", "team", "project", "engine", "agent",
 	"provider", "credential", "model", "input_tokens", "output_tokens", "cached_tokens", "usd", "status",
-	"took_ms", "refused", "translated", "search"}
+	"took_ms", "refused", "translated", "error", "search"}
 
 // selectColumns is every Row field, without the search column that only the database reads.
 var selectColumns = strings.Join(rowColumns[:len(rowColumns)-1], ", ")
@@ -17,7 +17,7 @@ var selectColumns = strings.Join(rowColumns[:len(rowColumns)-1], ", ")
 func (r Row) appendArgs(args []any, db *dbkit.DB) []any {
 	return append(args, r.Task, r.Line, db.TimeArg(r.At), r.Session, r.Person, r.Team, r.Project, r.Engine, r.Agent,
 		r.Provider, r.Credential, r.Model, r.InputTokens, r.OutputTokens, r.CachedTokens, r.USD, r.Status,
-		r.TookMS, r.Refused, r.Translated, r.searchText())
+		r.TookMS, r.Refused, r.Translated, r.Error, r.searchText())
 }
 
 func scanRow(rows *sql.Rows) (Row, error) {
@@ -26,7 +26,7 @@ func scanRow(rows *sql.Rows) (Row, error) {
 	var in, out, cached sql.NullInt64
 	var usd sql.NullFloat64
 	err := rows.Scan(&r.Task, &r.Line, &at, &r.Session, &r.Person, &r.Team, &r.Project, &r.Engine, &r.Agent,
-		&r.Provider, &r.Credential, &r.Model, &in, &out, &cached, &usd, &r.Status, &r.TookMS, &r.Refused, &r.Translated)
+		&r.Provider, &r.Credential, &r.Model, &in, &out, &cached, &usd, &r.Status, &r.TookMS, &r.Refused, &r.Translated, &r.Error)
 	if err != nil {
 		return Row{}, err
 	}

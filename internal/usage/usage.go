@@ -49,6 +49,29 @@ type Row struct {
 	// Refused is the cap that kept the call from leaving, and is empty for a call that went.
 	Refused    string `json:"refused,omitempty"`
 	Translated string `json:"translated,omitempty"`
+	// Error is what went wrong on the way to the provider or back, as the proxy wrote it, cut short. A provider that
+	// answered with an error says it in Status instead.
+	Error string `json:"error,omitempty"`
+}
+
+// Outcome is how a call ended: it went and was answered, it went and failed, or a cap kept it from leaving.
+type Outcome string
+
+const (
+	Answered Outcome = "ok"
+	Failed   Outcome = "failed"
+	Refused  Outcome = "refused"
+)
+
+// Of is how the call ended.
+func (r Row) Of() Outcome {
+	switch {
+	case r.Refused != "":
+		return Refused
+	case r.Status >= 400 || r.Error != "":
+		return Failed
+	}
+	return Answered
 }
 
 // Filter narrows rows. A zero field matches everything. Search matches part of a session, person,
@@ -66,6 +89,8 @@ type Filter struct {
 	// OnlySessions keeps the calls of the sessions listed in Sessions alone, so an empty list keeps nothing.
 	OnlySessions bool
 	Sessions     []string
+	// Outcome keeps the calls that ended so; empty keeps all.
+	Outcome Outcome
 }
 
 // Cursor continues a listing where the last page ended. It is opaque, and empty at the start and at the end. It
@@ -136,6 +161,8 @@ type Store interface {
 	// Export calls fn with every call that matches the filter, the latest first, in batches so that memory
 	// stays flat however many there are. It stops at the first error from fn, and returns it.
 	Export(ctx context.Context, filter Filter, fn func(Row) error) error
+	// Recent lists the calls of every session that match the filter, the latest first.
+	Recent(ctx context.Context, filter Filter, page Page) ([]Row, Cursor, error)
 	Totals(ctx context.Context, filter Filter) (Totals, error)
 	// Groups adds up the calls that match the filter by ByPerson or ByEngine, the most spent first. The calls that
 	// have no value there are one group whose Value is empty, so the groups always add up to Totals.

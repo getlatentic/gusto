@@ -39,7 +39,7 @@ func everything(t *testing.T) *tokened {
 }
 
 var consoleReads = []string{
-	"/admin", "/admin/spending", "/admin/activity.jsonl", "/admin/tokens", "/admin/people",
+	"/admin", "/admin/spending", "/admin/requests", "/admin/activity.jsonl", "/admin/tokens", "/admin/people",
 	"/admin/records", "/admin/records?tab=checks", "/admin/records?tab=keeping", "/admin/apps", "/admin/apps?tab=skills",
 }
 

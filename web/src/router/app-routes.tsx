@@ -179,6 +179,11 @@ export function appRoutes(store: AppStore): RouteObject[] {
                 Component: m.UsagePage,
               }))
             ),
+            page({ path: "requests" }, () =>
+              import("@/pages/admin/requests").then((m) => ({
+                Component: m.RequestsPage,
+              }))
+            ),
             page({ path: "usage/:session" }, () =>
               import("@/pages/admin/usage-session").then((m) => ({
                 Component: m.UsageSessionPage,

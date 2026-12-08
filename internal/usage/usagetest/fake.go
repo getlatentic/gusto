@@ -52,21 +52,28 @@ func (f *Fake) All() []usage.Row {
 }
 
 func matches(r usage.Row, f usage.Filter) bool {
-	if !f.From.IsZero() && r.At.Before(f.From) || !f.To.IsZero() && !r.At.Before(f.To) {
-		return false
-	}
+	return inDates(r, f) && sameFields(r, f) && (!f.OnlySessions || slices.Contains(f.Sessions, r.Session)) &&
+		(f.Outcome == "" || r.Of() == f.Outcome) && searched(r, f.Search)
+}
+
+func inDates(r usage.Row, f usage.Filter) bool {
+	return (f.From.IsZero() || !r.At.Before(f.From)) && (f.To.IsZero() || r.At.Before(f.To))
+}
+
+func sameFields(r usage.Row, f usage.Filter) bool {
 	for _, c := range [][2]string{{f.Person, r.Person}, {f.Team, r.Team}, {f.Project, r.Project}, {f.Engine, r.Engine}, {f.Agent, r.Agent}, {f.Provider, r.Provider}, {f.Model, r.Model}} {
 		if c[0] != "" && c[0] != c[1] {
 			return false
 		}
 	}
-	if f.OnlySessions && !slices.Contains(f.Sessions, r.Session) {
-		return false
-	}
-	if f.Search == "" {
+	return true
+}
+
+func searched(r usage.Row, search string) bool {
+	if search == "" {
 		return true
 	}
-	needle := strings.ToLower(f.Search)
+	needle := strings.ToLower(search)
 	for _, s := range []string{r.Session, r.Person, r.Agent, r.Engine, r.Provider, r.Model} {
 		if strings.Contains(strings.ToLower(s), needle) {
 			return true
@@ -338,10 +345,25 @@ func (f *Fake) Calls(ctx context.Context, session string, filter usage.Filter, p
 	if !held {
 		return nil, "", usage.ErrNotFound
 	}
+	return pageOf(rows, page, "calls")
+}
+
+// Recent lists every session's calls that match the filter, the latest first.
+func (f *Fake) Recent(ctx context.Context, filter usage.Filter, page usage.Page) ([]usage.Row, usage.Cursor, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return pageOf(f.matching(filter), page, "recent")
+}
+
+// pageOf is one page of rows, the latest first, from where a cursor made by method left off.
+func pageOf(rows []usage.Row, page usage.Page, method string) ([]usage.Row, usage.Cursor, error) {
 	sort.Slice(rows, func(i, j int) bool { return before(rows[j], rows[i]) })
 	start := 0
 	if page.After != "" {
-		cut, err := parseCallCursor(page.After)
+		cut, err := parseCallCursor(page.After, method)
 		if err != nil {
 			return nil, "", err
 		}
@@ -351,14 +373,14 @@ func (f *Fake) Calls(ctx context.Context, session string, filter usage.Filter, p
 	next := usage.Cursor("")
 	if end < len(rows) {
 		last := rows[end-1]
-		next = usage.Cursor("calls|" + strconv.FormatInt(last.At.UnixNano(), 10) + "|" + strconv.Itoa(last.Line) + "|" + last.Task)
+		next = usage.Cursor(method + "|" + strconv.FormatInt(last.At.UnixNano(), 10) + "|" + strconv.Itoa(last.Line) + "|" + last.Task)
 	}
 	return rows[start:end], next, nil
 }
 
-func parseCallCursor(c usage.Cursor) (usage.Row, error) {
+func parseCallCursor(c usage.Cursor, method string) (usage.Row, error) {
 	parts := strings.SplitN(string(c), "|", 4)
-	if len(parts) != 4 || parts[0] != "calls" {
+	if len(parts) != 4 || parts[0] != method {
 		return usage.Row{}, usage.ErrBadCursor
 	}
 	ns, errAt := strconv.ParseInt(parts[1], 10, 64)

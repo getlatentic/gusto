@@ -34,10 +34,11 @@ func (s *Server) whoReads(who string) string {
 	return askerOf(who)
 }
 
-// filteredBeyond says the table is narrowed past the view it is on and, for a person, past their own calls.
-func filteredBeyond(values url.Values, person string) bool {
+// filteredBeyond says the table is narrowed past the view it is on, which the value named view chooses, and, for a
+// person, past their own calls.
+func filteredBeyond(values url.Values, person, view string) bool {
 	for _, name := range usageFields {
-		if name == "state" || (name == "person" && person != "") {
+		if name == view || (name == "person" && person != "") {
 			continue
 		}
 		if values.Get(name) != "" {
@@ -47,10 +48,10 @@ func filteredBeyond(values url.Values, person string) bool {
 	return false
 }
 
-// clearedOf is the table with no filter, on the view it is on.
-func clearedOf(values url.Values, base string) string {
-	if state := values.Get("state"); state != "" {
-		return base + "?" + url.Values{"state": {state}}.Encode()
+// clearedOf is the table with no filter, on the view it is on, which the value named view chooses.
+func clearedOf(values url.Values, base, view string) string {
+	if chosen := values.Get(view); chosen != "" {
+		return base + "?" + url.Values{view: {chosen}}.Encode()
 	}
 	return base
 }

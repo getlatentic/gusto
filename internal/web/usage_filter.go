@@ -69,7 +69,7 @@ func (s *Server) holdsPersonToken(secret string) bool {
 	return err == nil && token.Person != "" && token.May(apitoken.Work)
 }
 
-var usageFields = []string{"q", "person", "team", "project", "agent_type", "agent", "provider", "model", "from", "to", "state"}
+var usageFields = []string{"q", "person", "team", "project", "agent_type", "agent", "provider", "model", "from", "to", "state", "outcome"}
 
 // readUsageQuery reads the filter from the query, and forces its person to the one the request may read.
 func (s *Server) readUsageQuery(r *http.Request) (usageQuery, bool, error) {
@@ -105,7 +105,8 @@ func (s *Server) readUsageQuery(r *http.Request) (usageQuery, bool, error) {
 	return made, true, nil
 }
 
-// usageFilter is the filter the values of a query say. state=failed keeps the conversations whose latest turn failed.
+// usageFilter is the filter the values of a query say. state=failed keeps the conversations whose latest turn failed, and
+// outcome the calls that ended so.
 func (s *Server) usageFilter(values url.Values) (usage.Filter, error) {
 	f := usage.Filter{Search: values.Get("q"), Person: values.Get("person"), Team: values.Get("team"),
 		Project: values.Get("project"), Engine: values.Get("agent_type"), Agent: values.Get("agent"),
@@ -117,6 +118,9 @@ func (s *Server) usageFilter(values url.Values) (usage.Filter, error) {
 	if f.To, err = usageTime(values.Get("to"), true); err != nil {
 		return f, fmt.Errorf("to: %w", err)
 	}
+	if f.Outcome, err = usageOutcome(values.Get("outcome")); err != nil {
+		return f, err
+	}
 	switch state := values.Get("state"); state {
 	case "":
 	case stateFailed:
@@ -125,6 +129,15 @@ func (s *Server) usageFilter(values url.Values) (usage.Filter, error) {
 		return f, fmt.Errorf("state may only be %s, not %q", stateFailed, state)
 	}
 	return f, nil
+}
+
+// usageOutcome reads how the calls to keep ended: answered, failed or refused by a cap.
+func usageOutcome(text string) (usage.Outcome, error) {
+	switch outcome := usage.Outcome(text); outcome {
+	case "", usage.Answered, usage.Failed, usage.Refused:
+		return outcome, nil
+	}
+	return "", fmt.Errorf("outcome may only be %s, %s or %s, not %q", usage.Answered, usage.Failed, usage.Refused, text)
 }
 
 // stateFailed is the state that keeps the failed conversations.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"time"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/pkg/spend"
 )
@@ -51,7 +52,22 @@ func rowOf(task string, line int, call spend.Call, who Who, provider ProviderFun
 	if call.Refused != nil {
 		row.Refused = call.Refused.Cap
 	}
+	row.Error = clipped(call.Error)
 	return row
+}
+
+// mostError is how much of a call's error a row keeps: enough to say what went wrong, and the task's record holds the rest.
+const mostError = 300
+
+func clipped(text string) string {
+	if len(text) <= mostError {
+		return text
+	}
+	cut := mostError
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
 }
 
 // parsed is what reading a task's proxy record from one line on found.

@@ -101,7 +101,7 @@ func (s *Server) viewUsage(r *http.Request, query usageQuery, base string) (usag
 	view := usageView{Query: query, Values: query.Values, Everyone: person == "", Facets: facets, Building: s.usage.building(),
 		Figures: figuresOf(totals, query.Values), Rows: rowsOf(sessions, base), Columns: columnsOf(query, base),
 		Export: query.link("/api/usage.csv", map[string]string{"sort": "", "dir": "", "limit": "", "after": ""}),
-		States: s.usageStates(query, base), Filtered: filteredBeyond(query.Values, person), Clear: clearedOf(query.Values, base)}
+		States: s.usageStates(query, base), Filtered: filteredBeyond(query.Values, person, "state"), Clear: clearedOf(query.Values, base, "state")}
 	if view.ShowWho = s.describeRows(view.Rows) > 1 || view.Everyone; !view.ShowWho {
 		view.Columns = slices.DeleteFunc(view.Columns, func(column usageColumn) bool { return column.Label == askedBy })
 	}

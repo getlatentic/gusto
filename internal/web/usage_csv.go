@@ -11,7 +11,7 @@ import (
 )
 
 var usageCSVHeader = []string{"time", "session", "task", "line", "person", "team", "project", "agent", "agent_type", "provider", "key", "model",
-	"input_tokens", "output_tokens", "cached_tokens", "cost_usd", "status", "took_ms", "refused", "translated"}
+	"input_tokens", "output_tokens", "cached_tokens", "cost_usd", "status", "outcome", "error", "took_ms", "refused", "translated"}
 
 // usageCSV streams every call that matches the filter, the latest first, as the index gives them.
 func (s *Server) usageCSV(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +53,7 @@ func csvLine(row usage.Row) []string {
 	return []string{row.At.UTC().Format(time.RFC3339), safeCell(row.Session), safeCell(row.Task), strconv.Itoa(row.Line), safeCell(row.Person),
 		safeCell(row.Team), safeCell(row.Project), safeCell(row.Agent), safeCell(row.Engine), safeCell(row.Provider), safeCell(row.Credential),
 		safeCell(row.Model), count(row.InputTokens), count(row.OutputTokens), count(row.CachedTokens), cost(row.USD), strconv.Itoa(row.Status),
-		strconv.FormatInt(row.TookMS, 10), safeCell(row.Refused), safeCell(row.Translated)}
+		string(row.Of()), safeCell(row.Error), strconv.FormatInt(row.TookMS, 10), safeCell(row.Refused), safeCell(row.Translated)}
 }
 
 func count(n *int64) string {

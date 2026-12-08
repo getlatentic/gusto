@@ -34,12 +34,19 @@ While the index is still being filled, a notice says how many of the tasks it ha
 | Model | `model` | Exact |
 | From | `from` | An RFC 3339 time, or a date (the start of that day, UTC) |
 | To | `to` | An RFC 3339 time, which is not included, or a date, which is included |
+| Outcome | `outcome` | `ok` (answered), `failed` (an error status, or no answer at all) or `refused` (a cap kept it from leaving) |
 
 Every filter narrows the table, the totals, the CSV and the calls of a session. On a session's page, the search box narrows its calls.
 
 The sessions come by last request, the latest first. `sort` orders them from the greatest across all pages: `last` (the default), `cost`, `calls` or `tokens`. A session with no measured cost comes last in a sort by cost. Any other value is answered 400, naming the four. The column headings of the table set the sort and keep the filter, and the sorted one is marked.
 
 The console has the same page at `/admin/usage`, next to Spending.
+
+## The request log
+
+The console's **Requests** tab, at `/admin/requests`, lists every call on its own line, the latest first: the time, the outcome and status, who asked, the agent, the conversation, the model, the tokens, the cost and how long it took. It takes the same filters, and the **OK**, **Failed** and **Refused** buttons set `outcome`. New calls appear while the page is open: the server says when calls were written, and the page reads its first page again.
+
+Click a line to open its details: why it failed in words (from the provider's status, the error on the way, or the cap that refused it), the error as the proxy wrote it, the tokens with the cached ones, the cost, the time, and links to the conversation's calls and the turn's record. Only admins see the log.
 
 The page works without JavaScript. The selects send the form when they change, and the **Filter** button sends it otherwise.
 
@@ -50,6 +57,8 @@ All of these take the filter as query parameters. The lists take `limit` (1 to 1
 | Call | Answer |
 | --- | --- |
 | `GET /api/usage/sessions` | `{"sessions":[...],"next":"..."}`. `next` is missing on the last page |
+| `GET /api/usage/requests` | `{"calls":[...],"next":"..."}`, every call that matches, the latest first |
+| `GET /api/usage/live` | Server-sent events: `ready`, then `written` when new calls are written, at most once a second. For a reader of everyone's calls only |
 | `GET /api/usage/calls?session=<id>` | `{"calls":[...],"next":"..."}`, the latest first, only the calls that match the filter |
 | `GET /api/usage/totals` | The calls, the unmeasured calls, the refused calls, the tokens and the dollars of the calls that match |
 | `GET /api/usage/facets` | The people, teams, repositories, agent types, agents, providers and models the calls have |
@@ -65,8 +74,9 @@ curl -H "Authorization: Bearer $TOKEN" -o usage.csv "$GUSTO/api/usage.csv?q=deep
 
 An answer given while the index is being filled has a `Usage-Index-Building: 3 of 12 tasks` header.
 
-The CSV columns are `time, session, task, line, person, team, project, agent, agent_type, provider, key, model, input_tokens, output_tokens, cached_tokens, cost_usd, status, took_ms, refused, translated`.
+The CSV columns are `time, session, task, line, person, team, project, agent, agent_type, provider, key, model, input_tokens, output_tokens, cached_tokens, cost_usd, status, outcome, error, took_ms, refused, translated`.
 - `time` is RFC 3339 in UTC.
+- `outcome` is `ok`, `failed` or `refused`. `error` is what went wrong on the way to the provider or back, cut to 300 characters; a provider that answered with an error says it in `status`.
 - An empty `cost_usd` is a call with no price. An empty count is a count the answer did not carry. Neither is zero.
 - A text cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return has a single quote put before it, so that a spreadsheet does not run it.
 
