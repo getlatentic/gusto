@@ -8,6 +8,7 @@ import "./index.css"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { basePath } from "@/lib/base"
+import { preloadMotionWhenIdle } from "@/motion/lazy"
 import { appRoutes } from "@/router/app-routes"
 import { makeStore } from "@/store"
 
@@ -25,3 +26,5 @@ createRoot(document.getElementById("root")!).render(
     </Provider>
   </StrictMode>
 )
+
+preloadMotionWhenIdle()

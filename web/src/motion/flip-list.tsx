@@ -1,6 +1,7 @@
 import { Component, createRef, type ReactNode } from "react"
 
-import { Flip, gsap, moves, settle } from "@/motion/gsap"
+import { moves } from "@/motion/calm"
+import { motionNow } from "@/motion/lazy"
 
 interface Snapshot {
   ids: string
@@ -24,10 +25,15 @@ export class FlipList extends Component<{ children: ReactNode }> {
     return [...(this.box.current?.querySelectorAll<HTMLElement>(rows) ?? [])]
   }
 
+  // A list that changes before gsap has come changes without motion.
   getSnapshotBeforeUpdate(): Snapshot | null {
-    if (!moves()) return null
+    const motion = motionNow()
+    if (!motion || !moves()) return null
     const now = this.rows()
-    return { ids: idsOf(now), state: Flip.getState(now, { simple: true }) }
+    return {
+      ids: idsOf(now),
+      state: motion.Flip.getState(now, { simple: true }),
+    }
   }
 
   componentDidUpdate(
@@ -36,7 +42,9 @@ export class FlipList extends Component<{ children: ReactNode }> {
     before: Snapshot | null
   ) {
     const after = this.rows()
-    if (!before || before.ids === idsOf(after)) return
+    const motion = motionNow()
+    if (!motion || !before || before.ids === idsOf(after)) return
+    const { Flip, gsap, settle } = motion
     Flip.from(before.state, {
       targets: after,
       duration: settle,
@@ -48,7 +56,7 @@ export class FlipList extends Component<{ children: ReactNode }> {
   }
 
   componentWillUnmount() {
-    Flip.killFlipsOf(this.rows())
+    motionNow()?.Flip.killFlipsOf(this.rows())
   }
 
   render() {

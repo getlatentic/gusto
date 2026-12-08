@@ -1,9 +1,10 @@
 import { useRef } from "react"
 import { render } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { FlipList } from "@/motion/flip-list"
 import { Flip, gsap } from "@/motion/gsap"
+import { loadMotion } from "@/motion/lazy"
 import { useArrivals } from "@/motion/use-arrivals"
 import { usePageEnter } from "@/motion/use-page-enter"
 
@@ -16,6 +17,9 @@ function motion(calm: boolean) {
     removeEventListener() {},
   }))
 }
+
+// gsap comes after the page is drawn; these tests are of what moves once it has.
+beforeAll(() => loadMotion())
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -101,5 +105,15 @@ describe("a list whose rows move", () => {
     const move = vi.spyOn(Flip, "from")
     render(<Rows ids={["a", "b"]} />).rerender(<Rows ids={["b", "a"]} />)
     expect(move).not.toHaveBeenCalled()
+  })
+})
+
+describe("before gsap has come", () => {
+  it("is left out of the first download, and fetched once something asks to move", async () => {
+    vi.resetModules()
+    const lazy = await import("@/motion/lazy")
+    expect(lazy.motionNow()).toBeNull()
+    const motion = await lazy.loadMotion()
+    expect(lazy.motionNow()).toBe(motion)
   })
 })

@@ -57,6 +57,35 @@ test.describe("a person's usage", () => {
     ).toHaveAttribute("href", "/usage")
   })
 
+  test("the date picker fetches its calendar only when it is wanted, and a day span narrows the list", async ({
+    runnerGusto,
+    runnerPage: page,
+  }) => {
+    const agent = await talked(runnerGusto)
+    const calendar: string[] = []
+    page.on("request", (request) => {
+      if (/\/calendar-[^/]+\.js$/.test(request.url()))
+        calendar.push(request.url())
+    })
+    // The toolbar shows once the usage holds a conversation, which the index takes in shortly after the call.
+    await expect(async () => {
+      await page.goto(`/usage?q=${encodeURIComponent(agent)}`)
+      await expect(page.getByTestId("usage-row")).toHaveCount(1, {
+        timeout: 2_000,
+      })
+    }).toPass()
+    expect(calendar).toHaveLength(0)
+
+    await page.getByRole("button", { name: "Any date" }).click()
+    await expect(page.getByRole("grid").first()).toBeVisible()
+    expect(calendar).toHaveLength(1)
+
+    await page.getByRole("button", { name: "Last 7 days" }).click()
+    await expect(page).toHaveURL(/[?&]from=\d{4}-\d{2}-\d{2}/)
+    await expect(page).toHaveURL(/[?&]to=\d{4}-\d{2}-\d{2}/)
+    await expect(page.getByTestId("usage-row")).toHaveCount(1)
+  })
+
   test("their summary shows the month's figures", async ({
     runnerGusto,
     runnerPage: page,
