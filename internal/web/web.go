@@ -237,7 +237,7 @@ func (s *Server) Handler() http.Handler {
 	// itself from a sandbox, with no origin, and what it is sent carries none of the person's credentials.
 	protection := http.NewCrossOriginProtection()
 	protection.AddInsecureBypassPattern("/apps/")
-	return s.secure(s.byApp(protection.Handler(mux)))
+	return s.secure(gzipJSON(s.byApp(protection.Handler(mux))))
 }
 
 // moved redirects an address that used to mean something here to where it
