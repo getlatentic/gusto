@@ -151,6 +151,7 @@ func (s *Server) conversationData(r *http.Request) (map[string]any, error) {
 		"Latest":      state.running,
 		"Holding":     s.holdingOfLatest(held, state.running),
 		"Hint":        hintOf(held, answers),
+		"Live":        s.liveOf(held),
 	}
 	maps.Copy(page, s.roomParts(r, state))
 	return page, nil

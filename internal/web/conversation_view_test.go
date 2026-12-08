@@ -38,16 +38,17 @@ func TestAConversationsDataHasEveryFieldThePageReads(t *testing.T) {
 	site.data(t, startedThread(t, site), &fields)
 	for _, name := range []string{"Instance", "Thread", "Named", "Path", "Me", "Agent", "DirectAgent", "Turns", "Starters", "Several",
 		"Models", "Sharing", "Owns", "Apps", "Starting", "Waiting", "Latest", "Holding", "Hint", "Mentions", "Names", "Stream",
-		"Version", "Headcount", "Settings", "Members", "Guidelines", "MaxGuidelines", "Refused", "AddRefused", "GuidelinesRefused",
+		"Live", "Version", "Headcount", "Settings", "Members", "Guidelines", "MaxGuidelines", "Refused", "AddRefused", "GuidelinesRefused",
 		"Unsent", "AttachMost", "AttachBytes"} {
 		if _, found := fields[name]; !found {
 			t.Errorf("the conversation's data has no %s", name)
 		}
 	}
-	if _, found := fields["Title"]; found || len(fields) != 34 {
-		t.Errorf("the conversation's data has %d fields, not the page's 34", len(fields))
+	if _, found := fields["Title"]; found || len(fields) != 35 {
+		t.Errorf("the conversation's data has %d fields, not the page's 35", len(fields))
 	}
-	for _, empty := range []string{"DirectAgent", "Stream", "Members"} {
+	// Without the live layer there is no socket to follow even the conversation's live channel on.
+	for _, empty := range []string{"DirectAgent", "Stream", "Live", "Members"} {
 		if string(fields[empty]) != "null" {
 			t.Errorf("a conversation that is not a room gives %s as %s, not null", empty, fields[empty])
 		}

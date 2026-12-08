@@ -163,6 +163,9 @@ export interface ConversationData {
   Names: string[] | null
   // Stream is where the room's live layer is, from which point; nothing when the room is not live.
   Stream: { Path: string; Seq: number; Epoch: string } | null
+  // Live is where the conversation's socket opens, for its live channel (who is here, who is typing, what each reply being
+  // written is doing); nothing when the live layer is off. A room has it alongside its stream.
+  Live: { Path: string } | null
   Version: string
   Headcount: number
   Settings: {

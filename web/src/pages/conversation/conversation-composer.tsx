@@ -16,7 +16,7 @@ import { ChoiceSelect } from "@/pages/chat/choice-select"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
-import { useRefreshAll } from "@/lib/api"
+import { useRefreshConversation } from "@/pages/conversation/use-refresh-conversation"
 import { withBase } from "@/lib/base"
 
 // ConversationComposer is where a person writes in a conversation. In a room, words alone go over the live socket when it is
@@ -55,7 +55,8 @@ export function ConversationComposer({
   const room = page.Instance.Room
   // Sending while a reply is written takes the message up now: the reply is stopped, and the agent keeps what it did.
   const now = !room && page.Waiting
-  const refresh = useRefreshAll()
+  const refreshConversation = useRefreshConversation(page.Path)
+  const refresh = () => refreshConversation()
   const sent = () => {
     setText("")
     setAttached([])

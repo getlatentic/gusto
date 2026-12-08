@@ -21,10 +21,14 @@ type liveItem struct {
 // liveTurn is what a turn that is running has done so far, for the page to show while it waits: all of it, as it came, with the words
 // between the steps where they were said.
 type liveTurn struct {
+	// Turn is the turn this is, so a page can tell it from a reply published since for another.
+	Turn  string     `json:"turn"`
 	Items []liveItem `json:"items"`
 	Steps int        `json:"steps"`
-	// Cut is whether the start of a very long turn is left out.
-	Cut bool `json:"cut,omitempty"`
+	// Cut is whether the start of a very long turn is left out, and Skip how many bytes of what it said were; two timelines with
+	// the same Skip begin at the same place, so one can be carried on from the other.
+	Cut  bool `json:"cut,omitempty"`
+	Skip int  `json:"skip"`
 	// Holding is what a turn that has not started waits for.
 	Holding string `json:"holding,omitempty"`
 }
@@ -49,7 +53,9 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	live := timelineOf(record.Dir(s.index.Root()))
+	live.Turn = record.ID
 	live.Holding = s.waiting(record.ID)
+	w.Header().Set("Cache-Control", "no-store")
 	answerJSON(w, http.StatusOK, live)
 }
 
@@ -58,7 +64,7 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 func timelineOf(dir task.Dir) liveTurn {
 	said, cut := transcriptOf(dir)
 	ran := ranBy(dir)
-	live := liveTurn{Items: []liveItem{}, Steps: len(ran), Cut: cut.dropped > 0}
+	live := liveTurn{Items: []liveItem{}, Steps: len(ran), Cut: cut.dropped > 0, Skip: cut.dropped}
 	placed := true
 	for _, each := range ran {
 		placed = placed && each.At != nil
