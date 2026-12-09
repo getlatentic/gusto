@@ -248,7 +248,9 @@ func TestATurnStoppedBeforeItsPromptIsNeverPrompted(t *testing.T) {
 	}
 }
 
-func TestAStopDuringTheTurnCancelsThePromptAfterItIsSent(t *testing.T) {
+// The window between the stopped check and the prompt's write cannot be reached from outside prompt; its order holds
+// because the stop is watched for only after request returns.
+func TestAStopDuringTheTurnCancelsIt(t *testing.T) {
 	stop := make(chan struct{})
 	a := &agent{
 		capabilities: dshCapabilities,
