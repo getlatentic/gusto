@@ -49,8 +49,8 @@ type Row struct {
 	// Refused is the cap that kept the call from leaving, and is empty for a call that went.
 	Refused    string `json:"refused,omitempty"`
 	Translated string `json:"translated,omitempty"`
-	// Error is what went wrong on the way to the provider or back, as the proxy wrote it, cut short. A provider that
-	// answered with an error says it in Status instead.
+	// Error is what went wrong on the way to the provider or back, as the proxy wrote it, cut short: no answer, an answer
+	// cut off, or, for a translated call, the reason the provider gave with its error status.
 	Error string `json:"error,omitempty"`
 }
 
@@ -163,6 +163,9 @@ type Store interface {
 	Export(ctx context.Context, filter Filter, fn func(Row) error) error
 	// Recent lists the calls of every session that match the filter, the latest first.
 	Recent(ctx context.Context, filter Filter, page Page) ([]Row, Cursor, error)
+	// Around is the call (task, line) with up to n of its session's calls on each side of it, the latest first, all of
+	// them matching the filter. A call the index does not hold, or that the filter leaves out, is ErrNotFound.
+	Around(ctx context.Context, task string, line int, filter Filter, n int) ([]Row, error)
 	Totals(ctx context.Context, filter Filter) (Totals, error)
 	// Groups adds up the calls that match the filter by ByPerson or ByEngine, the most spent first. The calls that
 	// have no value there are one group whose Value is empty, so the groups always add up to Totals.

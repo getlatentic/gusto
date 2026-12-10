@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { bytes, shortWhen } from "@/lib/format"
+import { bytes, isoDay, shortWhen, utcToday } from "@/lib/format"
 
 describe("sizes and dates at a glance", () => {
   it("says a size in the unit that reads best", () => {
@@ -20,6 +20,17 @@ describe("sizes and dates at a glance", () => {
     )
     expect(shortWhen(new Date(2025, 9, 3).getTime() / 1000, now)).toMatch(
       /2025/
+    )
+  })
+})
+
+describe("utcToday", () => {
+  it("is the UTC day, which the server reads, wherever the browser is", () => {
+    expect(isoDay(utcToday(new Date("2026-12-11T02:00:00Z")))).toBe(
+      "2026-12-11"
+    )
+    expect(isoDay(utcToday(new Date("2026-12-10T23:30:00Z")))).toBe(
+      "2026-12-10"
     )
   })
 })

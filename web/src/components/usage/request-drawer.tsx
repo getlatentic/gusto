@@ -10,36 +10,51 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { outcomeOf, statusOf, stepOf, tokensOf } from "@/domain/request-log"
+import {
+  callPath,
+  outcomeOf,
+  statusOf,
+  stepOf,
+  tokensOf,
+} from "@/domain/request-log"
+import { dataOf, useData } from "@/lib/api"
 import { withBase } from "@/lib/base"
-import type { RequestRow } from "@/lib/types"
+import type { RequestCallData, RequestRow } from "@/lib/types"
 
 const linkLook =
   "underline decoration-input underline-offset-4 hover:decoration-foreground"
 
-// RequestDrawer is one call in full: why it failed in words first, then what it cost, when, and where it came from, then the
-// conversation's other calls. j and k, or the arrows, step to the older and newer call on the page.
+// RequestDrawer is the call id names in full: why it failed in words first, then what it cost, when, and where it came from,
+// then the calls around it in its conversation. The call is read on its own, so a link to a call on another page opens it and a
+// refresh that moves it off this page leaves it open; the page's row shows meanwhile. j and k, or the arrows, step to the older
+// and newer call on the page.
 export function RequestDrawer({
-  row,
+  id,
+  onPage,
   newer,
   older,
   onOpen,
   onClose,
 }: {
-  row: RequestRow | undefined
+  id: string
+  onPage: RequestRow | undefined
   newer: RequestRow | undefined
   older: RequestRow | undefined
   onOpen: (row: RequestRow) => void
   onClose: () => void
 }) {
+  const loaded = useData<RequestCallData>(callPath(id), { skip: !id })
+  const read = dataOf(loaded)
+  const found = read?.Call.ID === id ? read : undefined
+  const row = found?.Call ?? onPage
   const step = (key: string) => {
     const by = stepOf(key)
     const next = by === 1 ? older : by === -1 ? newer : undefined
     if (next) onOpen(next)
-    return by !== undefined
+    return next !== undefined
   }
   return (
-    <Sheet open={row !== undefined} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={id !== ""} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         className="w-full overflow-y-auto sm:max-w-md"
         onKeyDown={(event) => {
@@ -58,6 +73,7 @@ export function RequestDrawer({
                   size="icon-sm"
                   aria-label="Newer call (k)"
                   disabled={!newer}
+                  focusableWhenDisabled
                   onClick={() => newer && onOpen(newer)}
                 >
                   <ChevronUpIcon />
@@ -67,6 +83,7 @@ export function RequestDrawer({
                   size="icon-sm"
                   aria-label="Older call (j)"
                   disabled={!older}
+                  focusableWhenDisabled
                   onClick={() => older && onOpen(older)}
                 >
                   <ChevronDownIcon />
@@ -76,15 +93,29 @@ export function RequestDrawer({
                 {row.Model} at {row.AtFull}
               </SheetDescription>
             </SheetHeader>
-            <Details row={row} />
+            <Details row={row} around={found?.Around} />
           </>
+        )}
+        {!row && loaded.state === "failed" && (
+          <SheetHeader>
+            <SheetTitle>No such call</SheetTitle>
+            <SheetDescription>
+              The index holds no call {id}. The link may be cut short.
+            </SheetDescription>
+          </SheetHeader>
         )}
       </SheetContent>
     </Sheet>
   )
 }
 
-function Details({ row }: { row: RequestRow }) {
+function Details({
+  row,
+  around,
+}: {
+  row: RequestRow
+  around: RequestRow[] | undefined
+}) {
   return (
     <div className="flex flex-col gap-5 px-4 pb-6">
       {row.Cause && (
@@ -126,7 +157,7 @@ function Details({ row }: { row: RequestRow }) {
           </a>
         </Fact>
       </dl>
-      <ConversationCalls row={row} />
+      {around && <ConversationCalls open={row} around={around} />}
     </div>
   )
 }

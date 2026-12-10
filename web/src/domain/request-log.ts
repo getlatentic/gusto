@@ -46,7 +46,16 @@ export function stepOf(key: string): -1 | 1 | undefined {
   return undefined
 }
 
-// callInHash is the call the address's hash names, which is how a link opens one call.
+// callInHash is the call the address's hash names, which is how a link opens one call. A hash cut short or mistyped names none.
 export function callInHash(hash: string): string {
-  return decodeURIComponent(hash.replace(/^#/, ""))
+  try {
+    return decodeURIComponent(hash.replace(/^#/, ""))
+  } catch {
+    return ""
+  }
+}
+
+// callPath is where the drawer reads one call and the calls around it.
+export function callPath(id: string): string {
+  return "/app/api/admin/requests/" + encodeURIComponent(id)
 }

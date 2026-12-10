@@ -46,7 +46,7 @@ The console has the same page at `/admin/usage`, next to Spending.
 
 The console's **Requests** tab, at `/admin/requests`, lists every call on its own line, the latest first: the time (UTC), the outcome and status, who asked, the agent, the conversation, the model, the tokens, the cost and how long it took. It takes the same filters, and the **OK**, **Failed** and **Refused** buttons set `outcome`. New calls appear while the page is open: the server says when calls were written, and the page reads its first page again. The **Live** switch pauses that, and a later page never moves.
 
-Click a line to open its details: why it failed in words (from the provider's status, the error on the way, or the cap that refused it), the error as the proxy wrote it, the tokens with the cached ones, the cost, the time, links to the conversation's calls and the turn's record, and the conversation's latest calls with the same turn's marked. The address names the open call, so a link opens it. `j` and `k`, or the arrows, step to the older and newer call. Only admins see the log.
+Click a line to open its details: why it failed in words (from the provider's status, the error on the way, or the cap that refused it), the error as the proxy wrote it, the tokens with the cached ones, the cost, the time, links to the conversation's calls and the turn's record, and the calls on each side of it in its conversation, it marked. The address names the open call, so a link opens it, whatever page of the log it is on, and it stays open while new calls move it down the page. `j` and `k`, or the arrows, step to the older and newer call. Only admins see the log.
 
 The page works without JavaScript. The selects send the form when they change, and the **Filter** button sends it otherwise.
 
@@ -74,9 +74,9 @@ curl -H "Authorization: Bearer $TOKEN" -o usage.csv "$GUSTO/api/usage.csv?q=deep
 
 An answer given while the index is being filled has a `Usage-Index-Building: 3 of 12 tasks` header.
 
-The CSV columns are `time, session, task, line, person, team, project, agent, agent_type, provider, key, model, input_tokens, output_tokens, cached_tokens, cost_usd, status, outcome, error, took_ms, refused, translated`.
+The CSV columns are `time, session, task, line, person, team, project, agent, agent_type, provider, key, model, input_tokens, output_tokens, cached_tokens, cost_usd, status, took_ms, refused, translated, outcome, error`.
 - `time` is RFC 3339 in UTC.
-- `outcome` is `ok`, `failed` or `refused`. `error` is what went wrong on the way to the provider or back, cut to 300 characters; a provider that answered with an error says it in `status`.
+- `outcome` is `ok`, `failed` or `refused`. `error` is what went wrong on the way to the provider or back, cut to 300 characters: no answer, an answer cut off, or, for a translated call, the reason the provider gave with its error status.
 - An empty `cost_usd` is a call with no price. An empty count is a count the answer did not carry. Neither is zero.
 - A text cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return has a single quote put before it, so that a spreadsheet does not run it.
 

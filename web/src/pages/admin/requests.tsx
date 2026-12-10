@@ -83,11 +83,14 @@ function Requests({ view, base }: { view: RequestsView; base: string }) {
   const navigate = useNavigate()
   const [following, setFollowing] = useState(true)
   const refresh = useRefreshPage()
-  useLiveRefresh(view.Live, following && followsLive(location.search), refresh)
+  const firstPage = followsLive(location.search)
+  useLiveRefresh(view.Live, following && firstPage, refresh, () =>
+    setFollowing(false)
+  )
   // The open call is in the address's hash, so a link opens it, and the page's data, which the hash is not part of, is not read again.
   const openID = callInHash(location.hash)
   const rows = view.Rows ?? []
-  const open = rows.find((row) => row.ID === openID)
+  const onPage = rows.find((row) => row.ID === openID)
   const show = (row?: RequestRow) =>
     navigate(
       { ...location, hash: row ? encodeURIComponent(row.ID) : "" },
@@ -103,7 +106,7 @@ function Requests({ view, base }: { view: RequestsView; base: string }) {
       )}
       <UsageToolbar key={JSON.stringify(view.Values)} view={view} base={base} />
       <div className="mb-3 flex items-center justify-end gap-4">
-        {view.Live && (
+        {view.Live && firstPage && (
           <Label className="gap-2 font-normal text-muted-foreground">
             <Switch checked={following} onCheckedChange={setFollowing} />
             Live
@@ -117,9 +120,10 @@ function Requests({ view, base }: { view: RequestsView; base: string }) {
         <Nothing view={view} base={base} />
       )}
       <RequestDrawer
-        row={open}
-        newer={open && steppedFrom(rows, open.ID, -1)}
-        older={open && steppedFrom(rows, open.ID, 1)}
+        id={openID}
+        onPage={onPage}
+        newer={onPage && steppedFrom(rows, onPage.ID, -1)}
+        older={onPage && steppedFrom(rows, onPage.ID, 1)}
         onOpen={show}
         onClose={() => show()}
       />

@@ -180,6 +180,12 @@ export interface RequestsView extends UsageFilters {
   Live: string
 }
 
+// RequestCallData is one call for the drawer, found whatever page of the log it is on, with its conversation's calls around it.
+export interface RequestCallData {
+  Call: RequestRow
+  Around: RequestRow[]
+}
+
 export interface RequestsData {
   Base: string
   Requests?: RequestsView

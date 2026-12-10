@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { dayFromISO, isoDay } from "@/lib/format"
+import { dayFromISO, isoDay, utcToday } from "@/lib/format"
 import type { UsageFilters } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -158,8 +158,7 @@ function DateRangeButton({
   const [open, setOpen] = useState(false)
   const shown: DateRange = { from: dayFromISO(from), to: dayFromISO(to) }
   const [picking, setPicking] = useState<DateRange | undefined>(shown)
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const today = utcToday(new Date())
   const choose = (range: DateRange | undefined) => {
     onChange(
       range?.from ? isoDay(range.from) : "",

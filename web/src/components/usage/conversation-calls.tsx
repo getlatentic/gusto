@@ -1,44 +1,44 @@
 import { AppLink } from "@/components/app-link"
-import { dataOf, useData } from "@/lib/api"
-import type { RequestRow, SessionData } from "@/lib/types"
+import { statusOf } from "@/domain/request-log"
+import type { RequestRow } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-// shown is how many of the conversation's latest calls the drawer lists before it links to all of them.
-const shown = 8
-
-// ConversationCalls are the latest calls of the open call's conversation, those of the same turn marked, so a failure reads in
-// the run of calls around it.
-export function ConversationCalls({ row }: { row: RequestRow }) {
-  const loaded = useData<SessionData>("/app/api" + row.SessionHref)
-  const calls = dataOf(loaded)?.Session.Calls ?? []
-  if (calls.length === 0) return null
-  const turn = row.ID.slice(0, row.ID.lastIndexOf(":"))
+// ConversationCalls are the calls on each side of the open one in its conversation, the latest first, the open one marked, so a
+// failure reads in the run of calls around it.
+export function ConversationCalls({
+  open,
+  around,
+}: {
+  open: RequestRow
+  around: RequestRow[]
+}) {
   return (
     <section
       aria-label="This conversation's calls"
       className="flex flex-col gap-2"
     >
       <h3 className="m-0 text-sm font-medium">
-        This conversation's latest calls
+        Around it in this conversation
       </h3>
       <ol className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
-        {calls.slice(0, shown).map((call, index) => (
+        {around.map((call) => (
           <li
-            key={`${call.Task}-${index}`}
+            key={call.ID}
+            aria-current={call.ID === open.ID || undefined}
             className={cn(
               "grid grid-cols-[auto_auto_1fr_auto] gap-x-3 rounded px-2 py-1 tabular-nums",
-              call.Task === turn && "bg-muted"
+              call.ID === open.ID && "bg-muted"
             )}
           >
             <span>{call.At}</span>
             <span
               className={cn(
-                call.Status >= 400 || !call.Status
-                  ? "text-destructive"
-                  : "text-muted-foreground"
+                call.Outcome === "ok"
+                  ? "text-muted-foreground"
+                  : "text-destructive"
               )}
             >
-              {call.Refused ? "refused" : call.Status || "no answer"}
+              {call.Refused ? "refused" : statusOf(call)}
             </span>
             <span className="truncate text-muted-foreground">{call.Model}</span>
             <span>{call.Unpriced ? "—" : call.Cost}</span>
@@ -46,7 +46,7 @@ export function ConversationCalls({ row }: { row: RequestRow }) {
         ))}
       </ol>
       <AppLink
-        href={row.SessionHref}
+        href={open.SessionHref}
         className="text-xs underline decoration-input underline-offset-4 hover:decoration-foreground"
       >
         All of this conversation's calls

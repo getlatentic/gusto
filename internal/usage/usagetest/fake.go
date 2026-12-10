@@ -358,6 +358,28 @@ func (f *Fake) Recent(ctx context.Context, filter usage.Filter, page usage.Page)
 	return pageOf(f.matching(filter), page, "recent")
 }
 
+// Around is the call (task, line) with up to n of its session's matching calls on each side, the latest first.
+func (f *Fake) Around(ctx context.Context, task string, line int, filter usage.Filter, n int) ([]usage.Row, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call, held := f.rows[task+"/"+strconv.Itoa(line)]
+	if !held || !matches(call, filter) {
+		return nil, usage.ErrNotFound
+	}
+	var session []usage.Row
+	for _, r := range f.matching(filter) {
+		if r.Session == call.Session {
+			session = append(session, r)
+		}
+	}
+	sort.Slice(session, func(i, j int) bool { return before(session[j], session[i]) })
+	at := slices.IndexFunc(session, func(r usage.Row) bool { return r.Task == task && r.Line == line })
+	return session[max(0, at-n):min(len(session), at+n+1)], nil
+}
+
 // pageOf is one page of rows, the latest first, from where a cursor made by method left off.
 func pageOf(rows []usage.Row, page usage.Page, method string) ([]usage.Row, usage.Cursor, error) {
 	sort.Slice(rows, func(i, j int) bool { return before(rows[j], rows[i]) })
