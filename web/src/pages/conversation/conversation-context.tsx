@@ -19,7 +19,7 @@ export interface Conversation {
   // submit sends one of the room's forms without leaving the page.
   submit: (event: FormEvent<HTMLFormElement>) => Promise<void>
   post: (action: string, fields?: Record<string, string>) => Promise<void>
-  // detail is how much of an agent's work this device shows.
+  // detail is how much of an agent's work the person reading shows.
   detail: ChatDetail
   setDetail: (detail: ChatDetail) => void
 }

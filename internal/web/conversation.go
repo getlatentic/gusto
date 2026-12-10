@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/tasks"
@@ -215,9 +216,8 @@ func (s *Server) activityOfRoom(held instance.Instance, thread instance.Thread) 
 // fullTurn is a turn as the page shows it, read from the turn's own directory.
 func (s *Server) fullTurn(entry tasks.Record, ledger *spend.Ledger) turn {
 	dir := entry.Dir(s.index.Root())
-	ran := ranBy(dir)
-	shown := turn{Record: entry, Said: entry.Brief, Steps: stepsFrom(ran)}
-	shown.Replied, shown.Final = wordsOf(dir, ran)
+	shown := turn{Record: entry, Said: entry.Brief, Steps: stepsOf(dir)}
+	shown.Replied, shown.Final = wordsOf(dir, entry)
 	shown.Changed, shown.Deleted = changes(dir)
 	shown.Previews = previewsOf(shown.Changed)
 	shown.Spent, shown.Metered = spentBy(ledger, entry.ID)
@@ -260,10 +260,14 @@ func said(dir task.Dir) string {
 	return bounded(transcript(dir))
 }
 
-// wordsOf is what the harness replied and its last words: what it said after the last step that was followed by any.
-func wordsOf(dir task.Dir, ran []ran) (replied, final string) {
+// wordsOf is what the harness replied, and for a turn that ended as it meant to, its last words: what it said after the last
+// step before them. A turn stopped or failed has no last words apart from all it wrote, which is the account of how far it got.
+func wordsOf(dir task.Dir, entry tasks.Record) (replied, final string) {
 	text := transcript(dir)
-	last := afterLastStep(text, ran)
+	if entry.State != tasks.Passed || entry.StoppedBy != "" {
+		return bounded(text), ""
+	}
+	last := finalWords(text, dir)
 	if len(last) == len(bytes.TrimSpace(text)) {
 		last = nil
 	}
@@ -290,24 +294,14 @@ func bounded(text []byte) string {
 	return string(text)
 }
 
-// afterLastStep is the transcript after the last step that words followed, found by where each step says it ran. A turn with no
-// steps, or one whose steps do not say where they ran, has none apart from all of it.
-func afterLastStep(text []byte, ran []ran) []byte {
-	end := len(text)
-	for i := len(ran) - 1; i >= 0; i-- {
-		if ran[i].At == nil {
-			return nil
-		}
-		at := min(max(int(*ran[i].At), 0), end)
-		if words := bytes.TrimSpace(text[at:end]); len(words) > 0 {
-			return words
-		}
-		end = at
-	}
-	if len(ran) == 0 {
+// finalWords is the transcript after the last step that ran before its last words, found by where each step says it ran. A turn
+// with no such step, or whose steps do not say where they ran, has none apart from all of it.
+func finalWords(text []byte, dir task.Dir) []byte {
+	at, found := lastStepBefore(dir, len(bytes.TrimRightFunc(text, unicode.IsSpace)))
+	if !found {
 		return nil
 	}
-	return bytes.TrimSpace(text[:end])
+	return bytes.TrimSpace(text[min(at, len(text)):])
 }
 
 // say is one turn: an ordinary task that mounts the instance and names the

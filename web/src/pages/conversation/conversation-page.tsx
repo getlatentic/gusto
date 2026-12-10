@@ -67,7 +67,7 @@ function Conversation({ page }: { page: ConversationData }) {
   const composer = useRef<ComposerHandle>(null)
   const [files, setFiles] = useState<OpenFile[]>([])
   const [current, setCurrent] = useState("")
-  const [detail, setDetail] = useChatDetail()
+  const [detail, setDetail] = useChatDetail(page.Me)
   const openFile = (href: string, name: string) => {
     if (!wide()) return false
     setFiles((open) =>

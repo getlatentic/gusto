@@ -10,10 +10,12 @@ import (
 
 // step is one thing an agent did during a turn, said the way a person would:
 // "Read adder.sh", "Searched memory for favorite color".
+// step is one call in words. Failed and Worked are how it went; a call whose end the agent never said is neither.
 type step struct {
 	What   string
 	Detail string
 	Failed bool
+	Worked bool
 }
 
 // verbs are the tool names harnesses use, by what they do.
@@ -42,7 +44,7 @@ func stepsFrom(ran []ran) []step {
 
 func describe(done ran) step {
 	shown := inWords(done)
-	shown.Failed = done.Failed
+	shown.Failed, shown.Worked = done.Failed, done.Worked
 	return shown
 }
 

@@ -58,8 +58,10 @@ export interface TurnView {
   // Took is how long the reply took and Money what it cost, when it is done and priced, as the page says them.
   Took: string
   Money: string
-  // Steps is what the agent did, in words; Failed is a step the agent said failed.
-  Steps: { What: string; Detail: string; Failed?: boolean }[] | null
+  // Steps is what the agent did, in words; Failed and Worked are how the agent said a step went, and neither when it did not say.
+  Steps:
+    | { What: string; Detail: string; Failed?: boolean; Worked?: boolean }[]
+    | null
   // Apps is the apps the agent could use, in words, when it had any.
   Apps: string
   // ReplyHTML is the reply's markdown drawn as HTML by the server, with its links to files rewritten to open them here.

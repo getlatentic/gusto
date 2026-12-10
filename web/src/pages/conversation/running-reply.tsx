@@ -15,6 +15,7 @@ interface LiveItem {
   what?: string
   detail?: string
   failed?: boolean
+  worked?: boolean
 }
 
 interface LiveTurn {

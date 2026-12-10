@@ -9,31 +9,33 @@ import {
 } from "@/domain/chat-detail"
 
 const said = (text: string) => ({ kind: "said" as const, text })
-const step = (what: string, failed = false) => ({
+const step = (what: string, went?: "worked" | "failed") => ({
   kind: "step" as const,
   what,
-  failed,
+  failed: went === "failed",
+  worked: went === "worked",
 })
 
 describe("liveItemsShown", () => {
   const items = [
     said("Looking."),
-    step("Read"),
-    step("Ran", true),
+    step("Read", "worked"),
+    step("Ran", "failed"),
     said("Fixing."),
-    step("Edited"),
+    step("Edited", "worked"),
+    step("Searched"),
   ]
 
   it("shows everything when every step is chosen", () => {
     expect(liveItemsShown(items, "all")).toEqual(items)
   })
 
-  it("keeps words, failed steps and the step running", () => {
-    expect(liveItemsShown(items, "failed").map((item) => item)).toEqual([
+  it("keeps words and every step not said to have worked: failed, running, or from an agent that never says", () => {
+    expect(liveItemsShown(items, "failed")).toEqual([
       said("Looking."),
-      step("Ran", true),
+      step("Ran", "failed"),
       said("Fixing."),
-      step("Edited"),
+      step("Searched"),
     ])
   })
 
@@ -50,11 +52,15 @@ describe("liveItemsShown", () => {
 })
 
 describe("finishedStepsShown", () => {
-  const steps = [{ What: "Read" }, { What: "Ran", Failed: true }]
+  const steps = [
+    { What: "Read", Worked: true },
+    { What: "Ran", Failed: true },
+    { What: "Searched" },
+  ]
 
-  it("never hides a failed step unless steps are off", () => {
-    expect(finishedStepsShown(steps, "all")).toHaveLength(2)
-    expect(finishedStepsShown(steps, "failed")).toEqual([steps[1]])
+  it("never hides a failed step, or one not said to have worked, unless steps are off", () => {
+    expect(finishedStepsShown(steps, "all")).toHaveLength(3)
+    expect(finishedStepsShown(steps, "failed")).toEqual([steps[1], steps[2]])
     expect(finishedStepsShown(steps, "none")).toEqual([])
     expect(finishedStepsShown(steps, "zen")).toEqual([])
   })

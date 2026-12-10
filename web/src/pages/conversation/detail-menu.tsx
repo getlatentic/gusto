@@ -13,7 +13,7 @@ import {
 import { chatDetails, isChatDetail } from "@/domain/chat-detail"
 import { useConversation } from "@/pages/conversation/conversation-context"
 
-// DetailMenu chooses how much of an agent's work the conversation shows on this device, from every step to the answer alone.
+// DetailMenu chooses how much of an agent's work the conversation shows the person reading, from every step to the answer alone.
 export function DetailMenu() {
   const { detail, setDetail } = useConversation()
   const chosen = chatDetails.find((each) => each.value === detail)

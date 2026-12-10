@@ -1,4 +1,4 @@
-// How much of an agent's work a conversation shows, chosen per device. Only what is drawn changes; the record keeps all of it.
+// How much of an agent's work a conversation shows, chosen per person. Only what is drawn changes; the record keeps all of it.
 
 export type ChatDetail = "all" | "failed" | "none" | "zen"
 
@@ -8,7 +8,7 @@ export const chatDetails: { value: ChatDetail; label: string; hint: string }[] =
     {
       value: "failed",
       label: "Failed steps",
-      hint: "A step shows while it runs, and stays only if it failed",
+      hint: "A step shows while it runs, and stays unless the agent said it worked",
     },
     { value: "none", label: "No steps", hint: "The agent's words only" },
     {
@@ -24,32 +24,29 @@ export function isChatDetail(value: unknown): value is ChatDetail {
 
 interface Item {
   kind: "said" | "step"
-  failed?: boolean
+  worked?: boolean
 }
 
-// liveItemsShown is what of a running reply is drawn: its words, and the steps the detail keeps. The newest step is the one
-// running, so it shows until it ends.
+// liveItemsShown is what of a running reply is drawn: its words, and the steps the detail keeps. Failed steps keeps every step
+// the agent has not said worked: one still running, one that failed, and one from an agent that never says.
 export function liveItemsShown<T extends Item>(
   items: T[],
   detail: ChatDetail
 ): T[] {
   if (detail === "zen") return []
   if (detail === "all") return items
-  const newest = items.findLastIndex((item) => item.kind === "step")
   return items.filter(
-    (item, index) =>
-      item.kind === "said" ||
-      (detail === "failed" && (item.failed || index === newest))
+    (item) => item.kind === "said" || (detail === "failed" && !item.worked)
   )
 }
 
-// finishedStepsShown is which steps of a finished reply are listed.
-export function finishedStepsShown<T extends { Failed?: boolean }>(
+// finishedStepsShown is which steps of a finished reply are listed, as liveItemsShown keeps them.
+export function finishedStepsShown<T extends { Worked?: boolean }>(
   steps: T[],
   detail: ChatDetail
 ): T[] {
   if (detail === "all") return steps
-  if (detail === "failed") return steps.filter((step) => step.Failed)
+  if (detail === "failed") return steps.filter((step) => !step.Worked)
   return []
 }
 

@@ -65,12 +65,13 @@ type stepJSON struct {
 	What   string `json:"what"`
 	Detail string `json:"detail,omitempty"`
 	Failed bool   `json:"failed,omitempty"`
+	Worked bool   `json:"worked,omitempty"`
 }
 
 func stepsJSON(steps []step) []stepJSON {
 	out := make([]stepJSON, 0, len(steps))
 	for _, each := range steps {
-		out = append(out, stepJSON{What: each.What, Detail: each.Detail, Failed: each.Failed})
+		out = append(out, stepJSON{What: each.What, Detail: each.Detail, Failed: each.Failed, Worked: each.Worked})
 	}
 	return out
 }

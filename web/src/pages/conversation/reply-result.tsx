@@ -72,7 +72,7 @@ function Steps({ turn }: { turn: TurnView }) {
       <CollapsibleTrigger
         className={`${disclosure} text-subtle hover:text-foreground`}
       >
-        {detail === "failed"
+        {detail === "failed" && failed === steps.length
           ? `${failed} ${plural(failed, "step")} failed`
           : `${steps.length} ${plural(steps.length, "step")}`}
       </CollapsibleTrigger>

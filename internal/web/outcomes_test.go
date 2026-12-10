@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/getlatentic/gusto/internal/tasks"
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
@@ -32,12 +33,24 @@ func TestAStepIsFailedAsTheAgentLaterSaid(t *testing.T) {
 		`{"tool":"grep","status":"failed","input":{"pattern":"x"}}`,
 		`{"of":"nobody","failed":true}`,
 	}, "\n"), "")
-	var failed []bool
+	var went []string
 	for _, each := range stepsOf(dir) {
-		failed = append(failed, each.Failed)
+		went = append(went, fmt.Sprintf("%v/%v", each.Failed, each.Worked))
 	}
-	if fmt.Sprint(failed) != "[true false true]" {
-		t.Fatalf("failed = %v, want the first by its outcome line and the third by its own status", failed)
+	if strings.Join(went, " ") != "true/false false/true true/false" {
+		t.Fatalf("failed/worked = %v, want the first by its outcome line and the third by its own status", went)
+	}
+}
+
+func TestAStepWhoseEndWasNeverSaidNeitherFailedNorWorked(t *testing.T) {
+	dir := taskWith(t, strings.Join([]string{
+		`{"tool":"bash","id":"c1","status":"in_progress"}`,
+		`{"tool":"read"}`,
+	}, "\n"), "")
+	for _, each := range stepsOf(dir) {
+		if each.Failed || each.Worked {
+			t.Errorf("a step with no end read %+v", each)
+		}
 	}
 }
 
@@ -64,9 +77,36 @@ func TestTheLastWordsAreWhatCameAfterTheLastStepWordsFollowed(t *testing.T) {
 		{"steps that do not say where", `{"tool":"read"}`, ""},
 		{"words only before the steps", `{"tool":"read","at":0}`, ""},
 	} {
-		_, final := wordsOf(taskWith(t, tc.commands, said), ranBy(taskWith(t, tc.commands, said)))
+		_, final := wordsOf(taskWith(t, tc.commands, said), tasks.Record{State: tasks.Passed})
 		if final != tc.want {
 			t.Errorf("%s: final = %q, want %q", tc.name, final, tc.want)
 		}
+	}
+}
+
+func TestTheLastWordsComeAfterTheLastStepOfAll(t *testing.T) {
+	var said strings.Builder
+	var commands []string
+	for i := range mostCalls + 5 {
+		commands = append(commands, fmt.Sprintf(`{"tool":"read","at":%d}`, said.Len()))
+		fmt.Fprintf(&said, "Narration after step %d.\n\n", i)
+	}
+	said.WriteString("THE ANSWER.")
+	_, final := wordsOf(taskWith(t, strings.Join(commands, "\n"), said.String()), tasks.Record{State: tasks.Passed})
+	if final != fmt.Sprintf("Narration after step %d.\n\nTHE ANSWER.", mostCalls+4) {
+		t.Errorf("final = %q", final)
+	}
+}
+
+func TestAStoppedOrFailedTurnShowsAllItWrote(t *testing.T) {
+	said := "First I found the bug in a.go.\n\nNow fixing it."
+	commands := `{"tool":"read","at":0}` + "\n" + `{"tool":"edit","at":31}`
+	for _, record := range []tasks.Record{{State: tasks.Interrupted, StoppedBy: "ada"}, {State: tasks.Failed}} {
+		if _, final := wordsOf(taskWith(t, commands, said), record); final != "" {
+			t.Errorf("%s turn: final = %q, want none, so all it wrote shows", record.State, final)
+		}
+	}
+	if _, final := wordsOf(taskWith(t, commands, said), tasks.Record{State: tasks.Passed}); final != "Now fixing it." {
+		t.Errorf("a passed turn: final = %q", final)
 	}
 }

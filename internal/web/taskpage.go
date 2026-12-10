@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"os"
 	"strings"
@@ -22,8 +23,10 @@ type ran struct {
 	// At is how much of the transcript had been written when it ran, which puts it among the words around it. A run from before it was kept has none.
 	At *int64 `json:"at,omitempty"`
 	ID string `json:"id,omitempty"`
-	// Failed is whether the call failed, as the agent said on the call itself or on a line of its own that names it.
+	// Failed and Worked are how the call went, as the agent said on the call itself or on a line of its own that names it; a
+	// call the agent never said the end of is neither.
 	Failed bool `json:"failed,omitempty"`
+	Worked bool `json:"worked,omitempty"`
 }
 
 // outcome is a line that says how a call named earlier went.
@@ -74,6 +77,50 @@ func ranBy(dir task.Dir) []ran {
 	return calls.done
 }
 
+// lastStepBefore is where in the transcript the last call that ran before its first limit bytes ran. The calls are written as
+// they run, each at the transcript's length then, so it is the latest such call, and it reads the file from its end: a turn
+// keeps no more than its first mostCalls calls for the page, and its last words come after the last of all of them. It finds
+// none when no call ran before then within the last tailRead bytes, or when a call does not say where it ran.
+func lastStepBefore(dir task.Dir, limit int) (int, bool) {
+	file, err := os.Open(dir.OutFile("commands.jsonl"))
+	if err != nil {
+		return 0, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, false
+	}
+	from := max(info.Size()-tailRead, 0)
+	tail := make([]byte, info.Size()-from)
+	if n, _ := file.ReadAt(tail, from); n < len(tail) {
+		return 0, false
+	}
+	lines := bytes.Split(tail, []byte("\n"))
+	if from > 0 {
+		lines = lines[1:]
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		var call struct {
+			Tool string `json:"tool"`
+			At   *int64 `json:"at"`
+		}
+		if json.Unmarshal(lines[i], &call) != nil || call.Tool == "" {
+			continue
+		}
+		if call.At == nil {
+			return 0, false
+		}
+		if int(*call.At) < limit {
+			return int(*call.At), true
+		}
+	}
+	return 0, false
+}
+
+// tailRead is how much of the end of a run's calls lastStepBefore reads.
+const tailRead = 256 * 1024
+
 const (
 	mostCalls = 200
 	// mostLines bounds the reading when calls that were kept never say how they went.
@@ -102,7 +149,8 @@ func (c *ranCalls) add(line []byte) {
 	if len(c.done) == mostCalls {
 		return
 	}
-	_, one.Failed = harness.Outcome(one.Status)
+	ended, failed := harness.Outcome(one.Status)
+	one.Failed, one.Worked = failed, ended && !failed
 	if one.ID != "" {
 		if c.byID == nil {
 			c.byID = map[string]int{}
@@ -125,7 +173,7 @@ func (c *ranCalls) settle(line []byte) {
 	}
 	delete(c.byID, told.Of)
 	c.waiting--
-	c.done[at].Failed = told.Failed
+	c.done[at].Failed, c.done[at].Worked = told.Failed, !told.Failed
 }
 
 // calls is a run's traffic through the proxy: the model calls it made, what
