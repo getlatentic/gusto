@@ -59,6 +59,7 @@ func (s *Server) UseLive(opts roomlive.Options) error {
 
 // CloseLive ends every socket and the goroutine that records task changes, and waits for them or for ctx.
 func (s *Server) CloseLive(ctx context.Context) error {
+	s.shutting.begin()
 	if s.sockets == nil {
 		return nil
 	}

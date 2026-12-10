@@ -82,6 +82,19 @@ func (s *Server) usageCallsJSON(w http.ResponseWriter, r *http.Request) {
 	s.asJSON(w, callsAnswer{Calls: append([]usage.Row{}, rows...), Next: next})
 }
 
+func (s *Server) usageRequestsJSON(w http.ResponseWriter, r *http.Request) {
+	query, ok := s.usageReader(w, r)
+	if !ok {
+		return
+	}
+	rows, next, err := s.usage.store.Recent(r.Context(), query.Filter, query.Page)
+	if err != nil {
+		s.usageFailed(w, err)
+		return
+	}
+	s.asJSON(w, callsAnswer{Calls: append([]usage.Row{}, rows...), Next: next})
+}
+
 func (s *Server) usageTotalsJSON(w http.ResponseWriter, r *http.Request) {
 	query, ok := s.usageReader(w, r)
 	if !ok {

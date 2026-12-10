@@ -3,11 +3,14 @@
 export interface UsagePlace {
   summary: string
   conversations: string
+  // requests is the log of every call, which only the console has.
+  requests?: string
 }
 
 export const consoleUsage: UsagePlace = {
   summary: "/admin/spending",
   conversations: "/admin/usage",
+  requests: "/admin/requests",
 }
 
 export const personUsage: UsagePlace = {

@@ -48,7 +48,7 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, call spend.Call)
 	}
 	answer, err := p.outboundTransport().RoundTrip(out)
 	if err != nil {
-		call.Error = err.Error()
+		call.Error = callError(err)
 		http.Error(w, "that host did not answer", http.StatusBadGateway)
 		return call
 	}

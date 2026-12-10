@@ -45,7 +45,7 @@ func buildLegacy(t *testing.T, db *sql.DB, dialect string) {
 
 func checkLegacyOpens(t *testing.T, url, dir string, check *sql.DB) {
 	t.Helper()
-	if cur, latest, err := usage.Version(ctx, url, dir); err != nil || cur != 2 || latest != 2 {
+	if cur, latest, err := usage.Version(ctx, url, dir); err != nil || cur != 2 || latest != 3 {
 		t.Fatalf("version of the old database = %d %d %v", cur, latest, err)
 	}
 	s, err := usage.Open(ctx, url, dir)
@@ -58,11 +58,14 @@ func checkLegacyOpens(t *testing.T, url, dir string, check *sql.DB) {
 		t.Fatalf("calls = %d", got)
 	}
 	var n, minAt, maxAt int64
-	if err := check.QueryRow(`SELECT count(*), MIN(applied_at), MAX(applied_at) FROM schema_migrations`).Scan(&n, &minAt, &maxAt); err != nil {
+	if err := check.QueryRow(`SELECT count(*), MIN(applied_at), MAX(applied_at) FROM schema_migrations WHERE version <= 2`).Scan(&n, &minAt, &maxAt); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 || minAt != legacyAppliedAt || maxAt != legacyAppliedAt {
-		t.Fatalf("the version table changed: %d rows, applied_at %d..%d", n, minAt, maxAt)
+		t.Fatalf("the old versions were rewritten: %d rows, applied_at %d..%d", n, minAt, maxAt)
+	}
+	if cur, _, err := usage.Version(ctx, url, dir); err != nil || cur != 3 {
+		t.Fatalf("the old database was not brought up to date: version %d, %v", cur, err)
 	}
 }
 

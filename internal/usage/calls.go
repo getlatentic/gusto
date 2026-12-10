@@ -40,16 +40,41 @@ func (s *store) Calls(ctx context.Context, session string, filter Filter, page P
 	if len(out) > limit {
 		out = out[:limit]
 		last := out[limit-1]
-		next = encodeCursor("calls", strconv.FormatInt(last.At.UnixNano(), 10), strconv.Itoa(last.Line), last.Task)
+		next = cursorAfter("calls", last)
 	}
 	return out, next, nil
 }
 
-func callsCursor(c Cursor) (*rowKey, error) {
+// Recent lists the calls of every session that match the filter, the latest first.
+func (s *store) Recent(ctx context.Context, filter Filter, page Page) ([]Row, Cursor, error) {
+	after, err := rowCursor(page.After, "recent")
+	if err != nil {
+		return nil, "", err
+	}
+	conds, args := s.conditions(filter)
+	if len(conds) == 0 {
+		conds = []string{"1 = 1"}
+	}
+	limit := pageLimit(page)
+	out, err := s.latest(ctx, conds, args, after, limit+1)
+	if err != nil || len(out) <= limit {
+		return out, "", err
+	}
+	out = out[:limit]
+	return out, cursorAfter("recent", out[limit-1]), nil
+}
+
+func cursorAfter(method string, last Row) Cursor {
+	return encodeCursor(method, strconv.FormatInt(last.At.UnixNano(), 10), strconv.Itoa(last.Line), last.Task)
+}
+
+func callsCursor(c Cursor) (*rowKey, error) { return rowCursor(c, "calls") }
+
+func rowCursor(c Cursor, method string) (*rowKey, error) {
 	if c == "" {
 		return nil, nil
 	}
-	parts, err := decodeCursor(c, "calls", 3)
+	parts, err := decodeCursor(c, method, 3)
 	if err != nil {
 		return nil, err
 	}

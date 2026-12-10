@@ -100,7 +100,8 @@ export interface UsageRow {
   Turns: number
 }
 
-export interface UsageView {
+// UsageFilters is what the usage's toolbar needs to draw its filters: what is chosen, and what may be chosen.
+export interface UsageFilters {
   Values: Record<string, string[]>
   Everyone: boolean
   Facets: {
@@ -110,6 +111,11 @@ export interface UsageView {
     providers: string[] | null
     models: string[] | null
   }
+  Filtered: boolean
+  Clear: string
+}
+
+export interface UsageView extends UsageFilters {
   Building: { building: boolean; done: number; total: number }
   Figures: {
     Spent: string
@@ -125,11 +131,64 @@ export interface UsageView {
   Columns: { Label: string; Href: string; Sorted: string; Num: boolean }[]
   States: { Label: string; Href: string; Count: string; Current: boolean }[]
   ShowWho: boolean
-  Filtered: boolean
-  Clear: string
   Newest: string
   Next: string
   Export: string
+}
+
+// The request log: each model call on its own line, with what its drawer shows.
+export type RequestOutcome = "ok" | "failed" | "refused"
+
+export interface RequestRow {
+  ID: string
+  At: string
+  AtFull: string
+  Outcome: RequestOutcome
+  Status: number
+  Line: number
+  Person: string
+  Agent: string
+  Engine: string
+  Mark: string
+  MarkDark: string
+  Title: string
+  Session: string
+  SessionHref: string
+  Record: string
+  Model: string
+  Provider: string
+  Key: string
+  Translated: string
+  In: string
+  Out: string
+  Cached: string
+  Cost: string
+  Took: string
+  Unpriced: boolean
+  Cause: string
+  Error: string
+  Refused: string
+}
+
+export interface RequestsView extends UsageFilters {
+  Building: { building: boolean; done: number; total: number }
+  Rows: RequestRow[] | null
+  Outcomes: { Label: string; Href: string; Current: boolean }[]
+  Newest: string
+  Next: string
+  Export: string
+  Live: string
+}
+
+// RequestCallData is one call for the drawer, found whatever page of the log it is on, with its conversation's calls around it.
+export interface RequestCallData {
+  Call: RequestRow
+  Around: RequestRow[]
+}
+
+export interface RequestsData {
+  Base: string
+  Requests?: RequestsView
 }
 
 export interface UsageData {

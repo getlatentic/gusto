@@ -104,7 +104,11 @@ function ConsoleNav({ shell, onGo }: { shell?: Shell; onGo?: () => void }) {
 // sectionOf is the console section a page belongs to.
 function sectionOf(path: string): string {
   if (path === "/admin") return "overview"
-  if (path.startsWith("/admin/usage") || path.startsWith("/admin/spending"))
+  if (
+    path.startsWith("/admin/usage") ||
+    path.startsWith("/admin/spending") ||
+    path.startsWith("/admin/requests")
+  )
     return "usage"
   if (
     path.startsWith("/admin/skill-sets/") ||

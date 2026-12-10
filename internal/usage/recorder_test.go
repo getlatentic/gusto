@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/usage"
 	"github.com/getlatentic/gusto/internal/usage/usagetest"
@@ -255,5 +257,34 @@ func TestScrubTakesPasswordsOutOfDatabaseErrors(t *testing.T) {
 		if out := usage.Scrub(errors.New(in)); bytes.Contains([]byte(out), []byte("secret")) || bytes.Contains([]byte(out), []byte("se cret")) {
 			t.Errorf("%q became %q", in, out)
 		}
+	}
+}
+
+func TestAnErrorAnyProviderSendsIsKeptAsTextEveryStoreTakes(t *testing.T) {
+	long := strings.Repeat("é", 400)
+	for _, b := range backends(t) {
+		t.Run(b.name, func(t *testing.T) {
+			store := b.open(t)
+			r := usage.NewRecorder(store, recAda, recNamed)
+			bad := recCall("m1", 1_700_000_000)
+			bad.Status, bad.Error = 502, "the model answered 502: bad\x00byte \xff\xfe<html>\nline two\ttab"
+			cut := recCall("m1", 1_700_000_001)
+			cut.Error = long
+			r.Record("t1", 0, bad)
+			r.Record("t1", 1, cut)
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			rows, _, err := store.Recent(t.Context(), usage.Filter{}, usage.Page{})
+			if err != nil || len(rows) != 2 {
+				t.Fatalf("rows %v, %v", rows, err)
+			}
+			if want := "the model answered 502: badbyte ��<html>\nline two\ttab"; rows[1].Error != want {
+				t.Errorf("the error read back as %q, want %q", rows[1].Error, want)
+			}
+			if want := strings.Repeat("é", 300) + "…"; rows[0].Error != want {
+				t.Errorf("a long error kept %d characters", utf8.RuneCountInString(rows[0].Error))
+			}
+		})
 	}
 }

@@ -107,6 +107,7 @@ type Server struct {
 	// sockets is what keeps a room's page up to date, and announce is what turns a task's changes into its room's events.
 	sockets  *roomlive.Server
 	announce *announcer
+	shutting shutting
 	health   Health
 	wrong    attempts
 	// localRepos are the directories a repository may be cloned from on this

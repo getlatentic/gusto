@@ -16,8 +16,13 @@ var ErrHeld = errors.New("another program holds it")
 // Held is a file this process holds until Release.
 type Held struct{ file *os.File }
 
-// Try holds the file at path, making it when it is not there, or says ErrHeld at once when another holds it.
-func Try(path string) (*Held, error) {
+// Try holds the file at path alone, making it when it is not there, or says ErrHeld at once when another holds it.
+func Try(path string) (*Held, error) { return try(path, false) }
+
+// TryShared holds the file at path alongside any others that hold it shared, or says ErrHeld at once when one holds it alone.
+func TryShared(path string) (*Held, error) { return try(path, true) }
+
+func try(path string, shared bool) (*Held, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -25,7 +30,7 @@ func Try(path string) (*Held, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := hold(file); err != nil {
+	if err := hold(file, shared); err != nil {
 		file.Close()
 		return nil, err
 	}

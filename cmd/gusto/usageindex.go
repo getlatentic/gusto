@@ -65,6 +65,7 @@ func startUsage(held *proxy.Proxy, pages *web.Server, where indexes, org string)
 	pages.SetUsage(store)
 	pages.SetUsageStatus(progress.Status)
 	recorder := usage.NewRecorder(store, pages.UsageWho, pages.UsageProvider)
+	pages.SetUsageFeed(recorder.Feed())
 	if held != nil {
 		held.UseRecorder(recorder)
 	}

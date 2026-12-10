@@ -23,8 +23,8 @@ import {
 } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { dayFromISO, isoDay } from "@/lib/format"
-import type { UsageView } from "@/lib/types"
+import { dayFromISO, isoDay, utcToday } from "@/lib/format"
+import type { UsageFilters } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 // The usage's toolbar narrows the conversations as each control changes, with no button to press: a search, a span of days, and one
@@ -34,7 +34,7 @@ export function UsageToolbar({
   view,
   base,
 }: {
-  view: UsageView
+  view: UsageFilters
   base: string
 }) {
   const navigate = useNavigate()
@@ -158,8 +158,7 @@ function DateRangeButton({
   const [open, setOpen] = useState(false)
   const shown: DateRange = { from: dayFromISO(from), to: dayFromISO(to) }
   const [picking, setPicking] = useState<DateRange | undefined>(shown)
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const today = utcToday(new Date())
   const choose = (range: DateRange | undefined) => {
     onChange(
       range?.from ? isoDay(range.from) : "",
@@ -322,7 +321,20 @@ function FacetButton({
 }
 
 // StateToggle shows every conversation, or only those whose latest turn failed, with how many failed this week.
-export function StateToggle({ states }: { states: UsageView["States"] }) {
+export interface ViewChoice {
+  Label: string
+  Href: string
+  Current: boolean
+  Count?: string
+}
+
+export function StateToggle({
+  states,
+  label = "Which conversations",
+}: {
+  states: ViewChoice[]
+  label?: string
+}) {
   const navigate = useNavigate()
   const current = states.find((state) => state.Current)?.Label ?? "All"
   return (
@@ -330,7 +342,7 @@ export function StateToggle({ states }: { states: UsageView["States"] }) {
       variant="outline"
       size="sm"
       value={[current]}
-      aria-label="Which conversations"
+      aria-label={label}
       onValueChange={(next) => {
         const state = states.find((each) => each.Label === next[0])
         if (state && !state.Current) navigate(state.Href)
