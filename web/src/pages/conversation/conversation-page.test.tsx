@@ -248,3 +248,82 @@ describe("a room", () => {
     expect(within(dialog).getByText("you")).toBeTruthy()
   })
 })
+
+describe("how much of the agent's work shows", () => {
+  const working = () =>
+    conversationOf((page) => {
+      page.Turns = [
+        turnOf("t1", {
+          ReplyHTML: "<p>Looking first.</p><p>The tests pass now.</p>",
+          FinalHTML: "<p>The tests pass now.</p>",
+          Steps: [
+            { What: "Read", Detail: "a.txt", Worked: true },
+            { What: "Ran", Detail: "make test", Failed: true },
+          ],
+        }),
+      ]
+    })
+
+  const kept = "gusto-chat-detail:ada@acme.com"
+
+  beforeEach(() => localStorage.clear())
+
+  it("shows every step and the whole reply at first", async () => {
+    draw(working())
+    const turn = await screen.findByText("Looking first.")
+    expect(turn).toBeTruthy()
+    expect(screen.getByText("2 steps")).toBeTruthy()
+  })
+
+  it("in Answer only shows the final words and no steps, and keeps the choice", async () => {
+    draw(working())
+    fireEvent.click(await screen.findByTestId("detail-menu"))
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Answer only/ })
+    )
+    expect(await screen.findByText("The tests pass now.")).toBeTruthy()
+    expect(screen.queryByText("Looking first.")).toBeNull()
+    expect(screen.queryByText("2 steps")).toBeNull()
+    expect(localStorage.getItem(kept)).toBe("zen")
+  })
+
+  it("keeps each person's choice apart in one browser", async () => {
+    localStorage.setItem("gusto-chat-detail:sam@acme.com", "zen")
+    draw(working())
+    expect(await screen.findByText("Looking first.")).toBeTruthy()
+  })
+
+  it("in Failed steps lists only the step that failed", async () => {
+    localStorage.setItem(kept, "failed")
+    draw(working())
+    const disclosure = await screen.findByText("1 step failed")
+    fireEvent.click(disclosure)
+    expect(await screen.findByText("make test")).toBeTruthy()
+    expect(screen.queryByText("a.txt")).toBeNull()
+  })
+})
+
+describe("a room's running turn", () => {
+  it("says only Working when steps are hidden", async () => {
+    localStorage.setItem("gusto-chat-detail:ada@acme.com", "zen")
+    const page = roomOf((page) => {
+      page.Turns = [turnOf("t1", { Done: false, ReplyHTML: "" })]
+    })
+    const { asked } = renderPage(page.Path, route, <ConversationPage />, {
+      [page.Path]: page,
+      [`${page.Path}/turns`]: {
+        Turns: page.Turns,
+        Version: page.Version,
+        Settings: page.Settings.Mark,
+      },
+      [`${page.Path}/progress`]: {
+        t1: { steps: 3, what: "Ran", detail: "rm -rf build" },
+      },
+    })
+    const reply = await screen.findByTestId("reply")
+    await vi.waitFor(() => expect(asked).toContain(`${page.Path}/progress`))
+    await new Promise((settle) => setTimeout(settle, 50))
+    expect(within(reply).getByRole("status").textContent).toBe("Working")
+    expect(screen.queryByText(/rm -rf build/)).toBeNull()
+  })
+})

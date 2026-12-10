@@ -10,9 +10,12 @@ import (
 
 // step is one thing an agent did during a turn, said the way a person would:
 // "Read adder.sh", "Searched memory for favorite color".
+// step is one call in words. Failed and Worked are how it went; a call whose end the agent never said is neither.
 type step struct {
 	What   string
 	Detail string
+	Failed bool
+	Worked bool
 }
 
 // verbs are the tool names harnesses use, by what they do.
@@ -28,14 +31,25 @@ var verbs = map[string]string{
 
 // stepsOf is what a turn did, in words.
 func stepsOf(dir task.Dir) []step {
+	return stepsFrom(ranBy(dir))
+}
+
+func stepsFrom(ran []ran) []step {
 	var steps []step
-	for _, done := range ranBy(dir) {
+	for _, done := range ran {
 		steps = append(steps, describe(done))
 	}
 	return steps
 }
 
 func describe(done ran) step {
+	shown := inWords(done)
+	shown.Failed, shown.Worked = done.Failed, done.Worked
+	return shown
+}
+
+// inWords is a step in words: its verb, or the server and tool it called, and what it was about.
+func inWords(done ran) step {
 	tool := strings.ToLower(strings.TrimSpace(done.Tool))
 	about := subjectOf(done)
 	if server, name, found := strings.Cut(strings.TrimPrefix(tool, "mcp__"), "__"); found && strings.HasPrefix(tool, "mcp__") {
