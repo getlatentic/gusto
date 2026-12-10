@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/getlatentic/gusto/internal/datadir"
@@ -50,4 +51,33 @@ func TestEveryReleaseReadsAnIndexNoNewerThanThisOne(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestDataRollbackWaitsForEveryServerOnTheDataToStop(t *testing.T) {
+	installed(t)
+	stores := fromEnv(t).stores
+	if err := ready(stores); err != nil {
+		t.Fatal(err)
+	}
+	serving, err := holdServing(stores)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := dataRollback([]string{"-to", "v0.1.1"}); code == 0 {
+		t.Fatal("a rollback went ahead under a running server")
+	}
+	alone, err := holdForRollback(stores)
+	if err == nil {
+		alone.Release()
+		t.Fatal("a rollback held the data a server holds")
+	}
+	serving.Release()
+	alone, err = holdForRollback(stores)
+	if err != nil {
+		t.Fatalf("with the server stopped: %v", err)
+	}
+	if _, err := holdServing(stores); err == nil || !strings.Contains(err.Error(), "rollback is changing") {
+		t.Errorf("a server started during a rollback said %v", err)
+	}
+	alone.Release()
 }

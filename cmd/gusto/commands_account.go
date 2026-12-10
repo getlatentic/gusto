@@ -123,7 +123,7 @@ func recordCommands() []*cmdline.Command {
 				{
 					Name: "rollback", Summary: "Take the data back to what an earlier release wrote",
 					Usage:       []string{"-to <release>"},
-					Description: "Takes every data directory back to the format a named release wrote, and every index back to the schema it reads, so that release can run on it. It checks every directory and index first and changes none if any cannot go back.",
+					Description: "Takes every index back to the schema a named release reads, and every data directory back to the format it wrote, so that release can run on it. Stop every server that uses the data first: it refuses while one runs on the directory or is connected to the database. It checks every directory and index first and changes none if any cannot go back.",
 					Flags:       flagsOf(declareRollback),
 					Examples:    []string{"gusto data rollback -to v0.3.0"},
 					Run:         dataRollback,

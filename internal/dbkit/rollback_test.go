@@ -111,3 +111,30 @@ func TestRollbackRefusesADatabaseNewerThanItKnows(t *testing.T) {
 		t.Fatalf("an older program took back a newer database: %v", err)
 	}
 }
+
+func TestRollbackRefusesWhileAServerIsConnected(t *testing.T) {
+	if os.Getenv(dbkittest.PostgresEnv) == "" {
+		t.Skip(dbkittest.PostgresEnv + " is not set")
+	}
+	url, dir, m := dbkittest.PostgresURL(t), t.TempDir(), colours()
+	colouredAt(t, url, dir, m)
+	server, err := dbkit.Open(ctx, url, dir, "w.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Reader().PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for name, try := range map[string]func() error{
+		"Rollback":    func() error { return dbkit.Rollback(ctx, url, dir, "w.db", m, 2) },
+		"CanRollback": func() error { return dbkit.CanRollback(ctx, url, dir, "w.db", m, 2) },
+	} {
+		if err := try(); err == nil || !strings.Contains(err.Error(), "stop every server") {
+			t.Errorf("%s with a server connected said %v", name, err)
+		}
+	}
+	server.Close()
+	if err := dbkit.Rollback(ctx, url, dir, "w.db", m, 2); err != nil {
+		t.Fatalf("the rollback once the server stopped said %v", err)
+	}
+}

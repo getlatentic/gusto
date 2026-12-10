@@ -51,11 +51,21 @@ func withExisting(ctx context.Context, databaseURL, dir, file string, fn func(*D
 			return nil
 		}
 	}
+	var users string
+	if t.dialect == Postgres {
+		users = t.pg.RuntimeParams["application_name"]
+		t.pg.RuntimeParams["application_name"] = "rollback " + users
+	}
 	db, err := connect(ctx, t)
 	if err != nil {
 		return t.redact(err)
 	}
 	defer db.Close()
+	if users != "" {
+		if err := noneConnected(ctx, db, users); err != nil {
+			return t.redact(err)
+		}
+	}
 	return t.redact(fn(db))
 }
 

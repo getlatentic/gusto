@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode"
 
 	"github.com/getlatentic/gusto/pkg/spend"
 )
@@ -56,18 +57,27 @@ func rowOf(task string, line int, call spend.Call, who Who, provider ProviderFun
 	return row
 }
 
-// mostError is how much of a call's error a row keeps: enough to say what went wrong, and the task's record holds the rest.
+// mostError is how many characters of a call's error a row keeps: enough to say what went wrong, and the task's record holds the
+// rest.
 const mostError = 300
 
+// clipped is a call's error as a row keeps it. The text comes from a provider's answer, so it may hold bytes that are not UTF-8 or
+// control characters, which a Postgres text column refuses; those become U+FFFD or are left out, line breaks and tabs aside.
 func clipped(text string) string {
-	if len(text) <= mostError {
-		return text
+	var out strings.Builder
+	kept := 0
+	for _, r := range text {
+		if kept == mostError {
+			out.WriteString("…")
+			break
+		}
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			continue
+		}
+		out.WriteRune(r)
+		kept++
 	}
-	cut := mostError
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut] + "…"
+	return out.String()
 }
 
 // parsed is what reading a task's proxy record from one line on found.

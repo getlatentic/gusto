@@ -243,15 +243,21 @@ func dataRollback(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
+	alone, err := holdForRollback(stores)
+	if err != nil {
+		return fail(err)
+	}
+	defer alone.Release()
 	dirs, where := dataDirs(stores), indexesOf(stores)
 	ctx := context.Background()
 	if err := errors.Join(canAllGoBack(dirs, release.Formats), canIndexesGoBack(ctx, where, release)); err != nil {
 		return fail(err)
 	}
-	if err := rollDirsBack(dirs, release); err != nil {
+	// The indexes go first: each step of theirs is a transaction, so one that fails leaves the folders as they were.
+	if err := rollIndexesBack(ctx, where, release); err != nil {
 		return fail(err)
 	}
-	if err := rollIndexesBack(ctx, where, release); err != nil {
+	if err := rollDirsBack(dirs, release); err != nil {
 		return fail(err)
 	}
 	return 0

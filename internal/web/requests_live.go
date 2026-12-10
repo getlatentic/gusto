@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"time"
 )
@@ -33,24 +34,26 @@ func (s *Server) usageLive(w http.ResponseWriter, r *http.Request) {
 	stream := &feed{to: w, control: http.NewResponseController(w)}
 	stream.send("event: ready\ndata: {}\n\n")
 	stream.flush()
-	stream.follow(r, heard)
+	ctx, cancel := s.streamContext(r)
+	defer cancel()
+	stream.follow(ctx, heard)
 }
 
 // follow sends a word for each write it hears, no closer together than liveGap, and keeps a quiet connection open, until
-// the reader leaves or stops reading.
-func (f *feed) follow(r *http.Request, heard <-chan struct{}) {
+// the reader leaves or stops reading, or ctx ends.
+func (f *feed) follow(ctx context.Context, heard <-chan struct{}) {
 	quiet := time.NewTicker(keepAlive)
 	defer quiet.Stop()
 	for !f.gone {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-quiet.C:
 			f.send(": keep-alive\n\n")
 		case <-heard:
 			f.send("event: written\ndata: {}\n\n")
 			f.flush()
-			if !pause(r, liveGap) {
+			if !pause(ctx, liveGap) {
 				return
 			}
 			continue
@@ -59,12 +62,12 @@ func (f *feed) follow(r *http.Request, heard <-chan struct{}) {
 	}
 }
 
-// pause waits, and says false when the request ended first.
-func pause(r *http.Request, gap time.Duration) bool {
+// pause waits, and says false when ctx ended first.
+func pause(ctx context.Context, gap time.Duration) bool {
 	wait := time.NewTimer(gap)
 	defer wait.Stop()
 	select {
-	case <-r.Context().Done():
+	case <-ctx.Done():
 		return false
 	case <-wait.C:
 		return true

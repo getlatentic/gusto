@@ -51,6 +51,9 @@ func failureWords(row usage.Row) string {
 	if row.Status == 0 {
 		return "The call never got an answer from the provider: the connection failed or was cut before one came back."
 	}
+	if row.Status < http.StatusBadRequest {
+		return "The provider began to answer, but the answer was cut off before it was whole: the stream broke or went quiet too long."
+	}
 	if words, known := statusWords[row.Status]; known {
 		return words
 	}

@@ -53,23 +53,14 @@ func (s *Server) eventsJSON(w http.ResponseWriter, r *http.Request) {
 	stream := &feed{to: w, control: http.NewResponseController(w)}
 	stream.flush()
 
+	ctx, cancel := s.streamContext(r)
+	defer cancel()
 	told := map[string]tasks.State{}
 	ticker := time.NewTicker(eventEvery)
 	defer ticker.Stop()
 	quiet := time.Now()
 	for first := true; ; first = false {
-		records := s.ownTasks(r, s.index.List())
-		for i := len(records) - 1; i >= 0; i-- {
-			record := records[i]
-			if state, known := told[record.ID]; known && state == record.State {
-				continue
-			}
-			_, known := told[record.ID]
-			told[record.ID] = record.State
-			if first && !known && record.State.Done() && (since == 0 || record.Ended < since) {
-				continue
-			}
-			stream.event(record)
+		if tellChanged(stream, s.ownTasks(r, s.index.List()), told, first, since) {
 			quiet = time.Now()
 		}
 		if first {
@@ -83,11 +74,31 @@ func (s *Server) eventsJSON(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 	}
+}
+
+// tellChanged sends an event for each task whose state is not the one last told, the oldest first, and says whether it sent
+// one. The first time, a task that had already ended before since is only noted.
+func tellChanged(stream *feed, records []tasks.Record, told map[string]tasks.State, first bool, since int64) bool {
+	sent := false
+	for i := len(records) - 1; i >= 0; i-- {
+		record := records[i]
+		state, known := told[record.ID]
+		if known && state == record.State {
+			continue
+		}
+		told[record.ID] = record.State
+		if first && !known && record.State.Done() && (since == 0 || record.Ended < since) {
+			continue
+		}
+		stream.event(record)
+		sent = true
+	}
+	return sent
 }
 
 func (f *feed) event(record tasks.Record) {

@@ -30,3 +30,29 @@ func TestAHeldFileIsRefusedUntilItIsLetGo(t *testing.T) {
 	}
 	second.Release()
 }
+
+// Many may hold a file shared, and none alone while they do; one holding it alone keeps every other out.
+func TestASharedHoldKeepsOutOnlyOneThatWouldHoldItAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	first, err := TryShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := TryShared(path)
+	if err != nil {
+		t.Fatalf("a second shared holder was refused: %v", err)
+	}
+	if _, err := Try(path); !errors.Is(err, ErrHeld) {
+		t.Fatalf("a file held shared was given to one alone: %v", err)
+	}
+	first.Release()
+	second.Release()
+	alone, err := Try(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TryShared(path); !errors.Is(err, ErrHeld) {
+		t.Fatalf("a file held alone was shared: %v", err)
+	}
+	alone.Release()
+}

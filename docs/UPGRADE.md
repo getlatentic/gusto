@@ -43,13 +43,13 @@ To allow a migration that cannot be undone, copy the directories first. Set `GUS
 
 ## Roll back
 
-Keep the newer release installed, because only it can undo what it did:
+Stop the server, and every server that shares the data directory or the database, then keep the newer release installed, because only it can undo what it did:
 
 ```bash
 gusto data rollback -to v0.1.0-rc.2
 ```
 
-It checks every store and index first. If one has a migration that cannot be undone, it names it and changes nothing. Otherwise it takes each store back to the format that release wrote, and the usage and task indexes back to the schema version that release reads. Install that release and start it. Tasks and messages made under the newer release stay, in the older format.
+It refuses while a server holds the data directory or has a connection open to the database, and a server does not start while it runs. It checks every store and index first. If one has a migration that cannot be undone, it names it and changes nothing. Otherwise it takes the usage and task indexes back to the schema version that release reads, then each store back to the format that release wrote. Install that release and start it. Tasks and messages made under the newer release stay, in the older format.
 
 The release v0.1.0-rc.2 wrote every store at format 1, so rolling back to it (`gusto data rollback -to <release>`) undoes nothing. A release that changes a format adds itself to `internal/datadir/releases.go`.
 

@@ -173,4 +173,28 @@ func TestAnOpenLogHearsEachWriteAtMostOnceAGap(t *testing.T) {
 	if got := next(); got != "written" {
 		t.Fatalf("a later write was told as %q", got)
 	}
+
+	ended := make(chan string, 1)
+	go func() { ended <- next() }()
+	if err := here.server.CloseLive(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ended:
+		if got != "" {
+			t.Errorf("after the shutdown began the log heard %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("an open log kept the shutting server waiting")
+	}
+}
+
+func TestACallCutOffAfterItsAnswerBeganSaysSo(t *testing.T) {
+	cut := causeOf(usage.Row{Status: 200, Error: "unexpected EOF"})
+	if !strings.Contains(cut, "cut off") || strings.Contains(cut, "refused") {
+		t.Errorf("a call cut off mid-answer read %q", cut)
+	}
+	if limited := causeOf(usage.Row{Status: 429, Error: "the model answered 429: slow down"}); !strings.Contains(limited, "limiting how fast") {
+		t.Errorf("a translated 429 read %q", limited)
+	}
 }

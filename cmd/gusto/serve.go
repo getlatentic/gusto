@@ -98,14 +98,21 @@ func newServer(lookup func(string) string) (*server, int) {
 		fmt.Fprintln(os.Stderr, "gusto: a server for one person on their own computer listens on the loopback only, and GUSTO_ADDR names another address")
 		return nil, 2
 	}
-	if err := ready(cfg.stores); err != nil {
-		return nil, fail(err)
-	}
-	signs, err := cfg.sign.identity()
+	serving, err := holdServing(cfg.stores)
 	if err != nil {
 		return nil, fail(err)
 	}
-	return &server{cfg: cfg, set: set, signs: signs}, 0
+	s := &server{cfg: cfg, set: set}
+	s.started(func() { serving.Release() })
+	if err := ready(cfg.stores); err != nil {
+		s.stop()
+		return nil, fail(err)
+	}
+	if s.signs, err = cfg.sign.identity(); err != nil {
+		s.stop()
+		return nil, fail(err)
+	}
+	return s, 0
 }
 
 // build makes the server, step by step. A step that fails stops the build, and what the steps before it started is stopped.
