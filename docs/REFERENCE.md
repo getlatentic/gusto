@@ -214,9 +214,9 @@ A field this build does not know stops the server, because a misspelt cap would 
 - The proxy checks every cap before each call. When one is spent it answers `402` with the reason. A call in flight finishes.
 - A call that goes holds the most it can cost against each of its caps until it is counted. A cap is reached by what was spent and what is held, so calls sent at once pass it by at most one call's most. A call kept out only by what others hold waits for them to be counted, then goes if there is room; it is refused once what was spent reaches any cap.
 - The most a call can cost is priced at the dearest input rate and the peak:
-  - input: each byte of the request as a token, which bounds text, and 4,096 tokens for each picture and 200,000 for each file, which are estimates;
-  - output: for each of its `n` choices, the largest of the call's `max_tokens`, `max_completion_tokens` and `max_output_tokens`, lowered to `GUSTO_PROXY_MAX_OUTPUT_TOKENS` and the provider's `maxOutput`. With none of them, 32,768, an estimate.
-- For calls of text under an output limit the bound holds. Pictures, files and calls with no output limit are estimated, so a cap can be passed by more if a provider charges above the estimate.
+  - input: each byte of the request as a token. Added to that, as estimates: 4,096 tokens for each picture; 200,000 for each file, for a stored conversation the call continues (`previous_response_id`, `conversation`), and for each tool the provider runs and reads back (web search and fetch, code execution); 2,048 for each tool the provider defines (computer, bash, text editor); 1,024 for the prompt that comes with any tools.
+  - output: for each choice it is billed for (`n`, `best_of`), the largest of the call's `max_tokens`, `max_completion_tokens`, `max_output_tokens` and thinking `budget_tokens`, lowered to `GUSTO_PROXY_MAX_OUTPUT_TOKENS` and the provider's `maxOutput`. With none of them, 131,072, an estimate.
+- The bound holds for calls of text under an output limit. The rest is estimated, so a cap can be passed by more when a provider bills above an estimate. Setting `GUSTO_PROXY_MAX_OUTPUT_TOKENS` removes the largest estimate.
 - Under a cap, a model with no price is refused. A successful answer with no usage stops the next call.
 - The agent is not killed. It loses the model, and the time budget ends it. The manifest records `stoppedByCap`, and `gusto show` names the cap.
 - A restarted server rebuilds each team's month from the tasks' `out/proxy.jsonl`.

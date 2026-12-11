@@ -246,6 +246,10 @@ func (l *Ledger) allowNow(task string, ask Ask) (*Hold, *Refusal, <-chan struct{
 	if refusal != nil && !refusal.heldOut() {
 		return nil, refusal, nil
 	}
+	// A request that names no model, such as a list of the models, costs nothing, so what others hold is no reason to wait.
+	if ask.Model == "" {
+		refusal = nil
+	}
 	if uncounted := l.uncountable(held, person, ask.Credential, ask.Model, ask.Own, credit); uncounted != nil {
 		return nil, uncounted, nil
 	}

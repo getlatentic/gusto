@@ -167,6 +167,23 @@ func TestACallKeptOutByCallsInFlightWaitsForThemToBeCounted(t *testing.T) {
 	}
 }
 
+// A request that names no model costs nothing, so it does not wait for calls in flight, and it is still refused once
+// the cap is spent.
+func TestARequestForNoModelDoesNotWaitForCallsInFlight(t *testing.T) {
+	ledger := fixedLedger(september)
+	ledger.Begin("a-job", Terms{CapUSD: dollars(0.5)})
+	for range 2 {
+		ledger.Allow(t.Context(), "a-job", fortyCents)
+	}
+	if _, refusal := ledger.Allow(t.Context(), "a-job", Ask{}); refusal != nil {
+		t.Fatalf("a request for no model was held to calls in flight: %+v", refusal)
+	}
+	ledger.Count("a-job", answered(0.5, september))
+	if _, refusal := ledger.Allow(t.Context(), "a-job", Ask{}); refusal == nil {
+		t.Fatal("a request for no model went with the cap spent")
+	}
+}
+
 // A cap already spent stops a call at once, and is the one named, though a cap checked before it is only held.
 func TestASpentCapIsNamedBeforeOneThatIsOnlyHeld(t *testing.T) {
 	ledger := organizationLedger(september, 0.5)
