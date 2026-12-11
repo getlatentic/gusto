@@ -274,8 +274,7 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, ticket Ticket, rest
 // allow asks the ledger whether a call may leave, and answers the container with the cap's reason when it may not. A call
 // that may leave holds the most it can cost until it is counted.
 func (p *Proxy) allow(w http.ResponseWriter, r *http.Request, task, rest string, credential Credential, asked question, limits Limits) (*spend.Hold, bool) {
-	hold, refusal := p.ledger.Allow(r.Context(), task, spend.Ask{Credential: credential.Name, Model: asked.model,
-		Own: credential.Public, Most: asked.most(limits.MaxOutput, credential.MaxOutput)})
+	hold, refusal := p.ledger.Allow(r.Context(), task, asked.ask(credential, limits.MaxOutput))
 	if refusal == nil {
 		return hold, true
 	}

@@ -3,48 +3,61 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
 // A call's text costs at most a token a byte, but some parts of a request cost what the provider makes of them, which can
 // be far more than the bytes that name them. Each wire marks such a part by its type: image_url, input_image and image
-// are pictures, file, input_file and document are files, and a tool the provider defines or runs itself is named by
-// its own type. These are the most each is taken to cost. They are above every figure the providers publish, and a
-// file or a tool that brings results back is taken to fill a long context; none is exact.
+// are pictures, held at what their model counts for one (spend.Ask.Pictures); file, input_file and document are files;
+// item_reference is an earlier item the provider keeps; and a tool the provider defines or runs itself is named by its
+// own type. A file, a kept item and a tool that brings results back are taken to fill a long context, and a tool the
+// provider defines to cost its definition. Each is an estimate.
 var partTokens = []struct {
 	prefix string
 	tokens int64
 }{
-	{"image", imageTokens}, {"input_image", imageTokens},
 	{"file", referencedTokens}, {"input_file", referencedTokens}, {"document", referencedTokens},
+	{"item_reference", referencedTokens}, {"mcp", referencedTokens},
 	{"web_search", referencedTokens}, {"web_fetch", referencedTokens}, {"code_execution", referencedTokens},
 	{"code_interpreter", referencedTokens}, {"computer", builtInToolTokens}, {"bash", builtInToolTokens},
 	{"text_editor", builtInToolTokens},
 }
 
+var pictureTypes = []string{"image_url", "input_image", "image"}
+
 const (
-	imageTokens = 4_096
 	// referencedTokens is input a call names but does not carry: a file, a stored conversation, a tool's results.
 	referencedTokens  = 200_000
 	builtInToolTokens = 2_048
-	// longestPart bounds the bytes of a type worth decoding: the longest prefix above, every letter escaped.
-	longestPart = 6*len("code_interpreter_20250825") + 2
+	// longestPart bounds the bytes of a type worth decoding: 64 characters, every one escaped.
+	longestPart = 6*64 + 2
 )
 
-func tokensOfPart(kind string) int64 {
+// parts is what the typed parts of a request add to its bytes: pictures, and tokens of everything else.
+type parts struct {
+	pictures int64
+	tokens   int64
+}
+
+func (p *parts) add(kind string) {
+	if slices.Contains(pictureTypes, kind) {
+		p.pictures++
+		return
+	}
 	for _, part := range partTokens {
 		if strings.HasPrefix(kind, part.prefix) {
-			return part.tokens
+			p.tokens += part.tokens
+			return
 		}
 	}
-	return 0
 }
 
 // partsIn is what the typed parts of a request may cost beyond their bytes. It reads the request once, without
 // building it in memory, and decodes only a string that follows a "type" key and is short enough to be a part's type,
 // so a letter written as an escape is still read as the letter. A type inside a "source" says where a part comes
 // from, not another part, and is passed over.
-func partsIn(body []byte) int64 {
+func partsIn(body []byte) parts {
 	scan := partScan{source: -1}
 	for at := 0; at < len(body); at++ {
 		switch body[at] {
@@ -52,17 +65,19 @@ func partsIn(body []byte) int64 {
 			scan.open()
 		case '}', ']':
 			scan.close()
+		case ',':
+			scan.typeNext, scan.sourceNext = false, false
 		case '"':
 			at = scan.text(body, at)
 		}
 	}
-	return scan.total
+	return scan.found
 }
 
 // partScan is where a reading of a request stands: how deep it is, how deep the source it is in began, and whether
 // the key it last read was a type or a source.
 type partScan struct {
-	total                int64
+	found                parts
 	depth, source        int
 	typeNext, sourceNext bool
 }
@@ -75,11 +90,13 @@ func (s *partScan) open() {
 	s.typeNext, s.sourceNext = false, false
 }
 
+// close ends an object or an array, and with it any key whose value was not a string.
 func (s *partScan) close() {
 	if s.depth == s.source {
 		s.source = -1
 	}
 	s.depth--
+	s.typeNext, s.sourceNext = false, false
 }
 
 // text reads the string that opens at open, a key or a value, and says where it ends.
@@ -91,7 +108,7 @@ func (s *partScan) text(body []byte, open int) int {
 		return end
 	}
 	if s.typeNext && s.source < 0 && len(quoted) <= longestPart {
-		s.total += tokensOfPart(unquoted(quoted))
+		s.found.add(unquoted(quoted))
 	}
 	s.typeNext, s.sourceNext = false, false
 	return end

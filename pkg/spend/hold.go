@@ -14,7 +14,13 @@ type Ask struct {
 	// Most is the most the call can use: the request's every byte as an input token, which no tokenizer exceeds, and the
 	// most output it can be given. A call that is let go holds what that costs until it is counted.
 	Most Usage
+	// Pictures is how many pictures the call sends, each held at what one costs on its model.
+	Pictures int64
 }
+
+// DefaultPictureTokens is the most input tokens a picture is taken to cost on a model whose price does not say. It is
+// above what most providers count for one picture, and an estimate.
+const DefaultPictureTokens = 4_096
 
 // Hold is what a call that was let go may cost, held against every cap it answers to until the call is counted, so calls
 // that leave together cannot each find the same room under a cap. Release it once the call is counted, or did not leave.
@@ -49,11 +55,16 @@ func (f *inFlight) remove(usd float64) {
 	}
 }
 
-// most is the most this usage can cost at this moment: no input read from a cache, and each input token at the dearest
-// rate the price has for input.
-func (p Price) most(usage Usage, sent time.Time) float64 {
+// most is the most an ask can cost at this moment: no input read from a cache, each input token at the dearest rate the
+// price has for input, and each picture at what the model counts for one.
+func (p Price) most(ask Ask, sent time.Time) float64 {
+	picture := int64(DefaultPictureTokens)
+	if p.PictureTokens != nil {
+		picture = *p.PictureTokens
+	}
+	input := ask.Most.Input + ask.Pictures*picture
 	rate := max(p.InputPerMillion, orElse(p.CacheWritePerMillion, 0), orElse(p.CachedInputPerMillion, 0))
-	perMillion := float64(usage.Input)*rate + float64(usage.Output)*p.OutputPerMillion
+	perMillion := float64(input)*rate + float64(ask.Most.Output)*p.OutputPerMillion
 	return perMillion / 1e6 * p.Peak.at(sent)
 }
 
@@ -63,7 +74,7 @@ func (l *Ledger) hold(task string, held *account, ask Ask) *Hold {
 	price, _ := l.policy.price(ask.Credential, ask.Model)
 	now := l.now()
 	month := monthOf(now)
-	taken := &Hold{task: task, usd: price.most(ask.Most, now), operator: !ask.Own}
+	taken := &Hold{task: task, usd: price.most(ask, now), operator: !ask.Own}
 	taken.scopes = append(taken.scopes, monthly{scope: ByTeam, name: held.terms.Team, month: month})
 	if held.terms.Allowance != "" {
 		taken.scopes = append(taken.scopes, monthly{scope: ByAllowance, name: held.terms.Allowance, month: month})

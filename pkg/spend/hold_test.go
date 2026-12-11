@@ -115,12 +115,24 @@ func TestAHoldOnTheOperatorsKeysCountsAgainstTheCredit(t *testing.T) {
 	}
 }
 
+// A picture is held at what its model counts for one, or the default where the price does not say.
+func TestAPictureIsHeldAtWhatItsModelCountsForOne(t *testing.T) {
+	counted := int64(48_000)
+	pictures := Ask{Pictures: 2}
+	if most := (Price{InputPerMillion: 1}).most(pictures, september); !near(most, 2*DefaultPictureTokens/1e6) {
+		t.Errorf("with no figure: $%v", most)
+	}
+	if most := (Price{InputPerMillion: 1, PictureTokens: &counted}).most(pictures, september); !near(most, 2*48_000/1e6) {
+		t.Errorf("with the model's figure: $%v", most)
+	}
+}
+
 // The most a call can cost reads no input from a cache, takes the dearest input rate, and is charged at the peak.
 func TestTheMostACallCanCostIsItsDearestReading(t *testing.T) {
 	cached, written := 0.5, 3.0
 	price := Price{InputPerMillion: 2, CachedInputPerMillion: &cached, CacheWritePerMillion: &written, OutputPerMillion: 10,
 		Peak: &Peak{Multiplier: 2, Weekdays: []time.Weekday{time.Saturday}, HoursUTC: [][2]int{{0, 24}}}}
-	most := price.most(Usage{Input: 1_000_000, Output: 100_000}, september)
+	most := price.most(Ask{Most: Usage{Input: 1_000_000, Output: 100_000}}, september)
 	if !near(most, (3+1)*2) {
 		t.Errorf("the most is $%v", most)
 	}
