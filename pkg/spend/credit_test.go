@@ -21,15 +21,15 @@ func TestACreditIsUsedOnceByTheOperatorsKeysAndSaysHowToCarryOn(t *testing.T) {
 	own := answered(10, september)
 	own.Own = true
 	ledger.Count("a-job", own)
-	if refusal := ledger.Allow("a-job", "", "fixture-model", false); refusal != nil {
+	if _, refusal := ledger.Allow(t.Context(), "a-job", Ask{Model: "fixture-model"}); refusal != nil {
 		t.Fatalf("refused with credit left: %+v", refusal)
 	}
 	ledger.Count("a-job", answered(2, september))
-	refusal := ledger.Allow("a-job", "", "fixture-model", false)
+	_, refusal := ledger.Allow(t.Context(), "a-job", Ask{Model: "fixture-model"})
 	if refusal == nil || refusal.Cap != "credit" || refusal.SpentUSD != 5 || refusal.LimitUSD != 5 || !strings.Contains(refusal.Reason, "own model key in Admin, Models") {
 		t.Fatalf("a call past the credit: %+v", refusal)
 	}
-	if refusal := ledger.Allow("a-job", "", "fixture-model", true); refusal != nil {
+	if _, refusal := ledger.Allow(t.Context(), "a-job", Ask{Model: "fixture-model", Own: true}); refusal != nil {
 		t.Errorf("a call on the organization's own key was held to the operator's credit: %+v", refusal)
 	}
 	if used, limit, held := ledger.Credit(); !held || used != 5 || limit != 5 {
@@ -56,7 +56,7 @@ func TestWhatWasUsedOfTheCreditOutlivesTheRecords(t *testing.T) {
 	}
 	second.Begin("b-job", Terms{})
 	second.Count("b-job", answered(1, september))
-	if refusal := second.Allow("b-job", "", "fixture-model", false); refusal == nil || refusal.Cap != "credit" {
+	if _, refusal := second.Allow(t.Context(), "b-job", Ask{Model: "fixture-model"}); refusal == nil || refusal.Cap != "credit" {
 		t.Errorf("%+v", refusal)
 	}
 	// A server that starts again with its records still there counts them once.
@@ -80,17 +80,17 @@ func TestACreditLimitThatCannotBeReadAllowsNothingOfTheOperatorsAndAnUnpricedMod
 	ledger := fixedLedger(september)
 	ledger.UseCredit(creditOf(0), filepath.Join(t.TempDir(), "credit-used.json"))
 	ledger.Begin("a-job", Terms{})
-	if refusal := ledger.Allow("a-job", "", "fixture-model", false); refusal == nil || refusal.Cap != "credit" {
+	if _, refusal := ledger.Allow(t.Context(), "a-job", Ask{Model: "fixture-model"}); refusal == nil || refusal.Cap != "credit" {
 		t.Errorf("a credit of nothing let a call go: %+v", refusal)
 	}
 	ledger.UseCredit(creditOf(5), filepath.Join(t.TempDir(), "credit-used.json"))
-	if refusal := ledger.Allow("a-job", "", "unpriced-model", false); refusal == nil || refusal.Cap != "credit" || !strings.Contains(refusal.Reason, "no price") {
+	if _, refusal := ledger.Allow(t.Context(), "a-job", Ask{Model: "unpriced-model"}); refusal == nil || refusal.Cap != "credit" || !strings.Contains(refusal.Reason, "no price") {
 		t.Errorf("a model the credit cannot count went: %+v", refusal)
 	}
 	none := fixedLedger(september)
 	none.UseCredit(func() (float64, bool) { return 0, false }, "")
 	none.Begin("a-job", Terms{})
-	if refusal := none.Allow("a-job", "", "fixture-model", false); refusal != nil {
+	if _, refusal := none.Allow(t.Context(), "a-job", Ask{Model: "fixture-model"}); refusal != nil {
 		t.Errorf("with no credit there is no limit: %+v", refusal)
 	}
 }

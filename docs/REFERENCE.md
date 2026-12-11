@@ -211,7 +211,8 @@ A field this build does not know stops the server, because a misspelt cap would 
 - A task's cap is `budget.usd` in `job.json`. Left out is no cap. Zero allows nothing.
 - `organisation` sets a monthly cap on the whole server, on the operator's keys only: a call on a key an organization's admin added is not counted or stopped by it. A hosted organization's one-time credit is its quota's `creditUsd` instead ([CLOUD.md](CLOUD.md#free-credit)).
 - A team's cap is per calendar month in UTC, named by the team's id, such as `main` or `engineering`. A task counts against the team it is in, and a person sends a task only into a team they are in.
-- The proxy checks both before each call. When one is spent it answers `402` with the reason. A call in flight finishes.
+- The proxy checks every cap before each call. When one is spent it answers `402` with the reason. A call in flight finishes.
+- A call that goes holds the most it can cost against each of its caps until it is counted: each byte of the request as an input token at the dearest input rate, and the least of the call's `max_tokens`, `GUSTO_PROXY_MAX_OUTPUT_TOKENS` and the provider's `maxOutput` as output. A cap is reached by what was spent and what is held, so calls sent at once pass it by at most one call's most. A call kept out only by what others hold waits for them to be counted, then goes if there is room; it is refused once what was spent reaches the cap. With no output limit anywhere, a call is taken to write 32,768 tokens; set `GUSTO_PROXY_MAX_OUTPUT_TOKENS` to make the bound exact.
 - Under a cap, a model with no price is refused. A successful answer with no usage stops the next call.
 - The agent is not killed. It loses the model, and the time budget ends it. The manifest records `stoppedByCap`, and `gusto show` names the cap.
 - A restarted server rebuilds each team's month from the tasks' `out/proxy.jsonl`.

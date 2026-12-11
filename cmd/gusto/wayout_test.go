@@ -145,10 +145,10 @@ func TestATaskIsHeldToTheBudgetOfThePersonWhoAskedForIt(t *testing.T) {
 		way.ledger.Begin(person, spend.TermsOf(task.Spec{Person: person}))
 		way.ledger.Count(person, spend.Call{Path: "/v1/chat/completions", Model: "m", Status: 200, AtUnix: time.Now().Unix(), USD: &twenty})
 	}
-	if refusal := way.ledger.Allow("Ada@Acme.com", "", "", false); refusal == nil || refusal.Cap != "person" {
+	if _, refusal := way.ledger.Allow(t.Context(), "Ada@Acme.com", spend.Ask{}); refusal == nil || refusal.Cap != "person" {
 		t.Errorf("ada's task went past her budget: %+v", refusal)
 	}
-	if refusal := way.ledger.Allow("bob@acme.com", "", "", false); refusal != nil {
+	if _, refusal := way.ledger.Allow(t.Context(), "bob@acme.com", spend.Ask{}); refusal != nil {
 		t.Errorf("bob, who has no budget, was held to one: %+v", refusal)
 	}
 }

@@ -126,7 +126,7 @@
 38 14 pkg/harness/harness.go:(Adapter).CommandIn
 28 14 pkg/task/words.go:Words
 34 12 pkg/proxy/limits.go:capOutput
-128 20 pkg/proxy/proxy.go:(*Proxy).pass
+127 20 pkg/proxy/proxy.go:(*Proxy).pass
 50 11 pkg/redact/redact.go:(*Redactor).JSON
 15 12 pkg/redact/redact.go:longRunOfDigits
 25 11 pkg/spend/ledger.go:(*Ledger).governing

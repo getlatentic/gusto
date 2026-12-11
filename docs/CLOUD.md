@@ -182,7 +182,7 @@ Each organization may spend a credit on the models gusto provides, the operator'
 
 - gusto cloud writes the credit into the organization's `quota.json` as `creditUsd`, and its server reads it as it changes. Every start of gusto cloud writes each organization's quota again, so a change of limits reaches organizations made before it.
 - The server counts every call on the operator's keys against it, in any month, and writes what is used to `credit-used.json` beside the quota. That file only grows, so deleting task records gives nothing back.
-- Once it is used, the proxy refuses the next call on the operator's keys, and refuses a model with no price. Calls in flight can pass it by a few cents.
+- Once it is used, the proxy refuses the next call on the operator's keys, and refuses a model with no price. Calls in flight hold what they can cost against it, so calls sent at once pass it by at most one call.
 - A call on a key the organization added at `/admin/models` is never counted against it or stopped by it. Team and task caps still count every call.
 - The organization page says what is left. The admin overview shows it as a limit, and, once the organization has used a key of its own, its spending by whose key paid. A turn the credit stopped says so, and links an admin to `/admin/models`.
 
