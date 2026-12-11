@@ -1,6 +1,7 @@
 package spend
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -77,9 +78,10 @@ func Reached(spent, limit float64) bool { return spent >= limit }
 // the answers the provider accepted and the proxy could not price, which is
 // money a cap has no way to see.
 type account struct {
-	terms Terms
-	tally Tally
-	blind int
+	terms    Terms
+	tally    Tally
+	blind    int
+	inFlight inFlight
 }
 
 // Scopes a call is counted under, each by the month it happened in. A day is
@@ -134,16 +136,24 @@ type Ledger struct {
 	// operatorEver is everything counted on the operator's keys, in any month, which a credit is held to.
 	operatorEver float64
 	credit       *credit
+	// flying is what calls in flight may cost under each scope they are held in, and operatorInFlight is the part on the
+	// operator's keys, which the credit is held to; see Hold.
+	flying           map[monthly]*inFlight
+	operatorInFlight inFlight
+	// released is closed, and made again, each time a hold is given back, to wake the calls waiting for room.
+	released chan struct{}
 	// budgets is what each person may spend in a calendar month, all their tasks together; see UsePersonBudgets.
 	budgets atomic.Pointer[func(person string) (float64, bool)]
 }
 
 func NewLedger(policy Policy) *Ledger {
 	return &Ledger{
-		policy: policy,
-		tasks:  map[string]*account{},
-		months: map[monthly]*Tally{},
-		now:    time.Now,
+		policy:   policy,
+		tasks:    map[string]*account{},
+		months:   map[monthly]*Tally{},
+		flying:   map[monthly]*inFlight{},
+		released: make(chan struct{}),
+		now:      time.Now,
 	}
 }
 
@@ -206,35 +216,68 @@ func (l *Ledger) personBudgetOf(task string) personBudget {
 	return personBudget{limit: limit, set: set}
 }
 
-// Allow is asked before a call leaves, on the credential named, which is the organization's own when own is set. Nil lets it
-// go; a refusal names the cap that stops it. Only calls already in flight can take a task past its cap.
-func (l *Ledger) Allow(task, credential, model string, own bool) *Refusal {
+// Allow is asked before a call leaves. A call it lets go comes with the hold it takes under every cap, which is released
+// once the call is counted; a refusal names the cap that stops it. A cap is reached by what was spent and what calls in
+// flight may yet spend, so calls sent at once take it past its limit by one call's most at worst. A call that only the
+// calls in flight keep out waits for one of them to be counted and is asked again, until ctx ends: what they hold is the
+// most they can cost, and the room they leave is often enough.
+func (l *Ledger) Allow(ctx context.Context, task string, ask Ask) (*Hold, *Refusal) {
+	for {
+		hold, refusal, counted := l.allowNow(task, ask)
+		if refusal == nil || counted == nil {
+			return hold, refusal
+		}
+		select {
+		case <-counted:
+		case <-ctx.Done():
+			return nil, refusal
+		}
+	}
+}
+
+// allowNow is one asking. A refusal that only calls in flight cause comes with what closes when one of them is released.
+func (l *Ledger) allowNow(task string, ask Ask) (*Hold, *Refusal, <-chan struct{}) {
 	credit := l.creditLimit()
 	person := l.personBudgetOf(task)
 	l.guard.Lock()
 	defer l.guard.Unlock()
 	held := l.account(task)
-	if refusal := l.taskSpent(held); refusal != nil {
-		return refusal
+	refusal := l.capReached(held, person, ask.Own, credit)
+	if refusal != nil && !refusal.heldOut() {
+		return nil, refusal, nil
 	}
-	if refusal := l.teamSpent(held); refusal != nil {
-		return refusal
+	// A request that names no model, such as a list of the models, costs nothing, so what others hold is no reason to wait.
+	if ask.Model == "" {
+		refusal = nil
 	}
-	if refusal := l.allowanceSpent(held); refusal != nil {
-		return refusal
+	if uncounted := l.uncountable(held, person, ask.Credential, ask.Model, ask.Own, credit); uncounted != nil {
+		return nil, uncounted, nil
 	}
-	if refusal := l.personSpent(held, person); refusal != nil {
-		return refusal
+	if refusal != nil {
+		return nil, refusal, l.released
 	}
+	return l.hold(task, held, ask), nil, nil
+}
+
+// capReached is the cap that stops a call, or nil: the first a task answers to whose spending has reached it, else the
+// first that only calls in flight take there. A call on the organization's own key answers to neither the operator's
+// cap nor the credit.
+func (l *Ledger) capReached(held *account, person personBudget, own bool, credit creditNow) *Refusal {
+	reached := []*Refusal{l.taskSpent(held), l.teamSpent(held), l.allowanceSpent(held), l.personSpent(held, person)}
 	if !own {
-		if refusal := l.organizationSpent(); refusal != nil {
+		reached = append(reached, l.organizationSpent(), l.creditSpent(credit))
+	}
+	var heldOut *Refusal
+	for _, refusal := range reached {
+		switch {
+		case refusal == nil:
+		case !refusal.heldOut():
 			return refusal
-		}
-		if refusal := l.creditSpent(credit); refusal != nil {
-			return refusal
+		case heldOut == nil:
+			heldOut = refusal
 		}
 	}
-	return l.uncountable(held, person, credential, model, own, credit)
+	return heldOut
 }
 
 // Count adds a call that happened, or was refused, to the task, its project
@@ -301,13 +344,13 @@ func (l *Ledger) tally(scope, name, month string) *Tally {
 func monthOf(at time.Time) string { return at.UTC().Format("2006-01") }
 
 func (l *Ledger) taskSpent(held *account) *Refusal {
-	limit := held.terms.CapUSD
-	if limit == nil || !Reached(held.tally.USD, *limit) {
+	limit, flying := held.terms.CapUSD, held.inFlight.usd
+	if limit == nil || !Reached(held.tally.USD+flying, *limit) {
 		return nil
 	}
 	return &Refusal{
-		Cap: "job", LimitUSD: *limit, SpentUSD: held.tally.USD,
-		Reason: fmt.Sprintf("this task has spent $%.4f of its $%.4f cap", held.tally.USD, *limit),
+		Cap: "job", LimitUSD: *limit, SpentUSD: held.tally.USD, InFlightUSD: flying,
+		Reason: fmt.Sprintf("this task has spent $%.4f of its $%.4f cap", held.tally.USD, *limit) + stillRunning(flying),
 	}
 }
 
@@ -317,13 +360,13 @@ func (l *Ledger) teamSpent(held *account) *Refusal {
 		return nil
 	}
 	month := monthOf(l.now())
-	spent := l.tally(ByTeam, held.terms.Team, month).USD
-	if !Reached(spent, limit) {
+	spent, flying := l.tally(ByTeam, held.terms.Team, month).USD, l.heldIn(ByTeam, held.terms.Team)
+	if !Reached(spent+flying, limit) {
 		return nil
 	}
 	return &Refusal{
-		Cap: "team", Team: held.terms.Team, LimitUSD: limit, SpentUSD: spent,
-		Reason: fmt.Sprintf("team %s has spent $%.4f of its $%.4f cap for %s", held.terms.Team, spent, limit, month),
+		Cap: "team", Team: held.terms.Team, LimitUSD: limit, SpentUSD: spent, InFlightUSD: flying,
+		Reason: fmt.Sprintf("team %s has spent $%.4f of its $%.4f cap for %s", held.terms.Team, spent, limit, month) + stillRunning(flying),
 	}
 }
 
@@ -333,13 +376,13 @@ func (l *Ledger) allowanceSpent(held *account) *Refusal {
 		return nil
 	}
 	month := monthOf(l.now())
-	spent := l.tally(ByAllowance, held.terms.Allowance, month).USD
-	if !Reached(spent, *limit) {
+	spent, flying := l.tally(ByAllowance, held.terms.Allowance, month).USD, l.heldIn(ByAllowance, held.terms.Allowance)
+	if !Reached(spent+flying, *limit) {
 		return nil
 	}
 	return &Refusal{
-		Cap: "allowance", LimitUSD: *limit, SpentUSD: spent,
-		Reason: fmt.Sprintf("this agent has spent $%.4f of its $%.4f allowance in this room for %s", spent, *limit, month),
+		Cap: "allowance", LimitUSD: *limit, SpentUSD: spent, InFlightUSD: flying,
+		Reason: fmt.Sprintf("this agent has spent $%.4f of its $%.4f allowance in this room for %s", spent, *limit, month) + stillRunning(flying),
 	}
 }
 
@@ -349,13 +392,14 @@ func (l *Ledger) personSpent(held *account, budget personBudget) *Refusal {
 		return nil
 	}
 	month := monthOf(l.now())
-	spent := l.tally(ByPerson, held.terms.Person, month).USD
-	if !Reached(spent, budget.limit) {
+	spent, flying := l.tally(ByPerson, held.terms.Person, month).USD, l.heldIn(ByPerson, held.terms.Person)
+	if !Reached(spent+flying, budget.limit) {
 		return nil
 	}
 	return &Refusal{
-		Cap: "person", LimitUSD: budget.limit, SpentUSD: spent,
-		Reason: fmt.Sprintf("%s has spent $%.2f of their $%.2f budget for %s; an admin of the organization can raise it", held.terms.Person, spent, budget.limit, month),
+		Cap: "person", LimitUSD: budget.limit, SpentUSD: spent, InFlightUSD: flying,
+		Reason: fmt.Sprintf("%s has spent $%.2f of their $%.2f budget for %s", held.terms.Person, spent, budget.limit, month) +
+			stillRunning(flying) + "; an admin of the organization can raise it",
 	}
 }
 
@@ -377,13 +421,13 @@ func (l *Ledger) organizationSpent() *Refusal {
 		return nil
 	}
 	month := monthOf(l.now())
-	spent := l.tally(ByPayer, PaidByOperator, month).USD
-	if !Reached(spent, limit) {
+	spent, flying := l.tally(ByPayer, PaidByOperator, month).USD, l.heldIn(ByPayer, PaidByOperator)
+	if !Reached(spent+flying, limit) {
 		return nil
 	}
 	return &Refusal{
-		Cap: "organisation", LimitUSD: limit, SpentUSD: spent,
-		Reason: fmt.Sprintf("this organization has spent $%.4f of its $%.4f cap for %s", spent, limit, month),
+		Cap: "organisation", LimitUSD: limit, SpentUSD: spent, InFlightUSD: flying,
+		Reason: fmt.Sprintf("this organization has spent $%.4f of its $%.4f cap for %s", spent, limit, month) + stillRunning(flying),
 	}
 }
 

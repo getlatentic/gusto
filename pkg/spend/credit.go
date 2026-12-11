@@ -107,14 +107,18 @@ func (l *Ledger) creditSpent(now creditNow) *Refusal {
 	if !now.held || l.credit == nil {
 		return nil
 	}
-	limit, used := now.limit, l.creditUsedLocked()
-	if used < limit {
+	limit, used, flying := now.limit, l.creditUsedLocked(), l.operatorInFlight.usd
+	if !Reached(used+flying, limit) {
 		return nil
 	}
-	return &Refusal{
-		Cap: "credit", LimitUSD: limit, SpentUSD: used,
-		Reason: fmt.Sprintf("the free credit for the models this server provides is used, $%.2f of $%.2f: add your organization's own model key in Admin, Models, to carry on", used, limit),
+	refusal := &Refusal{Cap: "credit", LimitUSD: limit, SpentUSD: used, InFlightUSD: flying}
+	if Reached(used, limit) {
+		refusal.Reason = fmt.Sprintf("the free credit for the models this server provides is used, $%.2f of $%.2f: add your organization's own model key in Admin, Models, to carry on", used, limit)
+		return refusal
 	}
+	refusal.Reason = fmt.Sprintf("the free credit for the models this server provides has $%.2f of $%.2f used", used, limit) +
+		stillRunning(flying) + ": wait for them, or add your organization's own model key in Admin, Models, to carry on"
+	return refusal
 }
 
 // keepCreditUsed writes what is used when it is more than the file says. Writes are in turn, so a smaller figure never

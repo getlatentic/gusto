@@ -28,7 +28,7 @@ func TestSpendShownAgainstABudgetIsWhatThePersonAskedForAsTheProxyCountsIt(t *te
 		return settings.MemberBudget(person)
 	})
 	ledger.Begin("bob-again", spend.Terms{Person: "bob@acme.com"})
-	refusal := ledger.Allow("bob-again", "platform", "m", false)
+	_, refusal := ledger.Allow(t.Context(), "bob-again", spend.Ask{Credential: "platform", Model: "m"})
 	if refusal == nil || refusal.Cap != "person" || refusal.SpentUSD != 5 {
 		t.Fatalf("the proxy does not hold bob to his budget: %+v", refusal)
 	}

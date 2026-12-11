@@ -46,7 +46,7 @@ It trusts the per-task token, minted for one task and dropped when it ends. It t
 | Boundary | Control |
 | --- | --- |
 | Credential and task | The credential is added here only. Whatever the container sent in its place is discarded. A redirect from the model is not followed. A token is one task's, and an unknown and an ended token get the same answer |
-| Spend and record | A cap is checked before a call and counted after. Calls in flight when a cap is reached can pass it, by at most their own cost. Every call, sent or refused, is in the task's record |
+| Spend and record | A cap is checked before a call and counted after. Each call holds the most it can cost until it is counted, so calls sent at once pass a cap by at most one call's most; pictures, files and calls with no output limit are estimated. Every call, sent or refused, is in the task's record |
 | Where a task may reach | Only the hosts the operator named, on ports 80 and 443 unless a port is named. A name resolves once and the connection goes to that answer. A name resolving to this machine or a link-local address, such as a cloud metadata service, is refused |
 
 ## The runner and the box (`internal/runner`, `internal/sandbox`)

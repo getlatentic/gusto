@@ -52,7 +52,7 @@ func TestTheReportIsByTeamProjectAndTask(t *testing.T) {
 func TestTheReportAndTheCapReadTheSameNumber(t *testing.T) {
 	ledger := reportedLedger()
 	ledger.Count("fix-a", answered(0.5, september))
-	refusal := ledger.Allow("fix-a", "", "fixture-model", false)
+	_, refusal := ledger.Allow(t.Context(), "fix-a", Ask{Model: "fixture-model"})
 	team := lineOf(t, ledger.Report("2026-09").Teams, "platform")
 	if refusal == nil || refusal.SpentUSD != team.USD {
 		t.Fatalf("the cap saw %+v and the report %+v", refusal, team)

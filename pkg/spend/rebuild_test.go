@@ -46,7 +46,7 @@ func TestARestartedServerRemembersWhatATeamSpent(t *testing.T) {
 		t.Fatal(err)
 	}
 	ledger.now = func() time.Time { return september }
-	if refusal := ledger.Allow("later", "", "fixture-model", false); refusal == nil || refusal.Cap != "team" {
+	if _, refusal := ledger.Allow(t.Context(), "later", Ask{Model: "fixture-model"}); refusal == nil || refusal.Cap != "team" {
 		t.Fatalf("refusal %+v", refusal)
 	}
 }

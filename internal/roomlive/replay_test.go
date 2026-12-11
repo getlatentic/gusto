@@ -186,10 +186,38 @@ func TestConcurrentCommitsReachViewersOnceAndInOrder(t *testing.T) {
 	}
 }
 
-func TestASlowViewerIsDisconnectedAndTheOthersAreNotDelayed(t *testing.T) {
+// heavyEvents is how many 200 kB events a slow viewer is sent: twelve megabytes, far past its queue and its socket.
+const heavyEvents = 60
+
+// watchHeavy emits heavyEvents into room-a and says how long the fast viewer took to see them all.
+func watchHeavy(t *testing.T, r *rig, fast *client) time.Duration {
+	t.Helper()
+	started := time.Now()
+	for i := range heavyEvents {
+		r.backend.emit("room-a", "turn", fmt.Sprintf("t%d", i))
+		if got := fast.frames(1, 10*time.Second); got[0].Seq != uint64(i+1) {
+			t.Fatalf("the fast viewer got sequence %d, want %d", got[0].Seq, i+1)
+		}
+	}
+	return time.Since(started)
+}
+
+func heavyRig(t *testing.T) *rig {
 	r := newRig(t, 512, Options{QueueBytes: 1 << 20, WriteTimeout: time.Second})
 	r.backend.bulk = 200 << 10
 	r.backend.addRoom("room-a", "ada")
+	return r
+}
+
+// The time a stalled viewer may add is measured against the same events with none, run just before on the same machine,
+// so a machine busy with other tests slows both. A viewer that held the others up would add its write timeout to every event.
+func TestASlowViewerIsDisconnectedAndTheOthersAreNotDelayed(t *testing.T) {
+	alone := heavyRig(t)
+	only := alone.dial("ada", "room-a")
+	alone.join(only, "room-a")
+	unstalled := watchHeavy(t, alone, only)
+
+	r := heavyRig(t)
 
 	slow, _, err := connectClient(t, r.http.URL, "/live?room=room-a", "ada", false)
 	if err != nil {
@@ -201,16 +229,8 @@ func TestASlowViewerIsDisconnectedAndTheOthersAreNotDelayed(t *testing.T) {
 	r.join(fast, "room-a")
 	slow.Stall(true)
 
-	started := time.Now()
-	const events = 60
-	for i := range events {
-		r.backend.emit("room-a", "turn", fmt.Sprintf("t%d", i))
-		if got := fast.frames(1, 10*time.Second); got[0].Seq != uint64(i+1) {
-			t.Fatalf("the fast viewer got sequence %d, want %d", got[0].Seq, i+1)
-		}
-	}
-	if took := time.Since(started); took > 15*time.Second {
-		t.Fatalf("a stalled viewer delayed the others: %v", took)
+	if took := watchHeavy(t, r, fast); took > 2*unstalled+2*time.Second {
+		t.Fatalf("a stalled viewer delayed the others: %v, against %v with none", took, unstalled)
 	}
 	slow.Stall(false)
 	select {
@@ -227,7 +247,7 @@ func TestASlowViewerIsDisconnectedAndTheOthersAreNotDelayed(t *testing.T) {
 	if recovered.Recovered || len(recovered.Pubs) != 0 {
 		t.Fatalf("twelve megabytes cannot be replayed to a socket that holds one: %+v", recovered)
 	}
-	if recovered.Offset != events {
+	if recovered.Offset != heavyEvents {
 		t.Fatalf("a viewer too far behind is told where the stream stands: %d", recovered.Offset)
 	}
 }
