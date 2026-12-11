@@ -242,40 +242,38 @@ func (l *Ledger) allowNow(task string, ask Ask) (*Hold, *Refusal, <-chan struct{
 	l.guard.Lock()
 	defer l.guard.Unlock()
 	held := l.account(task)
-	if refusal := l.capReached(held, person, ask.Own, credit); refusal != nil {
-		if refusal.InFlightUSD > 0 && !Reached(refusal.SpentUSD, refusal.LimitUSD) {
-			return nil, refusal, l.released
-		}
+	refusal := l.capReached(held, person, ask.Own, credit)
+	if refusal != nil && !refusal.heldOut() {
 		return nil, refusal, nil
 	}
-	if refusal := l.uncountable(held, person, ask.Credential, ask.Model, ask.Own, credit); refusal != nil {
-		return nil, refusal, nil
+	if uncounted := l.uncountable(held, person, ask.Credential, ask.Model, ask.Own, credit); uncounted != nil {
+		return nil, uncounted, nil
+	}
+	if refusal != nil {
+		return nil, refusal, l.released
 	}
 	return l.hold(task, held, ask), nil, nil
 }
 
-// capReached is the first cap a task answers to that is reached, or nil. A call on the organization's own key answers
-// to neither the operator's cap nor the credit.
+// capReached is the cap that stops a call, or nil: the first a task answers to whose spending has reached it, else the
+// first that only calls in flight take there. A call on the organization's own key answers to neither the operator's
+// cap nor the credit.
 func (l *Ledger) capReached(held *account, person personBudget, own bool, credit creditNow) *Refusal {
-	if refusal := l.taskSpent(held); refusal != nil {
-		return refusal
+	reached := []*Refusal{l.taskSpent(held), l.teamSpent(held), l.allowanceSpent(held), l.personSpent(held, person)}
+	if !own {
+		reached = append(reached, l.organizationSpent(), l.creditSpent(credit))
 	}
-	if refusal := l.teamSpent(held); refusal != nil {
-		return refusal
+	var heldOut *Refusal
+	for _, refusal := range reached {
+		switch {
+		case refusal == nil:
+		case !refusal.heldOut():
+			return refusal
+		case heldOut == nil:
+			heldOut = refusal
+		}
 	}
-	if refusal := l.allowanceSpent(held); refusal != nil {
-		return refusal
-	}
-	if refusal := l.personSpent(held, person); refusal != nil {
-		return refusal
-	}
-	if own {
-		return nil
-	}
-	if refusal := l.organizationSpent(); refusal != nil {
-		return refusal
-	}
-	return l.creditSpent(credit)
+	return heldOut
 }
 
 // Count adds a call that happened, or was refused, to the task, its project

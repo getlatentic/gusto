@@ -166,3 +166,23 @@ func TestACallKeptOutByCallsInFlightWaitsForThemToBeCounted(t *testing.T) {
 		t.Fatalf("a call with the cap spent: %+v", refusal)
 	}
 }
+
+// A cap already spent stops a call at once, and is the one named, though a cap checked before it is only held.
+func TestASpentCapIsNamedBeforeOneThatIsOnlyHeld(t *testing.T) {
+	ledger := organizationLedger(september, 0.5)
+	ledger.Begin("a", Terms{CapUSD: dollars(1)})
+	ledger.Begin("b", Terms{})
+	own := fortyCents
+	own.Own = true
+	for range 3 {
+		if _, refusal := ledger.Allow(t.Context(), "a", own); refusal != nil {
+			t.Fatalf("refused before anything was spent: %+v", refusal)
+		}
+	}
+	ledger.Count("b", answered(0.6, september))
+	waited := time.Now()
+	_, refusal := ledger.Allow(t.Context(), "a", fortyCents)
+	if refusal == nil || refusal.Cap != "organisation" || time.Since(waited) > time.Second {
+		t.Fatalf("after %v: %+v", time.Since(waited), refusal)
+	}
+}

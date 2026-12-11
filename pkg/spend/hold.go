@@ -26,6 +26,9 @@ type Hold struct {
 	released bool
 }
 
+// heldOut says a cap was reached only by what calls in flight hold, not by what was spent, so a call it stops may wait.
+func (r *Refusal) heldOut() bool { return r.InFlightUSD > 0 && !Reached(r.SpentUSD, r.LimitUSD) }
+
 // inFlight is what calls that have left and are not yet counted may cost.
 type inFlight struct {
 	usd   float64
