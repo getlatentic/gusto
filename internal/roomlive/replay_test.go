@@ -209,8 +209,8 @@ func heavyRig(t *testing.T) *rig {
 	return r
 }
 
-// The time a stalled viewer may add is measured against the same events with none, on the same machine at the same
-// moment, so a busy machine slows both. A viewer that held the others up would add its write timeout to every event.
+// The time a stalled viewer may add is measured against the same events with none, run just before on the same machine,
+// so a machine busy with other tests slows both. A viewer that held the others up would add its write timeout to every event.
 func TestASlowViewerIsDisconnectedAndTheOthersAreNotDelayed(t *testing.T) {
 	alone := heavyRig(t)
 	only := alone.dial("ada", "room-a")
