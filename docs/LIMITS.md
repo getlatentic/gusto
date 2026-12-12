@@ -17,7 +17,7 @@ Comparisons start one task per agent. A person limit of one makes a comparison r
 
 ## A task over its limit
 
-The task stays queued. It starts when one of that person's or team's tasks ends. Otherwise the order is first come, first served.
+The task stays queued. It starts when one of the tasks that hold it ends: that person's, that team's, or, under the organization's quota, any of the organization's. Otherwise the order is first come, first served.
 
 The task's page and its Activity line say what holds it, and where it stands in the queue. The Activity page's *waiting* filter is the queue.
 
