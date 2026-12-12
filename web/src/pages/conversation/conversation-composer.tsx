@@ -5,7 +5,7 @@ import {
   type FormEvent,
   type Ref,
 } from "react"
-import { useNavigate } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import { PaperclipIcon, SquareIcon, XIcon } from "lucide-react"
 
 import { Composer } from "@/components/chat/composer"
@@ -51,6 +51,7 @@ export function ConversationComposer({
     },
   }))
   const navigate = useNavigate()
+  const { search } = useLocation()
   const [attached, setAttached] = useState<File[]>([])
   const [unsent, setUnsent] = useState("")
   const [sending, setSending] = useState(false)
@@ -79,7 +80,9 @@ export function ConversationComposer({
         )
         sent()
         refresh()
-        if (landed && landed.split("#")[0] !== page.Path) navigate(landed)
+        // A note from an earlier send rides in the address; landing on the page without it drops the note.
+        if (landed && (landed.split("#")[0] !== page.Path || search !== ""))
+          navigate(landed)
       }
     } catch (err) {
       // Not heard: the words stay in the box, and sending again sends them under the same id.

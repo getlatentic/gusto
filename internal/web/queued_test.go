@@ -613,7 +613,7 @@ func TestSteeringWhenThePageSawNoReplyStopsNone(t *testing.T) {
 	got := ada.ask(t, "POST", second+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {""}})
 	went, _ := url.QueryUnescape(got.Header().Get("Location"))
 	steer := ada.conversation(t, second).Queued[0].ID
-	if r, _ := here.index.Get(q1); r.State != tasks.Running || r.StoppedBy != "" || !strings.Contains(went, "another reply started") {
+	if r, _ := here.index.Get(q1); r.State != tasks.Running || r.StoppedBy != "" || !strings.Contains(went, "a reply started here") {
 		t.Errorf("went to %q with q1 %v stopped by %q; want q1 left running and the person told", went, r.State, r.StoppedBy)
 	}
 	stopAll(t, here, ada, second, q1, steer)
@@ -628,4 +628,55 @@ func stopAll(t *testing.T, here *tokened, as *site, back string, ids ...string) 
 	for _, id := range ids {
 		turnDone(t, here, id)
 	}
+}
+
+// The person saw t1 running and steered; t1 is stopped, but q1 of the second conversation runs before the steered message.
+func TestSteeringSaysWhenAnotherConversationGoesFirst(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"t1"}})
+	<-started
+	t1 := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q1"}})
+	q1 := ada.conversation(t, second).Latest
+	got := ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	turnDone(t, here, t1)
+	var next string
+	select {
+	case path := <-started:
+		next = path[strings.LastIndex(path, "/")+1:]
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing ran")
+	}
+	steer := ada.conversation(t, first).Latest
+	if next != q1 || !strings.Contains(went, "answers a message of another conversation first") {
+		t.Errorf("went to %q, and %s ran next; want q1 of the other conversation next, and the person told", went, next)
+	}
+	stopAll(t, here, ada, first, q1, steer)
+}
+
+// The page showed t1 running and q waiting. t1 ended and q started; the person presses send now on q.
+func TestSendingNowAMessageThatJustStartedIsDone(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	_, thread := started2(t, here, alice)
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"t1"}})
+	<-started
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"q"}})
+	page := ada.conversation(t, thread)
+	t1, q := page.Latest, page.Queued[0].ID
+	ada.ask(t, "POST", "/jobs/"+t1+"/stop", url.Values{"back": {thread}})
+	turnDone(t, here, t1)
+	<-started
+	got := ada.ask(t, "POST", thread+"/queued/"+q+"/now", url.Values{"running": {t1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	if strings.Contains(went, "refused") {
+		t.Errorf("send now of a message that is now running was answered as refused: %q", went)
+	}
+	stopAll(t, here, ada, thread, q)
 }

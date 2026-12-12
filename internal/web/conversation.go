@@ -327,7 +327,12 @@ func (s *Server) interrupt(r *http.Request, queued tasks.Record, by string, seen
 	current, found := s.runningHere(queued)
 	switch {
 	case found && (!seen.named || current.ID == seen.id):
-		return s.stopFor(r, current, by)
+		if note := s.stopFor(r, current, by); note != "" {
+			return note
+		}
+		return s.firstElsewhere(queued)
+	case found && seen.id == "":
+		return "a reply started here since you looked, and was not stopped; " + nextHere
 	case found:
 		return "another reply started here since you looked, and was not stopped; " + nextHere
 	case seen.id != "":
@@ -339,6 +344,16 @@ func (s *Server) interrupt(r *http.Request, queued tasks.Record, by string, seen
 // nextHere is what a steered message is sure of: one agent writes one reply at a time across all its conversations, so a
 // message of another conversation can be taken before it.
 const nextHere = "your message is next in this conversation"
+
+// firstElsewhere says when the agent will answer a message of another of its conversations before a turn taken up now.
+func (s *Server) firstElsewhere(queued tasks.Record) string {
+	for _, other := range s.index.Unfinished(queued.Lane()) {
+		if other.State == tasks.Queued && other.Thread != queued.Thread && tasks.TakenBefore(other, queued) {
+			return "the reply was stopped, but this agent answers a message of another conversation first; " + nextHere
+		}
+	}
+	return ""
+}
 
 // runningHere is the reply being written in the conversation of a turn, if one is.
 func (s *Server) runningHere(queued tasks.Record) (tasks.Record, bool) {

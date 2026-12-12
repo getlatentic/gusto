@@ -130,6 +130,10 @@ func (s *Server) steerQueued(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note, err := s.takeUpNow(r, record, s.keeper.who(r), seenIn(r))
+	if now, _ := s.index.Get(record.ID); errors.Is(err, tasks.ErrStarted) && now.State == tasks.Running {
+		// It started while the person looked, which is what they asked for.
+		err = nil
+	}
 	if err == nil && note != "" {
 		s.turnAway(w, r, threadPath(thread), note)
 		return

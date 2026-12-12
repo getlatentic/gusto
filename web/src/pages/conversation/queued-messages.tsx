@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { useNavigate } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import { CornerDownRightIcon, PencilIcon, XIcon } from "lucide-react"
 
 import { sendOnEnter } from "@/components/chat/composer"
@@ -60,6 +60,7 @@ function QueuedMessage({
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState("")
   const navigate = useNavigate()
+  const { search } = useLocation()
   const refresh = useRefreshAll()
   const path = `${page.Path}/queued/${encodeURIComponent(message.ID)}`
   const cancel = () => {
@@ -78,8 +79,8 @@ function QueuedMessage({
         (event.nativeEvent as SubmitEvent).submitter
       )
       setEditing(false)
-      // A refusal comes back as the page with why in its address, which the page shows.
-      if (landed.includes("?")) navigate(landed)
+      // A note comes back as the page with it in its address, which the page shows; landing without one drops an earlier note.
+      if (landed.includes("?") || search !== "") navigate(landed)
       else refresh()
     } catch (err) {
       // Most often the message has started or was taken back elsewhere; the page as it is now says which.
