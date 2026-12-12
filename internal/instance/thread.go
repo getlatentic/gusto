@@ -215,18 +215,32 @@ func (s *Store) Unsay(id, thread, task string) error {
 	return err
 }
 
-// MoveBefore puts a turn of a thread just before another, as a message sent now goes before the ones that waited, so
-// a thread lists its turns in the order they run. Either turn not being there leaves the thread as it was.
-func (s *Store) MoveBefore(id, thread, task, before string) error {
+// Arrange lists a thread's turns that wait in the order they will run: the turns named in order keep the places in the
+// thread they hold between them, filled in that order, and every other turn stays where it is. A turn put ahead is then
+// listed where it runs, and listing again from the queue as it stands puts right an order a crossing step left wrong.
+func (s *Store) Arrange(id, thread string, order []string) error {
 	s.guard.Lock()
 	defer s.guard.Unlock()
 	_, err := s.amend(id, thread, func(held *Thread) bool {
-		from, to := slices.Index(held.Turns, task), slices.Index(held.Turns, before)
-		if from < 0 || to < 0 || from <= to {
-			return false
+		holds := make(map[string]bool, len(held.Turns))
+		for _, turn := range held.Turns {
+			holds[turn] = true
 		}
-		held.Turns = slices.Insert(slices.Delete(held.Turns, from, from+1), to, task)
-		return true
+		named := make(map[string]bool, len(order))
+		order := slices.DeleteFunc(slices.Clone(order), func(turn string) bool { return !holds[turn] })
+		for _, turn := range order {
+			named[turn] = true
+		}
+		next, changed := 0, false
+		for at, turn := range held.Turns {
+			if !named[turn] || next >= len(order) {
+				continue
+			}
+			changed = changed || held.Turns[at] != order[next]
+			held.Turns[at] = order[next]
+			next++
+		}
+		return changed
 	})
 	return err
 }

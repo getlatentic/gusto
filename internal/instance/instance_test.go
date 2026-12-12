@@ -388,21 +388,25 @@ func TestAMessageTakenBackLeavesItsThread(t *testing.T) {
 	}
 }
 
-// A message sent now goes before the ones that waited, so the thread lists its turns in the order they run.
-func TestAMessageSentNowMovesBeforeTheOnesThatWaited(t *testing.T) {
+// The turns that wait are listed in the order they run, in the places they held, and the others stay put.
+func TestAThreadListsWhatWaitsInTheOrderItRuns(t *testing.T) {
 	store, _ := Open(t.TempDir())
 	if _, err := store.Start("one", Instance{Harness: "dsh"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, turn := range []string{"a", "b", "c", "d"} {
+	for _, turn := range []string{"a", "b", "c", "d", "e"} {
 		store.Said("one", "1", turn, "")
 	}
-	for _, move := range [][2]string{{"d", "b"}, {"a", "c"}, {"x", "b"}, {"c", "x"}} {
-		if err := store.MoveBefore("one", "1", move[0], move[1]); err != nil {
-			t.Fatal(err)
-		}
+	if err := store.Arrange("one", "1", []string{"e", "b", "d"}); err != nil {
+		t.Fatal(err)
 	}
-	if thread, _ := store.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "d", "b", "c"}) {
+	if thread, _ := store.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "e", "c", "b", "d"}) {
 		t.Errorf("the thread holds %v", thread.Turns)
+	}
+	if err := store.Arrange("one", "1", []string{"gone", "e"}); err != nil {
+		t.Fatal(err)
+	}
+	if thread, _ := store.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "e", "c", "b", "d"}) {
+		t.Errorf("a turn the thread does not hold moved it to %v", thread.Turns)
 	}
 }

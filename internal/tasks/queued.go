@@ -3,13 +3,11 @@ package tasks
 import (
 	"errors"
 	"fmt"
-	"log/slog"
-	"os"
 	"sort"
 )
 
 // ErrStarted is the answer to changing a task that is no longer waiting: it has started, or it is over.
-var ErrStarted = errors.New("that message has started, so it can no longer be changed")
+var ErrStarted = errors.New("that message is no longer waiting, so it can no longer be changed")
 
 // Rewrite gives a queued task what it is asked, and calls files to write the rest of the task's own files, such as its
 // spec, before the queue can take it. Both happen under the index's lock, which Claim takes too,
@@ -33,9 +31,9 @@ func (i *Index) Rewrite(id, brief string, files func(Record) error) (Record, err
 	return record, nil
 }
 
-// Ahead puts a queued task before every other task queued in its lane, so it is the next of them the queue takes. The lane's
-// queued tasks trade their places in line among themselves: the task takes the earliest, and those it passed move back one,
-// so no task of any other lane is passed and no two tasks share a place.
+// Ahead puts a queued task before every other task queued in its conversation, so it is the next of them the queue takes. The
+// conversation's queued tasks trade their places in line among themselves: the task takes the earliest, and those it passed
+// move back one, so no task of another conversation, routine or person is passed, and no two tasks share a place.
 func (i *Index) Ahead(id string) (Record, error) {
 	i.guard.Lock()
 	defer i.guard.Unlock()
@@ -53,22 +51,40 @@ func (i *Index) Ahead(id string) (Record, error) {
 	for at, each := range places {
 		seqs[(at+len(places)-1)%len(places)] = each.Seq
 	}
+	moved := make([]Record, len(places))
 	for at := range places {
-		places[at].Seq = seqs[at]
-		if err := write(places[at].Dir(i.root), places[at]); err != nil {
-			return Record{}, err
-		}
-		i.records[places[at].ID] = places[at]
-		i.mirrored(places[at])
+		moved[at] = places[at]
+		moved[at].Seq = seqs[at]
+	}
+	if err := i.writeAll(moved, places); err != nil {
+		return Record{}, err
+	}
+	for _, each := range moved {
+		i.records[each.ID] = each
+		i.mirrored(each)
 	}
 	return places[0], nil
 }
 
-// queuedBefore is the tasks queued in a task's lane ahead of it, in the order the queue takes them. The lock is held.
+// writeAll writes each record's state, and writes back what was there when one cannot be written, so a task's place in line
+// is never shared with another. The lock is held.
+func (i *Index) writeAll(records, was []Record) error {
+	for at, record := range records {
+		if err := write(record.Dir(i.root), record); err != nil {
+			for back := range at {
+				_ = write(was[back].Dir(i.root), was[back])
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// queuedBefore is the tasks queued in a task's conversation ahead of it, in the order the queue takes them. The lock is held.
 func (i *Index) queuedBefore(record Record) []Record {
 	var before []Record
 	for _, other := range i.records {
-		if other.State == Queued && other.Lane() == record.Lane() && other.Seq < record.Seq && !i.committed[other.ID] {
+		if other.State == Queued && other.Lane() == record.Lane() && other.Thread == record.Thread && other.Seq < record.Seq && !i.committed[other.ID] {
 			before = append(before, other)
 		}
 	}
@@ -76,42 +92,16 @@ func (i *Index) queuedBefore(record Record) []Record {
 	return before
 }
 
-// Withdraw takes a queued task away as if it had never been asked: out of the index and off the disk, before the queue
-// can take it. A task that has started is refused, and goes on.
-func (i *Index) Withdraw(id string) error {
-	gone, err := i.withdraw(id)
-	if err != nil {
-		return err
-	}
-	if err := os.RemoveAll(gone); err != nil {
-		slog.Warn("a withdrawn task's files could not be deleted, and are left for the next start", "dir", gone, "error", err)
-	}
-	return nil
-}
-
-func (i *Index) withdraw(id string) (string, error) {
+// Drop ends a queued task before it starts, interrupted by who dropped it, as a message taken back. A task that has started
+// is refused, and goes on: stopping it is a different thing to ask.
+func (i *Index) Drop(id, by string) (Record, error) {
 	i.guard.Lock()
 	defer i.guard.Unlock()
 	record, err := i.waiting(id)
 	if err != nil {
-		return "", err
+		return Record{}, err
 	}
-	gone, err := i.takeOut(record)
-	if err != nil {
-		return "", err
-	}
-	for _, watch := range i.withdrawers {
-		watch(record)
-	}
-	return gone, nil
-}
-
-// OnWithdraw has watch told of each queued task taken away before it started, which no change to a record says. It is
-// called with the index's lock held, so it must only note the task and return.
-func (i *Index) OnWithdraw(watch func(Record)) {
-	i.guard.Lock()
-	defer i.guard.Unlock()
-	i.withdrawers = append(i.withdrawers, watch)
+	return i.endQueued(record, by)
 }
 
 // waiting is a task that is queued and may still be changed, read under the index's lock.

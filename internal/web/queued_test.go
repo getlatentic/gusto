@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/tasks"
 	"github.com/getlatentic/gusto/pkg/task"
 )
@@ -40,11 +41,21 @@ func TestMessagesSentDuringAReplyWaitAndCanBeChangedSentNowOrTakenBack(t *testin
 		t.Fatalf("waiting %q, turns %d, latest %s", got, len(page.Turns), running)
 	}
 	tests, docs, changelog := page.Queued[0].ID, page.Queued[1].ID, page.Queued[2].ID
+	if !page.Queued[0].Mine {
+		t.Error("alice's own message is not hers to change")
+	}
 
 	for _, path := range []string{"", "/now", "/remove"} {
 		if got := here.as(t, bob).ask(t, "POST", thread+"/queued/"+docs+path, url.Values{"said": {"mine now"}}); got.Code != http.StatusNotFound {
 			t.Errorf("bob's %q of alice's message answered %d", path, got.Code)
 		}
+	}
+	here.signIn(t)
+	if got := here.ask(t, "POST", thread+"/queued/"+docs, url.Values{"said": {"an admin's words"}}); !strings.Contains(got.Header().Get("Location"), "refused") {
+		t.Errorf("an admin changed alice's words: %d %s", got.Code, got.Header().Get("Location"))
+	}
+	if record, _ := here.index.Get(docs); record.Brief != "and the docs" {
+		t.Errorf("alice's message reads %q", record.Brief)
 	}
 	if got := ada.ask(t, "POST", thread+"/queued/"+running, url.Values{"said": {"rewrite history"}}); !strings.Contains(got.Header().Get("Location"), "refused") {
 		t.Errorf("the running turn was changed: %d %s", got.Code, got.Header().Get("Location"))
@@ -64,8 +75,8 @@ func TestMessagesSentDuringAReplyWaitAndCanBeChangedSentNowOrTakenBack(t *testin
 	if got := ada.ask(t, "POST", thread+"/queued/"+docs+"/remove", nil); got.Code != http.StatusSeeOther {
 		t.Fatalf("removing answered %d", got.Code)
 	}
-	if _, found := here.index.Get(docs); found {
-		t.Error("a removed message is still a task")
+	if record, _ := here.index.Get(docs); record.State != tasks.Interrupted || record.StoppedBy != alice || record.Started != 0 {
+		t.Errorf("a removed message is %+v, want ended unstarted, by alice", record)
 	}
 
 	if got := ada.ask(t, "POST", thread+"/queued/"+changelog+"/now", nil); got.Code != http.StatusSeeOther {
@@ -172,10 +183,13 @@ func TestTheAnnouncerForgetsAQueuedTurnTakenBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := newAnnouncer(nil)
+	store, err := instance.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAnnouncer(store)
 	defer a.stop()
 	index.OnChange(a.note)
-	index.OnWithdraw(a.withdrawn)
 	add := func(brief string) tasks.Record {
 		id, err := index.Reserve(brief, time.Now())
 		if err != nil {
@@ -197,7 +211,7 @@ func TestTheAnnouncerForgetsAQueuedTurnTakenBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := index.Withdraw(second.ID); err != nil {
+	if _, err := index.Drop(second.ID, "ada"); err != nil {
 		t.Fatal(err)
 	}
 	a.mu.Lock()
@@ -249,11 +263,103 @@ func TestTheCurrentTurnIsTheOneRunningWhereverTheThreadListsIt(t *testing.T) {
 	}
 	shown, queued, current := splitQueued([]turn{
 		of("a", tasks.Passed, 1), of("c", tasks.Queued, 5), of("b", tasks.Running, 3), of("d", tasks.Queued, 4),
-	})
+	}, "")
 	if current != "b" || len(shown) != 2 || shown[1].ID != "b" || len(queued) != 2 || queued[0].ID != "d" || queued[1].ID != "c" {
 		t.Errorf("current %s, shown %v, queued %v", current, shown, queued)
 	}
-	if _, queued, current := splitQueued([]turn{of("a", tasks.Passed, 1), of("c", tasks.Queued, 6), of("d", tasks.Queued, 4)}); current != "d" || len(queued) != 1 || queued[0].ID != "c" {
+	if _, queued, current := splitQueued([]turn{of("a", tasks.Passed, 1), of("c", tasks.Queued, 6), of("d", tasks.Queued, 4)}, ""); current != "d" || len(queued) != 1 || queued[0].ID != "c" {
 		t.Errorf("with nothing running, current %s and queued %v; want the next the queue takes", current, queued)
+	}
+}
+
+// Steering in one conversation does not pass a message waiting in another conversation of the same agent.
+func TestSteeringDoesNotPassAnotherConversationsMessage(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	opened := ada.ask(t, "POST", where+"/threads", url.Values{})
+	second := opened.Header().Get("Location")
+	if !strings.Contains(second, "/threads/") || second == first {
+		t.Fatalf("no second thread: %d %q", opened.Code, second)
+	}
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"long work in the first"}})
+	<-started
+	running := ada.conversation(t, first).Latest
+	// The second conversation's message waits for the agent, which the first conversation's reply holds.
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"waiting in the second"}})
+	waiting := ada.conversation(t, second).Latest
+	// A steer in the first conversation.
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer in the first"}, "now": {"1"}, "running": {running}})
+	turnDone(t, here, running)
+	select {
+	case path := <-started:
+		if !strings.HasSuffix(path, waiting) {
+			record, _ := here.index.Get(path[strings.LastIndex(path, "/")+1:])
+			t.Errorf("%q ran next, passing the second conversation's message that waited before it", record.Brief)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing ran")
+	}
+	for _, id := range []string{waiting, ada.conversation(t, first).Latest} {
+		ada.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {first}})
+		turnDone(t, here, id)
+	}
+}
+
+// A message taken back stays taken back when its send is retried with the same Idempotency-Key.
+func TestARetriedSendDoesNotBringBackAMessageTakenBack(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	_, thread := started2(t, here, alice)
+	device := signInADevice(t, here, alice)
+	_, first := here.say("/api"+thread+"/say", device, "long work", "")
+	<-started
+	_, queued := here.say("/api"+thread+"/say", device, "later", "retry-key-1")
+	id := queued["job"].(string)
+	if got := ada.ask(t, "POST", thread+"/queued/"+id+"/remove", nil); got.Code != http.StatusSeeOther {
+		t.Fatalf("remove answered %d", got.Code)
+	}
+	_, again := here.say("/api"+thread+"/say", device, "later", "retry-key-1")
+	if again["already"] != true {
+		t.Errorf("the retry of a send whose message was taken back made a new turn %v: %v", again["job"], again)
+	}
+	if again["job"] != id || again["state"] != string(tasks.Interrupted) {
+		t.Errorf("the retry answered %v, want the message taken back, %s, as it was left", again, id)
+	}
+	if page := ada.conversation(t, thread); len(page.Queued) != 0 {
+		t.Errorf("the message taken back waits again: %v", queuedSaids(page))
+	}
+	ada.ask(t, "POST", "/jobs/"+first["job"].(string)+"/stop", url.Values{"back": {thread}})
+	turnDone(t, here, first["job"].(string))
+}
+
+// Sending now a message that no longer waits says why it was not done, and leaves the thread as it was.
+func TestSendingNowAMessageNoLongerWaitingSaysSo(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, thread := started2(t, here, alice)
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"long work"}})
+	<-started
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"q waits"}})
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"m waits"}})
+	page := ada.conversation(t, thread)
+	running, q, m := page.Latest, page.Queued[0].ID, page.Queued[1].ID
+	// m is stopped elsewhere (another tab, the API) while it waits; this page still lists it as waiting.
+	ada.ask(t, "POST", "/jobs/"+m+"/stop", url.Values{"back": {thread}})
+	turnDone(t, here, m)
+	got := ada.ask(t, "POST", thread+"/queued/"+m+"/now", url.Values{"running": {running}})
+	if loc := got.Header().Get("Location"); !strings.Contains(loc, "refused") {
+		t.Errorf("send now on a message that had ended answered %d to %q, saying nothing", got.Code, loc)
+	}
+	held, _ := here.server.instances.Thread(where[strings.LastIndex(where, "/")+1:], thread[strings.LastIndex(thread, "/")+1:])
+	if want := strings.Join([]string{running, q, m}, ","); strings.Join(held.Turns, ",") != want {
+		t.Errorf("the thread was reordered to %v, want %v", held.Turns, want)
+	}
+	for _, id := range []string{running, q} {
+		ada.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {thread}})
+		turnDone(t, here, id)
 	}
 }

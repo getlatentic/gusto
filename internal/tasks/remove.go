@@ -113,19 +113,13 @@ func (i *Index) detach(id string) (string, error) {
 	if !record.State.Done() {
 		return "", fmt.Errorf("the task %s is %s and cannot be removed", id, record.State)
 	}
-	return i.takeOut(record)
-}
-
-// takeOut moves a task's directory out of its place and the task out of the index and its mirror, under the index's lock,
-// and says where the directory is now.
-func (i *Index) takeOut(record Record) (string, error) {
-	gone := filepath.Join(i.root, removing+record.ID)
+	gone := filepath.Join(i.root, removing+id)
 	if err := os.Rename(record.Dir(i.root).Path(), gone); err != nil {
 		return "", err
 	}
-	delete(i.records, record.ID)
+	delete(i.records, id)
 	if i.pump != nil {
-		i.pump.push(op{id: record.ID, delete: true})
+		i.pump.push(op{id: id, delete: true})
 	}
 	return gone, nil
 }

@@ -35,10 +35,9 @@ type Index struct {
 	pump *pump
 	// finishers are told of each task that ends, after its record is written.
 	finishers []func(Record)
-	// changers are told of every change to a record, as it is made. Removing a finished task is not one, since its record is
-	// already as it will stay; withdrawers are told of a queued task taken away before it started.
-	changers    []func(Record)
-	withdrawers []func(Record)
+	// changers are told of every change to a record, as it is made. Removing a task is not one: only a finished task is removed,
+	// and its record is already as it will stay.
+	changers []func(Record)
 	// recovered are the records Open found running, with nobody running them, and ended as interrupted.
 	recovered []Record
 }
@@ -265,21 +264,31 @@ func (i *Index) Stop(id, by string) (record Record, wasRunning bool, err error) 
 	if i.committed[id] {
 		return record, false, errKept
 	}
-	wasRunning = record.State == Running
-	record.StoppedBy = by
-	if !wasRunning {
-		record.State, record.Exit, record.Ended = Interrupted, -1, Now()
+	if record.State != Running {
+		record, err = i.endQueued(record, by)
+		return record, false, err
 	}
+	record.StoppedBy = by
 	if err := write(record.Dir(i.root), record); err != nil {
 		return Record{}, false, err
 	}
 	i.records[id] = record
 	i.mirrored(record)
-	if !wasRunning {
-		i.finished[Interrupted]++
-		i.lastFinished = record.Ended
+	return record, true, nil
+}
+
+// endQueued ends a task that never started, interrupted by who stopped it. The lock is held.
+func (i *Index) endQueued(record Record, by string) (Record, error) {
+	record.StoppedBy = by
+	record.State, record.Exit, record.Ended = Interrupted, -1, Now()
+	if err := write(record.Dir(i.root), record); err != nil {
+		return Record{}, err
 	}
-	return record, wasRunning, nil
+	i.records[record.ID] = record
+	i.mirrored(record)
+	i.finished[Interrupted]++
+	i.lastFinished = record.Ended
+	return record, nil
 }
 
 // Finish records how a task ended, then tells whoever asked to know.

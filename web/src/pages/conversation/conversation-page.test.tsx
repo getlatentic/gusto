@@ -108,8 +108,8 @@ describe("a conversation with one agent", () => {
         page.Waiting = true
         page.Latest = "t2"
         page.Queued = [
-          { ID: "t3", Said: "then the tests", Queued: 1 },
-          { ID: "t4", Said: "and the docs", Queued: 2 },
+          { ID: "t3", Said: "then the tests", Queued: 1, Mine: true },
+          { ID: "t4", Said: "and the docs", Queued: 2, Mine: false },
         ]
       })
     )
@@ -134,6 +134,9 @@ describe("a conversation with one agent", () => {
     expect(
       first.getByRole("button", { name: "Remove" }).getAttribute("formaction")
     ).toBe(`${conversationOf().Path}/queued/t3/remove`)
+    expect(
+      within(items[1]).queryByRole("button", { name: "Change" })
+    ).toBeNull()
     fireEvent.click(first.getByRole("button", { name: "Change" }))
     const field = first.getByRole("textbox", {
       name: "Change the queued message",
@@ -191,7 +194,9 @@ describe("a conversation with one agent", () => {
       conversationOf((page) => {
         page.Waiting = true
         page.Latest = "t2"
-        page.Queued = [{ ID: "t3", Said: "then the tests", Queued: 1 }]
+        page.Queued = [
+          { ID: "t3", Said: "then the tests", Queued: 1, Mine: true },
+        ]
       })
     )
     const queued = await screen.findByRole("list", {

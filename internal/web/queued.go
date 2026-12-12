@@ -17,12 +17,14 @@ type queuedView struct {
 	ID     string
 	Said   string
 	Queued int64
+	// Mine says the person looking sent it, and so may change its words.
+	Mine bool
 }
 
 // splitQueued takes a conversation's messages that wait behind its current turn out of its turns. The current turn is the one
 // running, or else the queued one the queue takes next; what else is queued waits above the box, in the order it will run,
 // where it can be changed, sent now or taken back until its turn comes.
-func splitQueued(turns []turn) (shown []turn, queued []queuedView, current string) {
+func splitQueued(turns []turn, who string) (shown []turn, queued []queuedView, current string) {
 	records := make([]tasks.Record, len(turns))
 	for at, each := range turns {
 		records[at] = each.Record
@@ -40,7 +42,7 @@ func splitQueued(turns []turn) (shown []turn, queued []queuedView, current strin
 	}
 	sort.Slice(waiting, func(a, b int) bool { return waiting[a].Seq < waiting[b].Seq })
 	for _, each := range waiting {
-		queued = append(queued, queuedView{ID: each.ID, Said: each.Said, Queued: each.Queued})
+		queued = append(queued, queuedView{ID: each.ID, Said: each.Said, Queued: each.Queued, Mine: each.Asked == who})
 	}
 	return shown, queued, current
 }
@@ -100,6 +102,10 @@ func (s *Server) editQueued(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	said := strings.TrimSpace(r.FormValue("said"))
+	if record.Asked != s.keeper.who(r) {
+		s.turnAway(w, r, threadPath(thread), "only who sent a message can change its words")
+		return
+	}
 	if said == "" {
 		s.turnAway(w, r, threadPath(thread), "a message needs words; to take it back, remove it")
 		return
@@ -140,36 +146,45 @@ func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by, shown strin
 	if !found {
 		return "", fmt.Errorf("the conversation of %s is gone", record.ID)
 	}
-	if err := s.instances.MoveBefore(record.Instance, thread.ID, record.ID, s.firstWaiting(thread)); err != nil {
+	ahead, err := s.index.Ahead(record.ID)
+	if err != nil {
 		return "", err
 	}
-	ahead, err := s.index.Ahead(record.ID)
-	if errors.Is(err, tasks.ErrStarted) {
-		return "", nil
-	}
-	if err != nil {
+	if err := s.instances.Arrange(record.Instance, thread.ID, s.waitingInOrder(record.Instance, thread.ID)); err != nil {
 		return "", err
 	}
 	return s.interrupt(r, ahead, by, shown), nil
 }
 
-// firstWaiting is the first turn of a thread that has not started.
-func (s *Server) firstWaiting(thread instance.Thread) string {
-	for _, id := range thread.Turns {
-		if record, found := s.index.Get(id); found && record.State == tasks.Queued {
-			return id
+// waitingInOrder is a thread's turns that have not started, in the order the queue takes them, read as the thread and the
+// queue stand now.
+func (s *Server) waitingInOrder(id, threadID string) []string {
+	thread, found := s.instances.Thread(id, threadID)
+	if !found {
+		return nil
+	}
+	var waiting []tasks.Record
+	for _, turn := range thread.Turns {
+		if record, known := s.index.Get(turn); known && record.State == tasks.Queued {
+			waiting = append(waiting, record)
 		}
 	}
-	return ""
+	sort.Slice(waiting, func(a, b int) bool { return waiting[a].Seq < waiting[b].Seq })
+	order := make([]string, len(waiting))
+	for at, record := range waiting {
+		order[at] = record.ID
+	}
+	return order
 }
 
-// removeQueued takes a waiting message back, as if it had not been sent.
+// removeQueued takes a waiting message back: it ends without running and leaves the conversation. Its task stays, stopped
+// by who took it back, so a send of it that is retried finds it and is not sent again.
 func (s *Server) removeQueued(w http.ResponseWriter, r *http.Request) {
 	thread, record, found := s.queuedTurn(w, r)
 	if !found {
 		return
 	}
-	err := s.index.Withdraw(record.ID)
+	_, err := s.index.Drop(record.ID, s.keeper.who(r))
 	if err == nil {
 		err = s.instances.Unsay(record.Instance, thread.ID, record.ID)
 	}
@@ -182,7 +197,7 @@ func (s *Server) afterQueued(w http.ResponseWriter, r *http.Request, thread inst
 	case err == nil:
 		http.Redirect(w, r, threadPath(thread), http.StatusSeeOther)
 	case errors.Is(err, tasks.ErrStarted):
-		s.turnAway(w, r, threadPath(thread), "that message has started, so it can no longer be changed")
+		s.turnAway(w, r, threadPath(thread), err.Error())
 	default:
 		s.turnAway(w, r, threadPath(thread), "that message could not be changed: "+err.Error())
 	}

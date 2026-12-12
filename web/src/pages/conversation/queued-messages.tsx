@@ -116,10 +116,14 @@ function QueuedMessage({
             <Actions
               path={path}
               busy={busy}
-              onEdit={() => {
-                setText(message.Said)
-                setEditing(true)
-              }}
+              onEdit={
+                message.Mine
+                  ? () => {
+                      setText(message.Said)
+                      setEditing(true)
+                    }
+                  : undefined
+              }
             />
           )}
         </span>
@@ -141,20 +145,23 @@ function Actions({
 }: {
   path: string
   busy: boolean
-  onEdit: () => void
+  // onEdit is given for a message the person looking sent, since only they may change its words.
+  onEdit?: () => void
 }) {
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Change"
-        title="Change"
-        onClick={onEdit}
-      >
-        <PencilIcon />
-      </Button>
+      {onEdit && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Change"
+          title="Change"
+          onClick={onEdit}
+        >
+          <PencilIcon />
+        </Button>
+      )}
       <Button
         type="submit"
         variant="ghost"

@@ -2,7 +2,6 @@ package tasks
 
 import (
 	"errors"
-	"os"
 	"sync"
 	"testing"
 )
@@ -97,31 +96,29 @@ func TestATaskPutAheadIsTheNextOfItsLaneTheQueueTakes(t *testing.T) {
 	}
 }
 
-func TestAWithdrawnTaskIsGoneAndAStartedOneGoesOn(t *testing.T) {
+func TestADroppedTaskEndsUnstartedAndAStartedOneGoesOn(t *testing.T) {
 	index := at(t)
 	first, second := queued(t, index, "first"), queued(t, index, "second")
-	if err := index.Withdraw(second.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, found := index.Get(second.ID); found {
-		t.Error("a withdrawn task is still in the index")
-	}
-	if _, err := os.Stat(second.Dir(index.Root()).Path()); !os.IsNotExist(err) {
-		t.Errorf("a withdrawn task's folder is still there: %v", err)
+	dropped, err := index.Drop(second.ID, "ada@acme.example")
+	if err != nil || dropped.State != Interrupted || dropped.StoppedBy != "ada@acme.example" || dropped.Started != 0 {
+		t.Fatalf("%+v %v", dropped, err)
 	}
 	if reopened, err := Open(index.Root()); err != nil {
 		t.Fatal(err)
-	} else if _, found := reopened.Get(second.ID); found {
-		t.Error("a withdrawn task came back on the next start")
+	} else if got, _ := reopened.Get(second.ID); got.State != Interrupted {
+		t.Errorf("a dropped task came back as %s on the next start", got.State)
 	}
 	if _, _, err := index.Claim(); err != nil {
 		t.Fatal(err)
 	}
-	if err := index.Withdraw(first.ID); !errors.Is(err, ErrStarted) {
-		t.Errorf("a started task was withdrawn: %v", err)
+	if _, err := index.Drop(first.ID, "ada@acme.example"); !errors.Is(err, ErrStarted) {
+		t.Errorf("a started task was dropped: %v", err)
 	}
 	if got, _ := index.Get(first.ID); got.State != Running {
 		t.Errorf("the started task became %q", got.State)
+	}
+	if taken, found, _ := index.Claim(); found {
+		t.Errorf("the queue took the dropped task %q", taken.Brief)
 	}
 }
 
@@ -164,5 +161,33 @@ func TestATaskPutAheadPassesNoOtherLane(t *testing.T) {
 			t.Errorf("%q and %q share a place in line", previous, record.Brief)
 		}
 		seqs[record.Seq] = record.Brief
+	}
+}
+
+// A task put ahead passes only what waits in its own conversation, not another conversation of the same agent.
+func TestATaskPutAheadStaysWithinItsConversation(t *testing.T) {
+	index := at(t)
+	place := func(brief, thread string) Record {
+		record, _ := index.Get(queued(t, index, brief).ID)
+		record.Instance, record.Thread = "chat-a", thread
+		index.guard.Lock()
+		index.records[record.ID] = record
+		index.guard.Unlock()
+		return record
+	}
+	place("waits in the second", "2")
+	place("first in the first", "1")
+	steered := place("steered in the first", "1")
+	if _, err := index.Ahead(steered.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"waits in the second", "steered in the first", "first in the first"} {
+		taken, found, err := index.Claim()
+		if err != nil || !found || taken.Brief != want {
+			t.Fatalf("took %q (found %v, %v), want %q", taken.Brief, found, err, want)
+		}
+		if err := index.Finish(taken.ID, Passed, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

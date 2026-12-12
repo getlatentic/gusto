@@ -207,6 +207,8 @@ export interface QueuedView {
   ID: string
   Said: string
   Queued: number
+  // Mine says the person looking sent it, and so may change its words.
+  Mine: boolean
 }
 
 // TurnsData is /app/api/instances/{id}/threads/{thread}/turns: the turns as they are now, for a snapshot.

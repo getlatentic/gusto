@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -84,7 +85,7 @@ func (s *Server) conversationOf(r *http.Request) (conversationState, bool) {
 	state.version = version
 	state.turns = s.fullTurns(state.held, state.thread)
 	if !state.held.Room {
-		state.turns, state.queued, state.running = splitQueued(state.turns)
+		state.turns, state.queued, state.running = splitQueued(state.turns, s.keeper.who(r))
 	} else {
 		// The room is written only when its newest message moved.
 		_ = s.instances.Saw(held.ID, state.thread.ID, s.askerName(r), newest)
@@ -309,6 +310,10 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 // either way.
 func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) string {
 	note, err := s.takeUpNow(r, record, by, shown)
+	if errors.Is(err, tasks.ErrStarted) {
+		// Nothing was running, and the queue took it at once.
+		return ""
+	}
 	if err != nil {
 		return "your message is queued, but could not be sent now: " + err.Error()
 	}
