@@ -13,25 +13,34 @@ func (s *Server) waiting(id string) string {
 	if !queued {
 		return ""
 	}
-	if wait.Reason == tasks.AgentBusy && s.busyElsewhere(id) {
-		return fmt.Sprintf("Waiting for this agent to finish a reply in another conversation. Number %d in line.", wait.Position)
+	if doing := s.agentDoing(id); wait.Reason == tasks.AgentBusy && doing != "" {
+		return fmt.Sprintf("Waiting for this agent to finish %s. Number %d in line.", doing, wait.Position)
 	}
 	return waitWords(wait)
 }
 
-// busyElsewhere says the agent of a queued turn is writing a reply in another of its conversations: one agent writes one
-// reply at a time across them all. A task given to the instance is in no conversation, and is not one.
-func (s *Server) busyElsewhere(id string) bool {
+// agentDoing is what the agent of a queued turn or task is doing instead, when it is not the reply before it in the same
+// conversation: one agent works on one thing at a time across its conversations and the tasks given to it. A task given to
+// the instance is in no conversation.
+func (s *Server) agentDoing(id string) string {
 	record, found := s.index.Get(id)
-	if !found || record.Thread == "" {
-		return false
+	if !found {
+		return ""
 	}
 	for _, other := range s.index.Unfinished(record.Lane()) {
-		if other.State == tasks.Running && other.Thread != "" && other.Thread != record.Thread {
-			return true
+		if other.State != tasks.Running || other.ID == id {
+			continue
+		}
+		switch {
+		case other.Thread == "":
+			return "a task"
+		case record.Thread == "":
+			return "a reply in a conversation"
+		case other.Thread != record.Thread:
+			return "a reply in another conversation"
 		}
 	}
-	return false
+	return ""
 }
 
 func waitWords(wait tasks.Wait) string {

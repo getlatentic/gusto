@@ -713,8 +713,7 @@ func TestSteeringPastTheConversationsOwnQueueRunsNext(t *testing.T) {
 	stopAll(t, here, ada, first, steer, qa, qb)
 }
 
-// A task given to the instance runs in no conversation. A message waiting behind it says the agent is finishing its last
-// message, not a reply in another conversation.
+// A task given to the instance runs in no conversation. A message waiting behind it says the agent is finishing a task.
 func TestAMessageBehindATaskIsNotToldOfAnotherConversation(t *testing.T) {
 	started := holding(t)
 	here := withTokens(t)
@@ -724,7 +723,7 @@ func TestAMessageBehindATaskIsNotToldOfAnotherConversation(t *testing.T) {
 	<-started
 	ada.ask(t, "POST", first+"/say", url.Values{"said": {"then this"}})
 	page := ada.conversation(t, first)
-	if strings.Contains(page.Holding, "another conversation") {
+	if !strings.HasPrefix(page.Holding, "Waiting for this agent to finish a task.") {
 		t.Errorf("behind a task, the message says %q", page.Holding)
 	}
 	var task string
@@ -736,7 +735,7 @@ func TestAMessageBehindATaskIsNotToldOfAnotherConversation(t *testing.T) {
 	stopAll(t, here, ada, first, task, page.Latest)
 }
 
-// A task waiting behind a conversation's reply is in no conversation itself, and is not told of another one.
+// A task waiting behind a conversation's reply is in no conversation itself: it waits for a reply in a conversation.
 func TestATaskBehindAConversationIsNotToldOfAnotherConversation(t *testing.T) {
 	started := holding(t)
 	here := withTokens(t)
@@ -755,7 +754,7 @@ func TestATaskBehindAConversationIsNotToldOfAnotherConversation(t *testing.T) {
 	if task == "" {
 		t.Fatal("the task is not waiting behind the reply")
 	}
-	if words := here.server.waiting(task); strings.Contains(words, "another conversation") {
+	if words := here.server.waiting(task); !strings.HasPrefix(words, "Waiting for this agent to finish a reply in a conversation.") {
 		t.Errorf("the task waiting behind a reply says %q", words)
 	}
 	stopAll(t, here, ada, first, reply, task)

@@ -135,7 +135,7 @@ func (i *Index) WaitOf(id string) (Wait, bool) {
 	}
 	wait, _ := i.hold(record, i.running())
 	for _, other := range i.records {
-		if other.State == Queued && other.Seq < record.Seq {
+		if other.State == Queued && TakenBefore(other, record) {
 			wait.Position++
 		}
 	}
