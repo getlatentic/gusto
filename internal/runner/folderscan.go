@@ -25,43 +25,52 @@ var errUnreadableTop = errors.New("a file git reads at the top of the working fo
 
 // scanFolder reads the working folder's folders, never following a link and opening no file but a .git file naming a repository,
 // so nothing the agent left there can hold it. It does not go into a nested repository, nor into a folder git could not read.
-func scanFolder(ctx context.Context, folder string) (folderScan, error) {
+// indexed is each folder the runner's index holds files under: git goes into one of those whatever .git it holds, and so does the
+// scan.
+func scanFolder(ctx context.Context, folder string, indexed map[string]bool) (folderScan, error) {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return folderScan{}, err
 	}
 	defer root.Close()
-	var found folderScan
-	err = scanInto(ctx, root, ".", &found)
-	return found, err
+	scan := folderScanner{root: root, indexed: indexed}
+	err = scan.into(ctx, ".")
+	return scan.found, err
 }
 
-func scanInto(ctx context.Context, root *os.Root, rel string, found *folderScan) error {
+// folderScanner is one pass over the working folder: where it reads, what it knows of the runner's index, and what it found.
+type folderScanner struct {
+	root    *os.Root
+	indexed map[string]bool
+	found   folderScan
+}
+
+func (s *folderScanner) into(ctx context.Context, rel string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	entries, err := fs.ReadDir(root.FS(), rel)
+	entries, err := fs.ReadDir(s.root.FS(), rel)
 	if err != nil && rel == "." {
 		return err
 	}
 	if err != nil {
-		found.unreadable = append(found.unreadable, rel)
+		s.found.unreadable = append(s.found.unreadable, rel)
 		return nil
 	}
-	folders, kept, err := sortFolder(root, rel, entries)
+	folders, kept, err := s.sortFolder(rel, entries)
 	if err != nil {
 		return err
 	}
 	switch kept {
 	case keptNested:
-		found.nested = append(found.nested, rel)
+		s.found.nested = append(s.found.nested, rel)
 		return nil
 	case keptUnreadable:
-		found.unreadable = append(found.unreadable, rel)
+		s.found.unreadable = append(s.found.unreadable, rel)
 		return nil
 	}
 	for _, folder := range folders {
-		if err := scanInto(ctx, root, folder, found); err != nil {
+		if err := s.into(ctx, folder); err != nil {
 			return err
 		}
 	}
@@ -76,13 +85,14 @@ const (
 	keptUnreadable
 )
 
-// sortFolder says what a folder's entries make it, and the folders in it to scan when it is a plain one.
-func sortFolder(root *os.Root, rel string, entries []fs.DirEntry) ([]string, folderKind, error) {
+// sortFolder says what a folder's entries make it, and the folders in it to scan when it is a plain one. The .git of a folder the
+// index holds files under is passed over, as git passes it over.
+func (s *folderScanner) sortFolder(rel string, entries []fs.DirEntry) ([]string, folderKind, error) {
 	var folders []string
 	for _, entry := range entries {
-		switch kind := entryKind(entry); {
-		case kind == keptNested && rel != ".":
-			if kept := dotGitKind(root, rel); kept != plainFolder {
+		switch kind := entryKind(s.root, rel, entry); {
+		case kind == keptNested && s.nestedMayBe(rel):
+			if kept := dotGitKind(s.root, rel); kept != plainFolder {
 				return nil, kept, nil
 			}
 		case kind == keptUnreadable && rel == ".":
@@ -96,16 +106,33 @@ func sortFolder(root *os.Root, rel string, entries []fs.DirEntry) ([]string, fol
 	return folders, plainFolder, nil
 }
 
-// entryKind is what one entry may make its folder: a repository's own when it is .git, which git never stages, one git could not
-// read when it is a file git reads that is neither a plain file nor a link.
-func entryKind(entry fs.DirEntry) folderKind {
+// nestedMayBe says whether a folder holding a .git may be a repository git keeps out: it is not the working folder's top, nor one
+// the index holds files under.
+func (s *folderScanner) nestedMayBe(rel string) bool {
+	return rel != "." && !s.indexed[rel]
+}
+
+// entryKind is what one entry may make its folder: a repository's own when it is the folder's .git, which git never stages; one git
+// could not read when it is a file git reads that is neither a plain file nor a link. A file system that tells case apart may hold
+// .GIT beside or instead of .git, and git takes that for a plain folder.
+func entryKind(root *os.Root, rel string, entry fs.DirEntry) folderKind {
 	switch {
-	case strings.EqualFold(entry.Name(), ".git"):
+	case entry.Name() == ".git", strings.EqualFold(entry.Name(), ".git") && sameEntry(root, rel, entry.Name(), ".git"):
 		return keptNested
 	case slicesContainsFold(gitReads, entry.Name()) && !entry.Type().IsRegular() && entry.Type()&fs.ModeSymlink == 0:
 		return keptUnreadable
 	}
 	return plainFolder
+}
+
+// sameEntry says whether two names in a folder are one entry, as they are on a file system that ignores case.
+func sameEntry(root *os.Root, rel, name, other string) bool {
+	one, err := root.Lstat(filepath.Join(filepath.FromSlash(rel), name))
+	if err != nil {
+		return false
+	}
+	two, err := root.Lstat(filepath.Join(filepath.FromSlash(rel), other))
+	return err == nil && os.SameFile(one, two)
 }
 
 func slicesContainsFold(names []string, name string) bool {

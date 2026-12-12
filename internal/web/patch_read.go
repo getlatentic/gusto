@@ -11,7 +11,7 @@ import (
 
 // readPatch reads a patch of the record a line at a time, drawing at most drawn bytes of it. The encoded contents of a binary
 // file are passed over and not counted, so an image early in the patch cannot use up what the page reads and hide the text
-// changes after it.
+// changes after it; past mostPassedOver of them the patch is cut, so a page load costs no more than that whatever is stored.
 func readPatch(dir task.Dir, id, name string) (patchView, bool) {
 	if !dir.PlainOut(name) {
 		return patchView{}, false
@@ -33,37 +33,56 @@ func readPatch(dir task.Dir, id, name string) (patchView, bool) {
 	}, true
 }
 
-// patchReading is a patch being read for the page: what it says so far, the bytes drawn, and those still to draw.
+// mostPassedOver is how many bytes of binary contents one read of a patch passes over before it calls the patch cut.
+const mostPassedOver = 16 << 20
+
+// patchReading is a patch being read for the page: what it says so far, the bytes drawn, those still to draw, and the binary
+// contents passed over.
 type patchReading struct {
 	reader     diffReader
 	used, left int64
+	passed     int64
 	cut        bool
 }
 
 func (p *patchReading) all(lines *bufio.Reader) {
 	for !p.cut {
-		line, more := lineUpTo(lines, p.left)
+		// A file's header is read whole enough to know it for one however little is left to draw, or binary contents would run on
+		// over every file after them.
+		line, more := lineUpTo(lines, max(p.left, int64(len("diff "))))
 		if line == nil && !more {
 			return
 		}
-		inBinary := p.reader.inBinary && !bytes.HasPrefix(line, []byte("diff "))
-		if !inBinary {
-			if int64(len(line)) > p.left {
-				p.cut = true
-				if p.used > 0 {
-					return
-				}
-				line = line[:p.left]
-			}
-			p.used += int64(len(line))
-			p.left -= int64(len(line))
+		if p.reader.inBinary && !bytes.HasPrefix(line, []byte("diff ")) {
+			p.passOver(line)
+		} else {
+			p.draw(line)
 		}
-		// The harness is untrusted and need not write UTF-8; this keeps a stray byte from turning the rest of a line into mojibake.
-		p.reader.read(strings.ToValidUTF8(string(bytes.TrimRight(line, "\r\n")), "�"))
 		if !more {
 			return
 		}
 	}
+}
+
+func (p *patchReading) passOver(line []byte) {
+	p.passed += int64(len(line))
+	if p.passed > mostPassedOver {
+		p.cut = true
+	}
+}
+
+func (p *patchReading) draw(line []byte) {
+	if int64(len(line)) > p.left {
+		p.cut = true
+		if p.used > 0 {
+			return
+		}
+		line = line[:p.left]
+	}
+	p.used += int64(len(line))
+	p.left -= int64(len(line))
+	// The harness is untrusted and need not write UTF-8; this keeps a stray byte from turning the rest of a line into mojibake.
+	p.reader.read(strings.ToValidUTF8(string(bytes.TrimRight(line, "\r\n")), "\uFFFD"))
 }
 
 // lineUpTo is the next line, its ending included, with no more than most+1 of its bytes kept: the rest of a longer line is read

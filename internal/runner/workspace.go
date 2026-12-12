@@ -63,9 +63,9 @@ func Fill(spec task.Spec, dir task.Dir) error {
 // hand the agent root in the box during the one step that writes the record.
 func Snapshot(dir task.Dir) (Start, error) {
 	at := time.Now()
-	head, refs := headAndRefs(dir.WorkingFolder())
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
+	head, refs := headAndRefs(ctx, dir.WorkingFolder())
 	tree, _, err := treeOf(ctx, dir, head)
 	if err != nil {
 		return Start{}, err
@@ -144,25 +144,36 @@ func workingFolderOf(dir task.Dir) string {
 
 // treeOf writes the working tree, ignored files left out, as a tree object. The runner's repository names objects as the working
 // folder's repository, on head, does, so the two can be read together. scan is what was found in the folder before git was let in.
+// makeOwnRepository makes the runner's own repository for a task, in the hash the agent's uses, unless it is made.
+func makeOwnRepository(ctx context.Context, dir task.Dir, head string) error {
+	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err == nil {
+		return nil
+	}
+	format := "--object-format=sha1"
+	if len(head) == 64 {
+		format = "--object-format=sha256"
+	}
+	_, err := gitOut(ctx, nil, nil, "init", "--quiet", "--bare", format, objectsOf(dir))
+	return err
+}
+
 func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan folderScan, err error) {
-	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err != nil {
-		format := "--object-format=sha1"
-		if len(head) == 64 {
-			format = "--object-format=sha256"
-		}
-		if _, err := gitOut(ctx, nil, nil, "init", "--quiet", "--bare", format, objectsOf(dir)); err != nil {
-			return "", folderScan{}, err
-		}
+	if err := makeOwnRepository(ctx, dir, head); err != nil {
+		return "", folderScan{}, err
 	}
 	env := ownRepository(dir)
-	scan, err = scanFolder(ctx, workingFolderOf(dir))
+	staged, err := readStaged(ctx, dir, env)
+	if err != nil {
+		return "", folderScan{}, err
+	}
+	scan, err = scanFolder(ctx, workingFolderOf(dir), staged.folders)
 	if err != nil {
 		return "", folderScan{}, err
 	}
 	for _, folder := range scan.unreadable {
 		slog.Warn("a folder git would wait on is left out of the snapshot", "task", dir.Path(), "path", folder)
 	}
-	nested, gone, err := nestedRepos(ctx, dir, env, scan)
+	nested, gone, err := nestedRepos(ctx, dir, env, scan, staged.gitlinks)
 	if err != nil {
 		return "", folderScan{}, err
 	}

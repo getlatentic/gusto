@@ -49,7 +49,7 @@ func startTree(ctx context.Context, g turnGit, before Start) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	kept, err := keptOut(ctx, g, entries)
+	kept, err := keptOut(ctx, g, len(before.Head)/2, entries)
 	if err != nil || len(kept) == 0 {
 		return before.Tree, err
 	}
@@ -62,7 +62,7 @@ func startTree(ctx context.Context, g turnGit, before Start) (string, error) {
 
 // keptOut is each of the files the agent's repository had committed and the runner's tree lacks that nobody deleted: the folder
 // ignores it, a sparse checkout leaves it out, or it is a submodule never checked out, whose folder holds no repository to stage.
-func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, error) {
+func keptOut(ctx context.Context, g turnGit, hashLen int, missing []rawEntry) ([]rawEntry, error) {
 	ignored, err := ignoredOf(ctx, g, entryPaths(missing))
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, er
 	for _, entry := range missing {
 		paths[entry.path] = true
 	}
-	sparse, err := skipWorktree(ctx, g, g.repo, paths)
+	sparse, err := skipWorktree(ctx, g, hashLen, paths)
 	if err != nil {
 		return nil, err
 	}

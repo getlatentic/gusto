@@ -41,13 +41,13 @@ const (
 
 // headAndRefs is the commit the working folder's repository has checked out, and the commit each of its refs names, read without
 // running git in it.
-func headAndRefs(workingFolder string) (string, []string) {
+func headAndRefs(ctx context.Context, workingFolder string) (string, []string) {
 	repo, ok := openAgentRepo(workingFolder)
 	if !ok {
 		return "", nil
 	}
 	defer repo.close()
-	return repo.head(), repo.tips()
+	return repo.head(ctx), repo.tips(ctx)
 }
 
 // writeOwnPatch writes OwnPatch when the repository's head moved onto commits brought from elsewhere. Not being able to tell is not
@@ -58,12 +58,12 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 		return
 	}
 	defer repo.close()
-	now, merging := repo.head(), repo.mergeHeads()
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	now, merging := repo.head(ctx), repo.mergeHeads()
 	if now == "" || now == before.Head && len(merging) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
-	defer cancel()
 	if err := ownPatch(ctx, dir, repo, before, ownEnd{heads: append([]string{now}, merging...), after: after, whole: whole, scan: scan}); err != nil {
 		slog.Warn("what a pull brought into a turn could not be told apart", "task", dir.Path(), "error", err)
 	}
@@ -103,7 +103,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 
 // broughtTips is the environment that reads the agent's objects, and the ends of what the turn brought, none when it brought nothing.
 func broughtTips(ctx context.Context, dir task.Dir, repo agentRepo, before Start, heads []string) ([]string, []string, error) {
-	objects, own := repo.objects()
+	objects, own := repo.objects(ctx)
 	if !own {
 		return nil, nil, errors.New("the repository's objects are not all its own")
 	}
@@ -128,8 +128,8 @@ func broughtTips(ctx context.Context, dir task.Dir, repo agentRepo, before Start
 
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time, objects string) ([]string, error) {
-	movedOnto, merges := repo.pulledSince(began, objects)
-	fetched := append(repo.fetched(), movedOnto...)
+	movedOnto, merges := repo.pulledSince(ctx, began, objects)
+	fetched := append(repo.fetched(ctx), movedOnto...)
 	if len(merges) == 0 {
 		return fetched, nil
 	}

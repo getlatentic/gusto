@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -79,8 +80,8 @@ func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
 }
 
 // head is the commit HEAD names, directly or through the branch it points at, or nothing.
-func (a agentRepo) head() string {
-	if head, ok := a.tableHead(); ok {
+func (a agentRepo) head(ctx context.Context) string {
+	if head, ok := a.tableHead(ctx); ok {
 		return head
 	}
 	text, ok := a.readPlain("HEAD", mostRef)
@@ -135,11 +136,11 @@ func (a agentRepo) packedRefs() []namedRef {
 const mostRefs = 10_000
 
 // tips is the commit each of the repository's refs names, loose and packed: at most mostRefs, branches and others before tags.
-func (a agentRepo) tips() []string {
-	if table, ok := a.reftable(); ok {
+func (a agentRepo) tips(ctx context.Context) []string {
+	if table, ok := a.reftable(ctx); ok {
 		return firstRefs(table.refs, "refs/")
 	}
-	refs := a.looseRefs("refs")
+	refs := a.looseRefs(ctx, "refs")
 	refs = append(refs, a.packedRefs()...)
 	return firstRefs(refs, "refs/")
 }
@@ -161,23 +162,20 @@ func firstRefs(refs []namedRef, prefix string) []string {
 }
 
 // looseRefs is each ref file under the folder, links not followed: at most mostRefs of them beside the tags, and mostRefs tags.
-func (a agentRepo) looseRefs(folder string) []namedRef {
+func (a agentRepo) looseRefs(ctx context.Context, folder string) []namedRef {
 	var refs []namedRef
-	tags := 0
+	var counted refCount
 	_ = fs.WalkDir(a.root.FS(), folder, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
-			return nil
+		if ctx.Err() != nil {
+			return fs.SkipAll
 		}
-		tag := strings.HasPrefix(name, "refs/tags/")
-		if tag && tags >= mostRefs || !tag && len(refs)-tags >= mostRefs {
+		if err != nil || !entry.Type().IsRegular() || !counted.room(name) {
 			return nil
 		}
 		if text, ok := a.readPlain(name, mostRef); ok {
 			if object := objectName(strings.TrimSpace(string(text))); object != "" {
 				refs = append(refs, namedRef{name: name, object: object})
-				if tag {
-					tags++
-				}
+				counted.add(name)
 			}
 		}
 		return nil
@@ -185,13 +183,31 @@ func (a agentRepo) looseRefs(folder string) []namedRef {
 	return refs
 }
 
+// refCount is how many tags, and how many other refs, have been noted, each up to mostRefs.
+type refCount struct{ tags, others int }
+
+func (c *refCount) room(name string) bool {
+	if strings.HasPrefix(name, "refs/tags/") {
+		return c.tags < mostRefs
+	}
+	return c.others < mostRefs
+}
+
+func (c *refCount) add(name string) {
+	if strings.HasPrefix(name, "refs/tags/") {
+		c.tags++
+	} else {
+		c.others++
+	}
+}
+
 // fetched is every commit a fetch left a name for: the remote-tracking branches, loose and packed, and FETCH_HEAD.
-func (a agentRepo) fetched() []string {
+func (a agentRepo) fetched(ctx context.Context) []string {
 	var objects []string
-	if table, ok := a.reftable(); ok {
+	if table, ok := a.reftable(ctx); ok {
 		objects = firstRefs(table.refs, "refs/remotes/")
 	} else {
-		objects = firstRefs(append(a.looseRefs("refs/remotes"), a.packedRefs()...), "refs/remotes/")
+		objects = firstRefs(append(a.looseRefs(ctx, "refs/remotes"), a.packedRefs()...), "refs/remotes/")
 	}
 	if text, ok := a.readPlain("FETCH_HEAD", mostRefsFile); ok {
 		for _, line := range strings.Split(string(text), "\n") {
@@ -218,7 +234,7 @@ func objectName(text string) string {
 
 // objects is the repository's object directory when everything in it is the repository's own: plain directories and plain files,
 // none a link, none shared with another file by a hard link, and no alternates naming another object directory.
-func (a agentRepo) objects() (string, bool) {
+func (a agentRepo) objects(ctx context.Context) (string, bool) {
 	root := filepath.Join(a.gitDir, "objects")
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
 		return "", false
@@ -230,7 +246,7 @@ func (a agentRepo) objects() (string, bool) {
 	}
 	own := true
 	_ = filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil || !ownEntry(entry) {
+		if err != nil || ctx.Err() != nil || !ownEntry(entry) {
 			own = false
 			return filepath.SkipAll
 		}

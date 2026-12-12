@@ -1,45 +1,182 @@
 package runner
 
 import (
+	"bufio"
 	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
 
-// mostAgentIndex is the largest index of the agent's the runner copies to read which files a sparse checkout leaves out.
+// mostAgentIndex is the largest index of the agent's the runner reads to tell which files a sparse checkout leaves out.
 const mostAgentIndex = 1 << 30
 
+var errBadIndex = errors.New("the agent's index is not one git writes")
+
 // skipWorktree is each of the paths the agent's index marks skip-worktree, as a sparse checkout marks the files it leaves out of
-// the folder. The index is copied and read by the runner's own git, so nothing of the agent's runs. A repository that has no
-// sparse-checkout file marks none, and is not read.
-func skipWorktree(ctx context.Context, g turnGit, repo agentRepo, paths map[string]bool) (map[string]bool, error) {
-	if len(paths) == 0 || repo.root == nil {
+// the folder, or holds under a folder it keeps as one entry, as a sparse index does. The index is read here, so nothing of the
+// agent's runs and no folder entry is expanded. A repository that has no sparse-checkout file marks none, and is not read.
+func skipWorktree(ctx context.Context, g turnGit, hashLen int, paths map[string]bool) (map[string]bool, error) {
+	if len(paths) == 0 || g.repo.root == nil {
 		return nil, nil
 	}
-	if _, err := repo.root.Lstat(filepath.Join("info", "sparse-checkout")); err != nil {
+	if _, err := g.repo.root.Lstat(filepath.Join("info", "sparse-checkout")); err != nil {
 		return nil, nil
 	}
-	copied := filepath.Join(objectsOf(g.dir), "agent-index")
-	defer os.Remove(copied)
-	if _, _, ok := repo.copyPlain("index", copied, mostAgentIndex); !ok {
+	file, err := g.repo.root.OpenFile("index", os.O_RDONLY|openFlags, 0)
+	if err != nil {
 		return nil, nil
 	}
-	empty := filepath.Join(objectsOf(g.dir), "empty")
-	if err := os.MkdirAll(empty, 0o700); err != nil {
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
+		return nil, errBadIndex
+	}
+	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: hashLen}
+	marked, err := index.skipped(ctx, g.mostEntries, paths)
+	if err != nil {
 		return nil, err
 	}
-	marked := keeping(func(record string) bool {
-		path, found := strings.CutPrefix(record, "S ")
-		return found && paths[path]
-	})
-	env := withVars(g.env, "GIT_INDEX_FILE="+copied, "GIT_WORK_TREE="+empty)
-	if err := gitTo(ctx, marked, env, nil, "ls-files", "-t", "-z"); err != nil {
+	return marked, nil
+}
+
+// indexReader reads the entries of a git index, versions 2 to 4, as git writes them: a fixed part of stat data, the mode, the
+// object and flags; extended flags when the flags say so; then the path, padded to eight bytes before version 4, and written as
+// what it shares with the path before it from version 4.
+type indexReader struct {
+	lines    *bufio.Reader
+	hashLen  int
+	version  uint32
+	previous []byte
+}
+
+// indexEntry is what the runner reads of one entry: its path, whether it is a folder kept as one entry, and whether it is marked
+// skip-worktree.
+type indexEntry struct {
+	name          []byte
+	folder, skips bool
+}
+
+// skipped is each of the paths marked skip-worktree, or under a folder entry so marked.
+func (r *indexReader) skipped(ctx context.Context, most int, paths map[string]bool) (map[string]bool, error) {
+	count, err := r.header()
+	if err != nil {
 		return nil, err
 	}
-	skipped := map[string]bool{}
-	for _, record := range marked.kept {
-		skipped[strings.TrimPrefix(record, "S ")] = true
+	if count > most {
+		return nil, errTooManyEntries
 	}
-	return skipped, nil
+	marked, folders, err := r.marked(ctx, count, paths)
+	if err != nil {
+		return nil, err
+	}
+	for each := range paths {
+		for folder := path.Dir(each); folder != "." && !marked[each]; folder = path.Dir(folder) {
+			marked[each] = folders[folder]
+		}
+	}
+	return marked, nil
+}
+
+// marked reads count entries: each of the paths marked skip-worktree, and each folder entry so marked.
+func (r *indexReader) marked(ctx context.Context, count int, paths map[string]bool) (marked, folders map[string]bool, err error) {
+	marked, folders = map[string]bool{}, map[string]bool{}
+	for i := range count {
+		if i%4096 == 0 && ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		entry, err := r.entry()
+		if err != nil {
+			return nil, nil, err
+		}
+		switch name := string(entry.name); {
+		case !entry.skips:
+		case entry.folder:
+			folders[strings.TrimSuffix(name, "/")] = true
+		case paths[name]:
+			marked[name] = true
+		}
+	}
+	return marked, folders, nil
+}
+
+func (r *indexReader) header() (int, error) {
+	var header [12]byte
+	if _, err := io.ReadFull(r.lines, header[:]); err != nil || string(header[:4]) != "DIRC" {
+		return 0, errBadIndex
+	}
+	r.version = binary.BigEndian.Uint32(header[4:8])
+	if r.version < 2 || r.version > 4 {
+		return 0, errBadIndex
+	}
+	return int(binary.BigEndian.Uint32(header[8:12])), nil
+}
+
+func (r *indexReader) entry() (indexEntry, error) {
+	fixed := make([]byte, 40+r.hashLen+2, 40+r.hashLen+4)
+	if _, err := io.ReadFull(r.lines, fixed); err != nil {
+		return indexEntry{}, errBadIndex
+	}
+	flags := binary.BigEndian.Uint16(fixed[len(fixed)-2:])
+	var entry indexEntry
+	entry.folder = binary.BigEndian.Uint32(fixed[24:28]) == 0o040000
+	if flags&0x4000 != 0 {
+		if r.version < 3 {
+			return indexEntry{}, errBadIndex
+		}
+		fixed = fixed[:len(fixed)+2]
+		if _, err := io.ReadFull(r.lines, fixed[len(fixed)-2:]); err != nil {
+			return indexEntry{}, errBadIndex
+		}
+		entry.skips = binary.BigEndian.Uint16(fixed[len(fixed)-2:])&0x4000 != 0
+	}
+	name, err := r.name(len(fixed))
+	entry.name = name
+	return entry, err
+}
+
+// name reads an entry's path, the fixed part before it being that long.
+func (r *indexReader) name(fixed int) ([]byte, error) {
+	strip := 0
+	if r.version == 4 {
+		var err error
+		if strip, err = r.varint(); err != nil || strip > len(r.previous) {
+			return nil, errBadIndex
+		}
+	}
+	rest, err := r.lines.ReadSlice(0)
+	if err != nil {
+		return nil, fmt.Errorf("%w: a path longer than the runner reads", errBadIndex)
+	}
+	if r.version == 4 {
+		r.previous = append(r.previous[:len(r.previous)-strip], rest[:len(rest)-1]...)
+		return r.previous, nil
+	}
+	name := append([]byte(nil), rest[:len(rest)-1]...)
+	padded := (fixed + len(name) + 8) &^ 7
+	if _, err := r.lines.Discard(padded - fixed - len(rest)); err != nil {
+		return nil, errBadIndex
+	}
+	return name, nil
+}
+
+// varint reads the number version 4 writes before a path: how many bytes to drop from the end of the path before it.
+func (r *indexReader) varint() (int, error) {
+	value := 0
+	for range 4 {
+		c, err := r.lines.ReadByte()
+		if err != nil {
+			return 0, errBadIndex
+		}
+		value += int(c & 127)
+		if c&128 == 0 {
+			return value, nil
+		}
+		value = (value + 1) << 7
+	}
+	return 0, errBadIndex
 }

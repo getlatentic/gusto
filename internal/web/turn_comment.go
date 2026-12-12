@@ -52,15 +52,33 @@ func commentOf(r *http.Request) (lineComment, error) {
 // name and the line are given as they are, so the agent can find them; nobody they mention is asked, since a comment asks only
 // the agent that made the change.
 func (c lineComment) message() string {
+	return c.fitted(func(text string) string { return text }).compose()
+}
+
+// shownMessage is the message as the room shows it and counts mentions in. The file's name and the line are the agent's words, so
+// a word joiner, which shows as nothing, follows each @ in them, and they never read as the person mentioning somebody.
+func (c lineComment) shownMessage() string {
+	return c.fitted(func(text string) string { return strings.ReplaceAll(text, "@", "@\u2060") }).compose()
+}
+
+// fitted is the comment with the file's name and the quoted line made fit to stand in a message, each passed through also.
+func (c lineComment) fitted(also func(string) string) lineComment {
+	c.file = also(oneLine(c.file))
+	c.quote = also(oneLine(cutRunes(c.quote, mostQuoted)))
+	return c
+}
+
+// compose writes the message from parts already fit to stand in it.
+func (c lineComment) compose() string {
 	where := fmt.Sprintf("line %d", c.line)
 	if c.old {
 		where = fmt.Sprintf("the line %d it removed", c.line)
 	}
 	quote := ""
 	if strings.TrimSpace(c.quote) != "" {
-		quote = "\n> " + oneLine(cutRunes(c.quote, mostQuoted))
+		quote = "\n> " + c.quote
 	}
-	return fmt.Sprintf("About %s, %s:%s\n\n%s", oneLine(c.file), where, quote, c.words)
+	return fmt.Sprintf("About %s, %s:%s\n\n%s", c.file, where, quote, c.words)
 }
 
 // oneLine is text from a file, its name or a line of it, as it may stand in a message the person sends: as it is when it is all
@@ -148,5 +166,6 @@ func (s *Server) commentInRoom(who string, held instance.Instance, thread instan
 		return tasks.Record{}, fmt.Errorf("%s", over)
 	}
 	said := "@" + agent.Name + " " + comment.message()
-	return s.startRoomTurn(who, held, thread, said, agent, roomAsk{})
+	shown := "@" + agent.Name + " " + comment.shownMessage()
+	return s.startRoomTurn(who, held, thread, said, agent, roomAsk{shown: shown})
 }

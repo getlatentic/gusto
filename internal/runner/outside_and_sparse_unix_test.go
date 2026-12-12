@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/getlatentic/gusto/pkg/task"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/getlatentic/gusto/pkg/task"
 
 	"github.com/getlatentic/gusto/internal/runner"
 )

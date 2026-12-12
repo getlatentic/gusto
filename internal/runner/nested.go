@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 
@@ -23,11 +24,7 @@ const mostGitdirFile = 4 << 10
 // nestedRepos is each repository nested in the working folder now that git would stage: one the scan found where the folder does
 // not ignore it, or one staged at the start, read from the runner's index. gone is each gitlink staged at the start whose path is
 // not a folder holding a repository now: deleted, made a plain folder, or replaced by a link.
-func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderScan) (nested, gone []string, err error) {
-	staged, err := stagedGitlinks(ctx, dir, env)
-	if err != nil {
-		return nil, nil, err
-	}
+func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderScan, staged map[string]bool) (nested, gone []string, err error) {
 	ignored, err := ignoredOf(ctx, turnGit{dir: dir, env: env}, scan.nested)
 	if err != nil {
 		return nil, nil, err
@@ -51,19 +48,29 @@ func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderSca
 	return nested, gone, nil
 }
 
-// stagedGitlinks is each path the runner's index holds a gitlink for: the nested repositories as last staged.
-func stagedGitlinks(ctx context.Context, dir task.Dir, env []string) (map[string]bool, error) {
-	records := keeping(func(record string) bool { return strings.HasPrefix(record, "160000 ") })
-	if err := gitTo(ctx, records, env, nil, "-C", dir.WorkingFolder(), "ls-files", "-z", "--stage"); err != nil {
-		return nil, err
-	}
-	staged := map[string]bool{}
-	for _, entry := range records.kept {
-		if _, path, ok := strings.Cut(entry, "\t"); ok {
-			staged[path] = true
+// stagedIndex is what the runner's index holds as last staged: the path of each gitlink, a nested repository, and each folder any
+// entry is under.
+type stagedIndex struct {
+	gitlinks, folders map[string]bool
+}
+
+func readStaged(ctx context.Context, dir task.Dir, env []string) (stagedIndex, error) {
+	staged := stagedIndex{gitlinks: map[string]bool{}, folders: map[string]bool{}}
+	records := &nulSplitter{take: func(record string) error {
+		meta, path, ok := strings.Cut(record, "\t")
+		if !ok {
+			return nil
 		}
-	}
-	return staged, nil
+		if strings.HasPrefix(meta, "160000 ") {
+			staged.gitlinks[path] = true
+		}
+		for folder := pathpkg.Dir(path); folder != "." && !staged.folders[folder]; folder = pathpkg.Dir(folder) {
+			staged.folders[folder] = true
+		}
+		return nil
+	}}
+	err := gitTo(ctx, records, env, nil, "-C", dir.WorkingFolder(), "ls-files", "-z", "--stage")
+	return staged, err
 }
 
 // holdsRepository says whether path is a folder, not a link, holding a repository git would stage as one.
@@ -117,7 +124,10 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 	defer root.Close()
 	var info bytes.Buffer
 	for _, path := range nested {
-		head := nestedHead(root, path)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		head := nestedHead(ctx, root, path)
 		if len(head) != objectLen {
 			slog.Warn("a nested repository's commit cannot be read, so it is left as it was", "task", dir.Path(), "path", path)
 			head = ""
@@ -133,13 +143,13 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 
 // nestedHead is the commit a nested repository's HEAD names, read through root, so neither its .git nor the file naming where it is
 // kept can lead outside the working folder.
-func nestedHead(root *os.Root, path string) string {
+func nestedHead(ctx context.Context, root *os.Root, path string) string {
 	repo, ok := repositoryIn(root, path)
 	if !ok {
 		return ""
 	}
 	defer repo.close()
-	return repo.head()
+	return repo.head(ctx)
 }
 
 // repositoryIn is the repository a folder of the working folder holds, as git tells one: a .git folder, or a .git file naming one,
@@ -190,9 +200,13 @@ func commonDir(root *os.Root, repo agentRepo, gitDir string) string {
 	return target
 }
 
-// looksLikeRepository says whether git would take the folder for a repository: HEAD a plain file, and objects and refs folders.
+// looksLikeRepository says whether git would take the folder for a repository: HEAD a plain file naming a ref under refs/ or an
+// object, and objects and refs folders.
 func looksLikeRepository(repo agentRepo) bool {
 	if info, err := repo.root.Lstat("HEAD"); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if text, ok := repo.readPlain("HEAD", mostRef); !ok || !validHead(string(text)) {
 		return false
 	}
 	shared := repo.shared()
@@ -204,8 +218,17 @@ func looksLikeRepository(repo agentRepo) bool {
 	return true
 }
 
-// gitdirTarget is where a .git file says its repository is kept, as a path inside root, or nothing when it says somewhere else.
-// named says whether it names a place at all; git takes a .git file that does not for no repository.
+// validHead says whether git takes a HEAD file's text for a HEAD: "ref:", spaces, then a name under refs/; or an object's name.
+func validHead(text string) bool {
+	if ref, found := strings.CutPrefix(text, "ref:"); found {
+		return strings.HasPrefix(strings.TrimLeft(ref, " \t\n\v\f\r"), "refs/")
+	}
+	return len(text) >= 40 && objectName(text[:40]) != "" || len(text) >= 64 && objectName(text[:64]) != ""
+}
+
+// gitdirTarget is where a .git file says its repository is kept, as a path inside root, or nothing when it says somewhere else or
+// cannot be read the way git reads it. named says whether it names a place at all; git takes a .git file that does not for no
+// repository.
 func gitdirTarget(root *os.Root, gitFile string) (target string, named bool) {
 	file, err := root.OpenFile(gitFile, os.O_RDONLY|openFlags, 0)
 	if err != nil {
@@ -215,10 +238,17 @@ func gitdirTarget(root *os.Root, gitFile string) (target string, named bool) {
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
-	text, err := io.ReadAll(io.LimitReader(file, mostGitdirFile))
-	target, found := strings.CutPrefix(strings.TrimSpace(string(text)), "gitdir: ")
-	if err != nil || !found {
+	text, err := io.ReadAll(io.LimitReader(file, mostGitdirFile+1))
+	if err != nil {
+		return "", true
+	}
+	// Git takes "gitdir: " only at the very start, and drops only the line endings after the place named.
+	target, found := strings.CutPrefix(strings.TrimRight(string(text), "\r\n"), "gitdir: ")
+	switch {
+	case !found:
 		return "", false
+	case len(text) > mostGitdirFile, target == "", strings.ContainsRune(target, 0):
+		return "", true
 	}
 	if filepath.IsAbs(target) {
 		return localTo(root.Name(), target), true

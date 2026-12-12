@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -195,6 +196,8 @@ type roomAsk struct {
 	answers string
 	// key is the sender's own name for the request, which finds the turn again if the request is sent twice.
 	key string
+	// shown is what the room shows of what was said, and counts mentions in, when it is not what the agent is told.
+	shown string
 }
 
 // startRoomTurn queues a turn for one of a room's agents. The record keeps what was said as the room shows it; the agent is
@@ -221,13 +224,14 @@ func (s *Server) startRoomTurn(asked string, held instance.Instance, thread inst
 	if agent.Setup != "" {
 		spec.Setup = &task.Setup{Name: agent.Setup}
 	}
-	id, err := s.index.Reserve(said, time.Now())
+	shown := cmp.Or(how.shown, said)
+	id, err := s.index.Reserve(shown, time.Now())
 	if err != nil {
 		return tasks.Record{}, err
 	}
 	record := tasks.Record{
 		ID: id, State: tasks.Queued,
-		Brief: said, Repo: held.Repo, Harness: agent.Harness, Model: agent.Model,
+		Brief: shown, Repo: held.Repo, Harness: agent.Harness, Model: agent.Model,
 		Instance: held.ID, Thread: thread.ID, Agent: agent.ID, HandedBy: how.from, Answers: how.answers, Hops: how.hops,
 		Asked: asked, PaidBy: s.ownerOf(agent), Key: how.key, Queued: tasks.Now(),
 	}

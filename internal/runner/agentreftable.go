@@ -36,16 +36,16 @@ type tableMemo struct {
 
 // tableHead is the commit HEAD names when the repository keeps its refs in a reftable. A linked worktree keeps its own HEAD in
 // tables of its own, pointing at a branch in the tables its worktrees share.
-func (a agentRepo) tableHead() (string, bool) {
-	own, ok := a.reftable()
+func (a agentRepo) tableHead(ctx context.Context) (string, bool) {
+	own, ok := a.reftable(ctx)
 	if !ok && a.common != nil {
-		shared, ok := a.shared().reftable()
+		shared, ok := a.shared().reftable(ctx)
 		return shared.head, ok
 	}
 	if !ok || own.head != "" || a.common == nil {
 		return own.head, ok
 	}
-	shared, _ := a.shared().reftable()
+	shared, _ := a.shared().reftable(ctx)
 	for _, ref := range shared.refs {
 		if ref.name == own.headRef {
 			return ref.object, true
@@ -55,18 +55,18 @@ func (a agentRepo) tableHead() (string, bool) {
 }
 
 // reftable is the repository's refs when it keeps them in a reftable, read as above, and once.
-func (a agentRepo) reftable() (tableRefs, bool) {
+func (a agentRepo) reftable(ctx context.Context) (tableRefs, bool) {
 	if a.tables != nil && a.tables.listed {
 		return a.tables.table, a.tables.found
 	}
-	table, found := a.listReftable()
+	table, found := a.listReftable(ctx)
 	if a.tables != nil {
 		*a.tables = tableMemo{listed: true, table: table, found: found}
 	}
 	return table, found
 }
 
-func (a agentRepo) listReftable() (tableRefs, bool) {
+func (a agentRepo) listReftable(ctx context.Context) (tableRefs, bool) {
 	if info, err := a.root.Lstat("reftable"); err != nil || !info.IsDir() {
 		return tableRefs{}, false
 	}
@@ -79,7 +79,7 @@ func (a agentRepo) listReftable() (tableRefs, bool) {
 	if !ok {
 		return tableRefs{}, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), reftableDeadline)
+	ctx, cancel := context.WithTimeout(ctx, reftableDeadline)
 	defer cancel()
 	return listTable(ctx, scratch, format)
 }
@@ -175,7 +175,7 @@ func listTable(ctx context.Context, scratch, format string) (tableRefs, bool) {
 
 // reftableLog is HEAD's log, when the repository keeps it in a reftable, written as git writes logs/HEAD: the commit each entry
 // moved onto, its time, and its message. Listing it reads the commits, so it borrows the object directory objects.
-func (a agentRepo) reftableLog(objects string) ([]byte, bool) {
+func (a agentRepo) reftableLog(ctx context.Context, objects string) ([]byte, bool) {
 	if info, err := a.root.Lstat("reftable"); err != nil || !info.IsDir() {
 		return nil, false
 	}
@@ -188,7 +188,7 @@ func (a agentRepo) reftableLog(objects string) ([]byte, bool) {
 	if !ok || writeTableRepo(scratch, format) != nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), reftableDeadline)
+	ctx, cancel := context.WithTimeout(ctx, reftableDeadline)
 	defer cancel()
 	env := withVars(tableEnv(scratch), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
 	logged := &cappedWriter{to: &bytes.Buffer{}, left: mostRefsFile}
