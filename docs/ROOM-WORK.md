@@ -114,7 +114,7 @@ One merge changes the room's folder at a time. It takes the changed files of one
 
 ## Waiting
 
-The queue keeps turns apart by *lane*, not by room. A room's agent keeps one conversation and one memory, so its own turns go one at a time, in the order they were asked. Two agents of a room are two lanes and run beside each other. The lane of a turn that is not a room's is its instance: the agent's conversations and the tasks given to it share one lane, so it works on one of them at a time.
+The queue keeps turns apart by *lane*, not by room. A room's agent keeps one memory in the room, so its own turns go one at a time across the room's conversations, in the order they were asked. Two agents of a room are two lanes and run beside each other. The lane of a turn that is not a room's is its instance: the agent's conversations and the tasks given to it share one lane, so it works on one of them at a time.
 
 A turn that has not started says so, and says what holds it:
 
@@ -123,7 +123,10 @@ A turn that has not started says so, and says what holds it:
 | Waiting for Ada to finish the message before this one. Number 2 in line. | the same agent is on an earlier message of this conversation |
 | Waiting for Ada to finish a reply in another conversation. Number 2 in line. | the same agent is on a message of another conversation of the room |
 | Every runner is busy: 2 of 2. It starts when one is free. Number 3 in line. | `GUSTO_TASK_CONCURRENCY` turns are running |
-| The person or team limit, in [LIMITS.md](LIMITS.md) | a limit |
+| The team limit, or the organization's quota, in [LIMITS.md](LIMITS.md) | a limit. The person limit does not hold room turns |
+| Starting now. | nothing holds it, and a runner is about to take it |
+
+The room's page names the agent. A turn's task page and its Activity line say "this agent" in its place.
 
 "Working" is for a turn an agent is on. The room's page, a conversation's page and a comparison's line all say it this way.
 
@@ -166,7 +169,7 @@ An agent belongs to the person who made it. The room keeps its own record of eac
 | Joining two changes line by line | `internal/roomwork/lines.go` and `join.go` |
 | Proposing, accepting and taking out an agent; its allowance | `internal/web/rooms_installs.go`, `ByAllowance` in `pkg/spend/ledger.go` |
 | A person's change while turns work | `Hub.Hold` in `internal/roomwork/change.go`, used by `internal/web/workspace_write.go` and `rooms_files.go` |
-| The lane | `Record.Lane` in `internal/jobs/state.go` |
+| The lane | `Record.Lane` in `internal/tasks/state.go` |
 | Running a turn on a copy, in a container, a sandbox or this process | `cmd/gusto/roomturn.go` |
 | The note | `Store.Notice` in `internal/instance/room.go`, shown by `web/src/pages/conversation/turn-item.tsx` |
-| What a waiting turn says | `internal/web/rooms_waiting.go` |
+| What a waiting turn says | `internal/web/rooms_waiting.go` and `internal/web/waiting.go` |
