@@ -126,7 +126,7 @@ A turn that has not started says so, and says what holds it:
 | The team limit, or the organization's quota, in [LIMITS.md](LIMITS.md) | a limit. The person limit does not hold room turns |
 | Starting now. | nothing holds it, and a runner is about to take it |
 
-The room's page names the agent. A turn's task page and its Activity line say "this agent" in its place.
+The room's page names the agent. A turn's task page and its Activity line say "Waiting for this agent to finish its last message" for an earlier message of the same conversation, and "Waiting for this agent to finish a reply in another conversation" for one of another conversation.
 
 "Working" is for a turn an agent is on. The room's page, a conversation's page and a comparison's line all say it this way.
 

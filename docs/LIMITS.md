@@ -25,6 +25,7 @@ The task's page and its Activity line say what holds it, and where it stands in 
 | --- | --- |
 | Amy already has 1 running, the most one person may run at once | the person limit |
 | The team platform already has 2 running, the most a team may run at once | the team limit |
+| This organization may run 1 at a time and has 1 running | the organization's quota ([below](#a-quota-for-the-whole-server)) |
 | Every runner is busy: 2 of 2 | every worker is on a task |
 | Starting now | nothing holds it, and a worker is about to take it |
 | Waiting for this agent to finish its last message | a turn of the same conversation is running |
