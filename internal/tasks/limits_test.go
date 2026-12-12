@@ -267,3 +267,49 @@ func TestNextOnceFreePassesATurnALimitHolds(t *testing.T) {
 		t.Fatalf("next is %q; want amy's, as bo is at his limit", next.Brief)
 	}
 }
+
+// The stopped reply ended and the queue took the steered turn before NextOnceFree was asked: nothing goes before a turn that
+// has started.
+func TestNextOnceFreeAnswersNothingForATurnThatStarted(t *testing.T) {
+	index := at(t)
+	t1 := turnBy(t, index, "amy", "chat", "1", "t1")
+	if got := claimed(t, index); got != "t1" {
+		t.Fatalf("took %q", got)
+	}
+	steer := turnBy(t, index, "amy", "chat", "1", "steer")
+	turnBy(t, index, "bo", "chat", "2", "qb later")
+	if err := index.Finish(t1.ID, Interrupted, -1); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimed(t, index); got != "steer" {
+		t.Fatalf("took %q", got)
+	}
+	if next, found := index.NextOnceFree(steer.ID); found {
+		t.Errorf("steer is running, yet NextOnceFree says %q goes first", next.Brief)
+	}
+}
+
+// Person limit 1. amy's turn t1 runs; queued in order are amy's task outside any conversation, amy's steer in conversation 1,
+// and bo's qb in conversation 2. Once t1 ends, the queue takes amy's other task first, which puts amy at her limit, so bo's qb
+// runs before the steer, as NextOnceFree says.
+func TestNextOnceFreeCountsWhatTheQueueTakesFirstElsewhere(t *testing.T) {
+	index := at(t)
+	index.setSlots(2)
+	t1 := turnBy(t, index, "amy", "chat", "1", "t1")
+	if got := claimed(t, index); got != "t1" {
+		t.Fatalf("took %q", got)
+	}
+	by(t, index, "amy", "", "amy elsewhere")
+	steer := turnBy(t, index, "amy", "chat", "1", "steer")
+	turnBy(t, index, "bo", "chat", "2", "qb")
+	index.SetLimits(Limits{Person: 1})
+	next, _ := index.NextOnceFree(steer.ID)
+	if err := index.Finish(t1.ID, Interrupted, -1); err != nil {
+		t.Fatal(err)
+	}
+	first := claimed(t, index)
+	second := claimed(t, index)
+	if next.Brief != second {
+		t.Errorf("NextOnceFree said %q; the queue took %q then %q", next.Brief, first, second)
+	}
+}

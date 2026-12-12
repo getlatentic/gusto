@@ -81,19 +81,23 @@ func (i *Index) running() running { return i.runningBut("") }
 func (i *Index) runningBut(lane string) running {
 	now := running{lanes: map[string]bool{}, byPerson: map[string]int{}, byTeam: map[string]int{}}
 	for _, record := range i.records {
-		if record.State != Running || (lane != "" && record.Lane() == lane) {
-			continue
+		if record.State == Running && (lane == "" || record.Lane() != lane) {
+			now.add(record)
 		}
-		now.total++
-		if lane := record.Lane(); lane != "" {
-			now.lanes[lane] = true
-		}
-		if !record.InRoom() {
-			now.byPerson[record.Asked]++
-		}
-		now.byTeam[team.Of(record.Team)]++
 	}
 	return now
+}
+
+// add counts a task that runs.
+func (now *running) add(record Record) {
+	now.total++
+	if lane := record.Lane(); lane != "" {
+		now.lanes[lane] = true
+	}
+	if !record.InRoom() {
+		now.byPerson[record.Asked]++
+	}
+	now.byTeam[team.Of(record.Team)]++
 }
 
 // hold is why the record cannot start now, and whether anything does. A turn waits while another turn of its lane runs; a task
@@ -115,33 +119,40 @@ func (i *Index) hold(record Record, now running) (Wait, bool) {
 	return Wait{Reason: Starting}, false
 }
 
-// NextOnceFree is the task the queue takes next in a task's lane once the turn running there has ended: the first of the lane's
-// queued tasks, by place in line, that no limit holds. It answers false when every one is held.
+// NextOnceFree is the task the queue takes next in a queued task's lane once the turn running there has ended. It plays the
+// queue forward as Claim takes it: in line, each task no limit holds starts and counts against the limits, which only hold
+// more as tasks start, until one of the lane starts. It answers false for a task that is not queued, and when nothing of the
+// lane would start.
 func (i *Index) NextOnceFree(id string) (Record, bool) {
 	i.guard.Lock()
 	defer i.guard.Unlock()
 	record, found := i.records[id]
-	if !found || record.Lane() == "" {
+	if !found || record.State != Queued || record.Lane() == "" {
 		return Record{}, false
 	}
 	now := i.runningBut(record.Lane())
-	var next *Record
-	for _, other := range i.records {
-		if other.State != Queued || other.Lane() != record.Lane() {
+	for _, next := range i.queuedInLine() {
+		if _, held := i.hold(next, now); held {
 			continue
 		}
-		if _, held := i.hold(other, now); held {
-			continue
+		if next.Lane() == record.Lane() {
+			return next, true
 		}
-		if next == nil || TakenBefore(other, *next) {
-			taken := other
-			next = &taken
+		now.add(next)
+	}
+	return Record{}, false
+}
+
+// queuedInLine is every queued task, in the order the queue takes them. The lock is held.
+func (i *Index) queuedInLine() []Record {
+	var queued []Record
+	for _, record := range i.records {
+		if record.State == Queued {
+			queued = append(queued, record)
 		}
 	}
-	if next == nil {
-		return Record{}, false
-	}
-	return *next, true
+	sort.Slice(queued, func(a, b int) bool { return TakenBefore(queued[a], queued[b]) })
+	return queued
 }
 
 // WaitOf says where a queued task stands. It answers false for a task that is
@@ -168,13 +179,7 @@ func (i *Index) Waiting() []Waiting {
 	i.guard.Lock()
 	defer i.guard.Unlock()
 	now := i.running()
-	var queued []Record
-	for _, record := range i.records {
-		if record.State == Queued {
-			queued = append(queued, record)
-		}
-	}
-	sort.Slice(queued, func(a, b int) bool { return queued[a].Seq < queued[b].Seq })
+	queued := i.queuedInLine()
 	out := make([]Waiting, len(queued))
 	for n, record := range queued {
 		wait, _ := i.hold(record, now)
