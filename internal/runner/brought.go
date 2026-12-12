@@ -58,18 +58,20 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64) {
 		return
 	}
 	defer repo.close()
-	now := repo.head()
-	if now == "" || now == before.Head {
+	now, merging := repo.head(), repo.mergeHeads()
+	if now == "" || now == before.Head && len(merging) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
-	if err := ownPatch(ctx, dir, repo, before, now, after, whole); err != nil {
+	if err := ownPatch(ctx, dir, repo, before, append([]string{now}, merging...), after, whole); err != nil {
 		slog.Warn("what a pull brought into a turn could not be told apart", "task", dir.Path(), "error", err)
 	}
 }
 
-func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, now, after string, whole int64) error {
+// ownPatch writes OwnPatch for a turn whose repository ended on heads: the commit it has checked out, then any a merge not yet
+// committed is taking in.
+func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, heads []string, after string, whole int64) error {
 	objects, own := repo.objects()
 	if !own {
 		return errors.New("the repository's objects are not all its own")
@@ -78,7 +80,11 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, n
 		return err
 	}
 	env := withVars(ownObjects(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
-	brought, err := broughtCommits(ctx, env, before, now, repo.fetched())
+	fetched, err := fetchedOrPulled(ctx, env, repo, before.At)
+	if err != nil {
+		return err
+	}
+	brought, err := broughtCommits(ctx, env, before, heads, fetched)
 	if err != nil || len(brought) == 0 {
 		return err
 	}
@@ -86,7 +92,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, n
 	if len(tips) > mostTips {
 		return fmt.Errorf("what was brought ends at %d commits, more than %d", len(tips), mostTips)
 	}
-	base, err := turnBase(ctx, dir, env, before, tips, after, mostFile(whole))
+	base, err := turnBase(ctx, dir, env, before, turnEnd{now: heads[0], tips: tips, after: after}, mostFile(whole))
 	if err != nil {
 		return err
 	}
@@ -96,6 +102,26 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, n
 	// The turn's own changes are the whole difference less what was brought, so they are not much larger than it; a patch that is
 	// comes from objects made to unpack into more than the folder holds.
 	return writePatch(ctx, dir, OwnPatch, env, 2*whole+1<<20, base, after)
+}
+
+// fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.
+func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time) ([]string, error) {
+	movedOnto, merges := repo.pulledSince(began)
+	fetched := append(repo.fetched(), movedOnto...)
+	if len(merges) == 0 {
+		return fetched, nil
+	}
+	output, err := gitOut(ctx, env, strings.NewReader(strings.Join(merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
+		"--ignore-missing", "--stdin")
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		if fields := strings.Fields(line); len(fields) > 2 {
+			fetched = append(fetched, fields[2:]...)
+		}
+	}
+	return fetched, nil
 }
 
 // borrowShallow gives the runner's repository the shallow clone's list of commits whose parents it lacks, so git stops there
@@ -125,7 +151,7 @@ type commit struct {
 // agent made and pushed is fetched too, so the time keeps it the agent's; a commit the agent backdated but kept to itself is not
 // fetched, so it stays the agent's as well. A fetch's names and a commit's time are what the agent's repository says, which the
 // agent can write; the reader is shown what the whole difference has that this leaves out.
-func broughtCommits(ctx context.Context, env []string, before Start, now string, fetched []string) ([]commit, error) {
+func broughtCommits(ctx context.Context, env []string, before Start, heads, fetched []string) ([]commit, error) {
 	var notBefore []string
 	if before.Head != "" {
 		notBefore = []string{"^" + before.Head}
@@ -138,7 +164,7 @@ func broughtCommits(ctx context.Context, env []string, before Start, now string,
 	if err != nil || len(fromStart)+len(fromFetch) == 0 {
 		return nil, err
 	}
-	lines, err := movedOnto(ctx, env, now, notBefore)
+	lines, err := movedOnto(ctx, env, heads, notBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -158,9 +184,10 @@ func keptBrought(lines []string, fromStart, fromFetch map[string]bool, began tim
 	return brought
 }
 
-// movedOnto is a line of `rev-list --timestamp --parents` for each commit the head reaches that the start did not, newest first.
-func movedOnto(ctx context.Context, env []string, now string, notBefore []string) ([]string, error) {
-	output, err := gitOut(ctx, env, nil, append([]string{"rev-list", mostListed(), "--topo-order", "--timestamp", "--parents", now}, notBefore...)...)
+// movedOnto is a line of `rev-list --timestamp --parents` for each commit the heads reach that the start did not, newest first.
+func movedOnto(ctx context.Context, env []string, heads, notBefore []string) ([]string, error) {
+	args := append([]string{"rev-list", mostListed(), "--topo-order", "--timestamp", "--parents"}, heads...)
+	output, err := gitOut(ctx, env, nil, append(args, notBefore...)...)
 	if err != nil {
 		return nil, err
 	}

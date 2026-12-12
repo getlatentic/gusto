@@ -5,10 +5,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"sort"
-	"strings"
 )
 
 // readDocument reads a JSON file as it is written, without a Go type in the
@@ -57,15 +57,22 @@ func missing(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // changedFiles reads the paths a git patch touches from its headers. The
 // b-side is the name after the change, which is what a reviewer looks for.
-func changedFiles(patch []byte) []string {
+func changedFiles(patch io.Reader) ([]string, error) {
 	seen := map[string]bool{}
-	for _, line := range strings.Split(string(patch), "\n") {
-		header, found := strings.CutPrefix(line, "diff --git ")
-		if !found {
-			continue
+	lines := bufio.NewReader(patch)
+	for {
+		line, err := lines.ReadSlice('\n')
+		if header, found := bytes.CutPrefix(line, []byte("diff --git ")); found {
+			header = bytes.TrimRight(header, "\n")
+			if at := bytes.LastIndex(header, []byte(" b/")); at >= 0 {
+				seen[string(header[at+3:])] = true
+			}
 		}
-		if at := strings.LastIndex(header, " b/"); at >= 0 {
-			seen[header[at+3:]] = true
+		if err == io.EOF {
+			break
+		}
+		if err != nil && err != bufio.ErrBufferFull {
+			return nil, err
 		}
 	}
 	files := make([]string, 0, len(seen))
@@ -73,7 +80,7 @@ func changedFiles(patch []byte) []string {
 		files = append(files, name)
 	}
 	sort.Strings(files)
-	return files
+	return files, nil
 }
 
 // member reads one field of a document that may not be an object at all.

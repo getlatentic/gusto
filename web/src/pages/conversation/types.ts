@@ -85,6 +85,8 @@ export interface TurnView {
 }
 
 export interface TurnChangesLink {
+  // LeftOut is how many files the whole difference changes that the turn's own changes leave out, as brought.
+  LeftOut: number
   Href: string
   Files: number
   Added: number
@@ -101,6 +103,8 @@ export interface ChangesData {
   Conversation: string
   Room: boolean
   Agent: string
+  // Unasked is why nobody can be asked about the changes, when Agent is empty: "left", "waiting" or "archived".
+  Unasked: "" | "left" | "waiting" | "archived"
   Done: boolean
   Split: boolean
   Own: boolean

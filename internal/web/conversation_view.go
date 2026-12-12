@@ -60,8 +60,8 @@ type turnView struct {
 
 // changesLink is where a turn's changes are read as a diff, and how much it changed.
 type changesLink struct {
-	Href                  string
-	Files, Added, Removed int
+	Href                           string
+	Files, Added, Removed, LeftOut int
 }
 
 // cappedView is the spending limit that stopped a reply: Credit says it was gusto's free credit, used up.
@@ -166,8 +166,9 @@ func (s *Server) resultOf(view *turnView, shown turn, scene turnScene) {
 		view.Previews = shown.Previews
 	}
 	view.Files = shown.Files
-	if len(shown.Changed) > 0 {
-		view.Changes = &changesLink{Href: changesHref(scene.path, shown.ID), Files: len(shown.Changed), Added: shown.Added, Removed: shown.Removed}
+	if len(shown.Changed) > 0 || shown.LeftOut > 0 {
+		view.Changes = &changesLink{Href: changesHref(scene.path, shown.ID), Files: len(shown.Changed), Added: shown.Added, Removed: shown.Removed,
+			LeftOut: shown.LeftOut}
 	}
 }
 

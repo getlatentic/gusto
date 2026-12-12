@@ -1,0 +1,61 @@
+package runner
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+// pulledSince is what the repository's HEAD log says pulls and merges since the time brought in: the commit a fast-forward, or the
+// start of a rebasing pull, moved onto; and each merge commit a pull or merge made, whose parents after the first are what it took
+// in. A fetch writes FETCH_HEAD afresh, so a pull is read here too, or a second pull would hide the first. Like every sign of what
+// was brought, it is what the agent's repository says.
+func (a agentRepo) pulledSince(at time.Time) (movedOnto, merges []string) {
+	text, ok := a.readPlain("logs/HEAD", mostRefsFile)
+	if !ok {
+		return nil, nil
+	}
+	for _, line := range strings.Split(string(text), "\n") {
+		commit, message := pullEntry(line, at)
+		switch {
+		case commit == "":
+		case strings.Contains(message, "Merge made"):
+			merges = append(merges, commit)
+		case strings.Contains(message, "Fast-forward"), strings.Contains(message, "(start): checkout"):
+			movedOnto = append(movedOnto, commit)
+		}
+	}
+	return movedOnto, merges
+}
+
+// pullEntry is the commit a line of the HEAD log moved onto and its message, when a pull or merge wrote it at or after at.
+func pullEntry(line string, at time.Time) (commit, message string) {
+	entry, message, found := strings.Cut(line, "\t")
+	fields := strings.Fields(entry)
+	if !found || len(fields) < 4 || objectName(fields[1]) == "" || !pulling(message) {
+		return "", ""
+	}
+	if when, err := strconv.ParseInt(fields[len(fields)-2], 10, 64); err != nil || when < at.Unix() {
+		return "", ""
+	}
+	return fields[1], message
+}
+
+func pulling(message string) bool {
+	return strings.HasPrefix(message, "pull") || strings.HasPrefix(message, "merge")
+}
+
+// mergeHeads is each commit a merge not yet committed is taking in, as a pull left with a conflict, or with --no-commit.
+func (a agentRepo) mergeHeads() []string {
+	text, ok := a.readPlain("MERGE_HEAD", mostRefsFile)
+	if !ok {
+		return nil
+	}
+	var heads []string
+	for _, line := range strings.Fields(string(text)) {
+		if objectName(line) != "" {
+			heads = append(heads, line)
+		}
+	}
+	return heads
+}

@@ -10,8 +10,8 @@ import (
 )
 
 // changed is every file a turn left different, from its whole patch, a pull's files with the rest.
-func changed(dir task.Dir) []string {
-	return summarizePatch(dir, "diff.patch").Names
+func (s *Server) changed(dir task.Dir) []string {
+	return s.patches.summary(dir, "diff.patch").Names
 }
 
 // mostShown is how much of a file the viewer draws. A folder can hold

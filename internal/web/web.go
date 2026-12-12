@@ -37,6 +37,8 @@ import (
 )
 
 type Server struct {
+	// patches keeps what each record's patch says.
+	patches   *patchCache
 	index     *tasks.Index
 	instances *instance.Store
 	queue     *tasks.Queue
@@ -144,7 +146,8 @@ func New(index *tasks.Index, instances *instance.Store, queue *tasks.Queue, pass
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{index: index, instances: instances, queue: queue, keeper: keeper, identity: identity, catalog: offered, models: models}
+	s := &Server{index: index, instances: instances, queue: queue, keeper: keeper, identity: identity, catalog: offered, models: models,
+		patches: newPatchCache()}
 	keeper.now = s.memberNow
 	keeper.base = s.cookieBase
 	// A server made only to read who is who has no tasks, so nothing to hand on.

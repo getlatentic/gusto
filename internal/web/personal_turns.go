@@ -94,7 +94,7 @@ func (s *Server) ownTask(r *http.Request) (tasks.Record, bool) {
 
 func (s *Server) turnOf(record tasks.Record) turnJSON {
 	dir := record.Dir(s.index.Root())
-	shown := turnJSON{Task: record, Steps: stepsJSON(stepsOf(dir)), Reply: said(dir), Changed: changed(dir)}
+	shown := turnJSON{Task: record, Steps: stepsJSON(stepsOf(dir)), Reply: said(dir), Changed: s.changed(dir)}
 	if shown.Changed == nil {
 		shown.Changed = []string{}
 	}

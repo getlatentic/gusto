@@ -14,6 +14,7 @@ function changesOf(over: Partial<ChangesData> = {}): ChangesData {
     Conversation: "/instances/p1/threads/1",
     Room: false,
     Agent: "Ada",
+    Unasked: "",
     Done: true,
     Split: false,
     Own: false,
@@ -130,6 +131,34 @@ describe("a turn's changes", () => {
     ).toBeTruthy()
   })
 
+  it("keep focus on the switch between the reply's changes and everything", async () => {
+    const wholeHref = `${href}?whole=1`
+    renderPage(
+      "/instances/p1/threads/1",
+      "/instances/:id/threads/:thread",
+      <TurnChanges href={href} onSent={vi.fn()} />,
+      {
+        [href]: changesOf({ Split: true, Own: true }),
+        [wholeHref]: changesOf({ Split: true, Own: false }),
+      }
+    )
+    const toggle = await screen.findByRole("button", {
+      name: "Show everything that changed",
+    })
+    toggle.focus()
+    fireEvent.click(toggle)
+    const back = await screen.findByRole("button", {
+      name: "Show only this reply's changes",
+    })
+    expect(document.activeElement).toBe(back)
+  })
+
+  it("say a room's archived, not that its agent left", async () => {
+    draw(changesOf({ Room: true, Agent: "", Unasked: "archived" }))
+    expect(await screen.findByText(/The room is archived/)).toBeTruthy()
+    expect(screen.queryByText(/has left the room/)).toBeNull()
+  })
+
   it("close an open comment box when the view changes", async () => {
     const wholeHref = `${href}?whole=1`
     const own = changesOf({ Split: true, Own: true })
@@ -233,7 +262,7 @@ describe("a turn's changes", () => {
   })
 
   it("offer no comment when the agent that made them has left the room", async () => {
-    draw(changesOf({ Room: true, Agent: "" }))
+    draw(changesOf({ Room: true, Agent: "", Unasked: "left" }))
     expect(await screen.findByText(/has left the room/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Comment on/ })).toBeNull()
   })

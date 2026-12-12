@@ -7,7 +7,6 @@ import (
 	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/internal/tasks"
-	"github.com/getlatentic/gusto/pkg/task"
 )
 
 // changesRoute is the page of what one turn of a conversation changed, drawn as a diff a person can comment on line by line.
@@ -50,16 +49,20 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	}
 	held, _ := s.instances.Get(record.Instance)
 	dir := record.Dir(s.index.Root())
+	agent, unasked := s.changesAgent(held, record)
 	split := dir.PlainOut(runner.OwnPatch)
 	own := split && r.URL.Query().Get("whole") != "1"
 	name := "diff.patch"
 	if own {
 		name = runner.OwnPatch
 	}
-	shown := summarizePatch(dir, name)
-	left, mixed := againstWhole(dir, shown, own)
+	shown := s.patches.summary(dir, name)
+	left, mixed := []string{}, []string{}
+	if own {
+		left, mixed = againstWhole(shown, s.patches.summary(dir, "diff.patch"))
+	}
 	page := map[string]any{"Turn": record.ID, "Said": record.Brief, "Conversation": "/instances/" + record.Instance + "/threads/" + record.Thread,
-		"Room": held.Room, "Agent": s.changesAgent(held, record), "Done": record.State.Done(), "Split": split, "Own": own,
+		"Room": held.Room, "Agent": agent, "Unasked": unasked, "Done": record.State.Done(), "Split": split, "Own": own,
 		"Files": len(shown.Names), "LeftOut": left[:min(len(left), mostLeftOut)], "LeftOutCount": len(left),
 		"AlsoBrought": mixed[:min(len(mixed), mostLeftOut)], "AlsoBroughtCount": len(mixed), "Patch": nil}
 	if patch, found := readPatch(dir, record.ID, name); found {
@@ -68,40 +71,22 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	return page, nil
 }
 
-// changesAgent is who a comment on a turn's changes asks, by the name it has now: the agent that made them, or nobody when it has
-// left the room, waits to be accepted again, or the room is archived.
-func (s *Server) changesAgent(held instance.Instance, record tasks.Record) string {
+// changesAgent is who a comment on a turn's changes asks, by the name it has now: the agent that made them. When nobody can be
+// asked, the name is empty and unasked says why: the agent has "left" the room, is "waiting" to be accepted again, or the room is
+// "archived".
+func (s *Server) changesAgent(held instance.Instance, record tasks.Record) (name, unasked string) {
 	if !held.Room {
-		return s.agentOf(held).Name
+		return s.agentOf(held).Name, ""
 	}
 	held = s.liveRoom(held)
-	if agent, in := held.AgentByID(record.Agent); in && !agent.Pending && held.Archived == 0 {
-		return agent.Name
+	agent, in := held.AgentByID(record.Agent)
+	switch {
+	case held.Archived != 0:
+		return "", "archived"
+	case !in:
+		return "", "left"
+	case agent.Pending:
+		return "", "waiting"
 	}
-	return ""
-}
-
-// againstWhole compares the turn's own changes, shown, with the whole difference: left is each file the whole difference has that
-// they do not, and mixed each file they both have but say different things of, or that only they have. A file in mixed was
-// changed by what was brought as well, as the agent's repository tells it, so the reader is told to look at it whole.
-func againstWhole(dir task.Dir, shown patchSummary, own bool) (left, mixed []string) {
-	left, mixed = []string{}, []string{}
-	if !own {
-		return left, mixed
-	}
-	whole := summarizePatch(dir, "diff.patch")
-	for _, name := range whole.Names {
-		switch {
-		case shown.sums[name] == nil:
-			left = append(left, name)
-		case !shown.sameAs(whole, name):
-			mixed = append(mixed, name)
-		}
-	}
-	for _, name := range shown.Names {
-		if whole.sums[name] == nil {
-			mixed = append(mixed, name)
-		}
-	}
-	return slices.Compact(left), slices.Compact(mixed)
+	return agent.Name, ""
 }

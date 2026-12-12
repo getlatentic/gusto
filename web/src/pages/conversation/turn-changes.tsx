@@ -28,7 +28,7 @@ export function TurnChanges({
   href: string
   onSent: (landed: string) => void
 }) {
-  const [whole, setWhole] = useState(false)
+  const [whole, setWhole] = useState<boolean | null>(null)
   const loaded = useData<ChangesData>(
     `/app/api${href}${whole ? "?whole=1" : ""}`
   )
@@ -39,6 +39,7 @@ export function TurnChanges({
       key={page.Own ? "own" : "whole"}
       page={page}
       onSent={onSent}
+      focusToggle={whole !== null}
       onWhole={() => setWhole((was) => !was)}
     />
   )
@@ -61,10 +62,12 @@ function Changes({
   page,
   onSent,
   onWhole,
+  focusToggle,
 }: {
   page: ChangesData
   onSent: (landed: string) => void
   onWhole: () => void
+  focusToggle: boolean
 }) {
   const [target, setTarget] = useState<Target | null>(null)
   const [sent, setSent] = useState(false)
@@ -84,7 +87,7 @@ function Changes({
   }, [returnTo])
   const files = page.Patch?.Files ?? []
   const comments = (at: number, name: string): LineComments | undefined =>
-    page.Agent === ""
+    page.Unasked
       ? undefined
       : {
           open: target?.file === at ? target.key : "",
@@ -110,7 +113,12 @@ function Changes({
         }
   return (
     <div className="grid gap-3" data-testid="turn-changes">
-      <Summary page={page} listed={files.length} onWhole={onWhole} />
+      <Summary
+        page={page}
+        listed={files.length}
+        onWhole={onWhole}
+        focusToggle={focusToggle}
+      />
       {sent && (
         <p
           ref={status}

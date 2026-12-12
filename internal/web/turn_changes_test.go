@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,10 +29,16 @@ type changesJSON struct {
 // aTurnThatPulled is alice's conversation with one finished turn whose patch holds a pull's file beside its own.
 func aTurnThatPulled(t *testing.T) (here *tokened, thread, id string) {
 	t.Helper()
+	return aTurnWithPatches(t, wholePatch, ownPatch)
+}
+
+// aTurnWithPatches is alice's conversation with one finished turn that wrote the whole patch and its own.
+func aTurnWithPatches(t *testing.T, whole, own string) (here *tokened, thread, id string) {
+	t.Helper()
 	testWork = func(ctx context.Context, dir task.Dir) (int, error) {
 		os.MkdirAll(dir.Out(), 0o755)
-		os.WriteFile(dir.OutFile("diff.patch"), []byte(wholePatch), 0o644)
-		os.WriteFile(dir.OutFile(runner.OwnPatch), []byte(ownPatch), 0o644)
+		os.WriteFile(dir.OutFile("diff.patch"), []byte(whole), 0o644)
+		os.WriteFile(dir.OutFile(runner.OwnPatch), []byte(own), 0o644)
 		return 0, os.WriteFile(dir.OutFile("transcript.log"), []byte("done\n"), 0o644)
 	}
 	t.Cleanup(func() { testWork = nil })
@@ -105,21 +112,48 @@ func TestTheChangesPageShowsTheWholeDifferenceWhenAsked(t *testing.T) {
 // A file both patches have but show differently, as one the agent's repository says a pull also changed, is named, so a line the
 // agent hid there by calling its own commit brought can be found.
 func TestAFileThePullAlsoChangedIsNamed(t *testing.T) {
-	testWork = func(ctx context.Context, dir task.Dir) (int, error) {
-		os.MkdirAll(dir.Out(), 0o755)
-		os.WriteFile(dir.OutFile("diff.patch"), []byte("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n-one\n+ONE honest\n+EVIL\n"), 0o644)
-		os.WriteFile(dir.OutFile(runner.OwnPatch), []byte("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\n+ONE honest\n EVIL\n"), 0o644)
-		return 0, os.WriteFile(dir.OutFile("transcript.log"), []byte("done\n"), 0o644)
-	}
-	t.Cleanup(func() { testWork = nil })
-	here := withTokens(t)
-	_, thread := started2(t, here, alice)
-	_, said := here.say("/api"+thread+"/say", signInADevice(t, here, alice), "edit", "go")
-	id := said["job"].(string)
-	turnDone(t, here, id)
+	here, thread, id := aTurnWithPatches(t,
+		"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n-one\n+ONE honest\n+EVIL\n",
+		"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\n+ONE honest\n EVIL\n")
 	var page changesJSON
 	here.as(t, alice).data(t, thread+"/changes/"+id, &page)
 	if page.AlsoBroughtCount != 1 || len(page.AlsoBrought) != 1 || page.AlsoBrought[0] != "a.txt" || page.LeftOutCount != 0 {
 		t.Errorf("the page says %+v", page)
+	}
+}
+
+// A turn whose changes its repository says were all brought still links to them, saying how many it left out.
+func TestATurnWhoseChangesWereAllBroughtStillLinksToThem(t *testing.T) {
+	here, thread, id := aTurnWithPatches(t, "diff --git a/auth.go b/auth.go\n--- a/auth.go\n+++ b/auth.go\n@@ -1 +1 @@\n-a\n+b\n", "")
+	shown, _ := here.as(t, alice).conversation(t, thread).turnIn(id)
+	if got := shown.Changes; got == nil || got.Files != 0 || got.LeftOut != 1 {
+		t.Fatalf("the turn's changes are %+v", got)
+	}
+	var page changesJSON
+	here.as(t, alice).data(t, thread+"/changes/"+id, &page)
+	if page.LeftOutCount != 1 || page.LeftOut[0] != "auth.go" {
+		t.Errorf("the page says %+v", page)
+	}
+}
+
+// A file the whole difference renames away is named as left out, though no section of the patch is named for it.
+func TestARenamedFilesOldNameIsNamedAsLeftOut(t *testing.T) {
+	here, thread, id := aTurnWithPatches(t,
+		"diff --git a/gate_test.go b/gate2_test.go\nsimilarity index 100%\nrename from gate_test.go\nrename to gate2_test.go\n",
+		"diff --git a/gate2_test.go b/gate2_test.go\nnew file mode 100644\n--- /dev/null\n+++ b/gate2_test.go\n@@ -0,0 +1 @@\n+x\n")
+	var page changesJSON
+	here.as(t, alice).data(t, thread+"/changes/"+id, &page)
+	if !slices.Contains(page.LeftOut, "gate_test.go") || !slices.Contains(page.AlsoBrought, "gate2_test.go") {
+		t.Errorf("the page says %+v", page)
+	}
+}
+
+// A link that became a file, which git writes as two sections of one path, is one file, and not deleted.
+func TestALinkThatBecameAFileIsOneFileNotDeleted(t *testing.T) {
+	patch := "diff --git a/run.sh b/run.sh\ndeleted file mode 120000\n--- a/run.sh\n+++ /dev/null\n@@ -1 +0,0 @@\n-target\n" +
+		"diff --git a/run.sh b/run.sh\nnew file mode 100644\n--- /dev/null\n+++ b/run.sh\n@@ -0,0 +1 @@\n+echo hi\n"
+	summary := summaryOf(parseDiff(patch), nil)
+	if len(summary.Names) != 1 || len(summary.Deleted) != 0 {
+		t.Errorf("the summary is %+v", summary)
 	}
 }

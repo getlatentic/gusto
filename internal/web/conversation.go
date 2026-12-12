@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getlatentic/gusto/internal/instance"
+	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/internal/tasks"
 	"github.com/getlatentic/gusto/pkg/proxy"
 	"github.com/getlatentic/gusto/pkg/spend"
@@ -28,6 +29,8 @@ type turn struct {
 	Deleted []string
 	// Added and Removed are how many lines the turn's patch added and removed.
 	Added, Removed int
+	// LeftOut is how many files the whole difference changes that the turn's own changes leave out, as brought.
+	LeftOut int
 	// Files is how a conversation draws Changed: a card for each file, read from the agent's folder.
 	Files *turnFiles
 	// Previews are the folders among Changed that hold a page, which can be looked at.
@@ -217,9 +220,13 @@ func (s *Server) activityOfRoom(held instance.Instance, thread instance.Thread) 
 func (s *Server) fullTurn(entry tasks.Record, ledger *spend.Ledger) turn {
 	dir := entry.Dir(s.index.Root())
 	shown := turn{Record: entry, Said: entry.Brief, Replied: said(dir), Steps: stepsOf(dir)}
-	// The conversation shows what the turn wrote itself, without what a pull brought.
-	patch := summarizePatch(dir, turnPatchName(dir))
+	// The conversation shows what the turn wrote itself, without what a pull brought, and counts what that leaves out.
+	patch := s.patches.summary(dir, turnPatchName(dir))
 	shown.Changed, shown.Deleted, shown.Added, shown.Removed = patch.Names, patch.Deleted, patch.Added, patch.Removed
+	if dir.PlainOut(runner.OwnPatch) {
+		left, _ := againstWhole(patch, s.patches.summary(dir, "diff.patch"))
+		shown.LeftOut = len(left)
+	}
 	shown.Previews = previewsOf(shown.Changed)
 	shown.Spent, shown.Metered = spentBy(ledger, entry.ID)
 	if entry.State == tasks.Failed || entry.State == tasks.Interrupted {

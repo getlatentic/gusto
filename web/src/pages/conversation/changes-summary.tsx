@@ -2,6 +2,14 @@ import { Button } from "@/components/ui/button"
 import { plural } from "@/lib/format"
 import type { ChangesData } from "@/pages/conversation/types"
 
+const unaskedWords = {
+  left: "The agent that made these changes has left the room, so nobody can be asked about them.",
+  waiting:
+    "The agent that made these changes is waiting to be accepted into the room again, so it cannot be asked about them yet.",
+  archived:
+    "The room is archived, so nobody can be asked about these changes until an admin brings it back.",
+}
+
 // Summary says what the turn was asked and how much it changed, or why there is nothing to show. When the turn's own changes are
 // shown, it names the files the whole difference also has, which the agent's repository says a pull brought, and offers the
 // whole difference, since that repository is the agent's to write.
@@ -9,10 +17,12 @@ export function Summary({
   page,
   listed,
   onWhole,
+  focusToggle,
 }: {
   page: ChangesData
   listed: number
   onWhole: () => void
+  focusToggle: boolean
 }) {
   if (!page.Patch) {
     return (
@@ -33,10 +43,11 @@ export function Summary({
           ? "This reply changed no files."
           : `${page.Files} ${plural(page.Files, "file")} changed in this reply.`}
         {listed < page.Files && ` The first ${listed} are shown.`}
-        {page.Agent === "" &&
-          " The agent that made these changes has left the room, so nobody can be asked about them."}
+        {page.Unasked && ` ${unaskedWords[page.Unasked]}`}
       </p>
-      {page.Split && <WholeOrOwn page={page} onWhole={onWhole} />}
+      {page.Split && (
+        <WholeOrOwn page={page} onWhole={onWhole} focus={focusToggle} />
+      )}
     </div>
   )
 }
@@ -44,9 +55,11 @@ export function Summary({
 function WholeOrOwn({
   page,
   onWhole,
+  focus,
 }: {
   page: ChangesData
   onWhole: () => void
+  focus: boolean
 }) {
   return (
     <p className="m-0 text-xs text-muted-foreground">
@@ -72,6 +85,7 @@ function WholeOrOwn({
         variant="link"
         size="sm"
         className="h-auto p-0 text-xs"
+        autoFocus={focus}
         onClick={onWhole}
       >
         {page.Own

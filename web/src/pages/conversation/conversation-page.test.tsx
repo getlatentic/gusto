@@ -377,6 +377,7 @@ describe("a reply that changed files", () => {
     Files: 2,
     Added: 5,
     Removed: 1,
+    LeftOut: 0,
   }
 
   it("links to its changes with how much it changed", async () => {
@@ -413,6 +414,7 @@ describe("a reply that changed files", () => {
         Conversation: page.Path,
         Room: false,
         Agent: "Ada",
+        Unasked: "",
         Done: true,
         Split: false,
         Own: false,

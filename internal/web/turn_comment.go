@@ -15,7 +15,7 @@ import (
 const (
 	mostQuoted   = 200
 	mostComment  = 16 << 10
-	mostFileName = 1 << 10
+	mostFileName = 4 << 10
 )
 
 // lineComment is a comment on one line of a turn's changes, as its form sends it. Old says the line is one the turn removed,

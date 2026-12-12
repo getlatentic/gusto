@@ -15,18 +15,30 @@ import (
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
+// turnEnd is where a turn's repository ended: the commit it has checked out, the ends of what was brought, and the working folder
+// as a tree.
+type turnEnd struct {
+	now   string
+	tips  []string
+	after string
+}
+
 // turnBase is what the turn's own changes are measured from: the working folder as the turn found it, with what was brought
-// merged in, less what that brought into folders the working folder ignores.
-func turnBase(ctx context.Context, dir task.Dir, env []string, before Start, tips []string, after string, most int64) (string, error) {
+// merged in, less what that brought into folders the working folder ignores, and with each nested repository as the turn left it
+// when the turn did not touch it.
+func turnBase(ctx context.Context, dir task.Dir, env []string, before Start, end turnEnd, most int64) (string, error) {
 	start, err := startTree(ctx, dir, env, before)
 	if err != nil {
 		return "", err
 	}
-	merged, err := withBrought(ctx, env, before.Head, start, tips, most)
+	merged, err := withBrought(ctx, env, before.Head, start, end, most)
 	if err != nil {
 		return "", err
 	}
-	return withoutIgnored(ctx, dir, env, before.Tree, merged, after)
+	if merged, err = withoutIgnored(ctx, dir, env, before.Tree, merged, end.after); err != nil {
+		return "", err
+	}
+	return withUntouchedGitlinks(ctx, dir, env, before.Tree, merged, end.after)
 }
 
 // startTree is the working folder as the turn found it, with each file its repository had committed that the runner's tree leaves
@@ -55,26 +67,19 @@ func startTree(ctx context.Context, dir task.Dir, env []string, before Start) (s
 
 // withBrought merges each brought commit into the start, three ways, as git merges: an earlier turn's edit stays, and so does a
 // file the turn did not touch. A merge that conflicts is not guessed at.
-func withBrought(ctx context.Context, env []string, head, start string, tips []string, most int64) (string, error) {
+// When the head is itself brought, as a rebasing pull onto history upstream rewrote leaves it, it is merged as a change from the
+// start's commit, so what the rewrite dropped is the pull's and not the turn's.
+func withBrought(ctx context.Context, env []string, head, start string, end turnEnd, most int64) (string, error) {
 	env = withVars(env, "GIT_AUTHOR_NAME=gusto", "GIT_AUTHOR_EMAIL=runner@gusto.invalid", "GIT_COMMITTER_NAME=gusto",
 		"GIT_COMMITTER_EMAIL=runner@gusto.invalid", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
-	parent := []string{}
-	if head != "" {
-		parent = []string{"-p", head}
-	}
-	merged, err := gitLine(ctx, env, append([]string{"commit-tree", start, "-m", "start"}, parent...)...)
+	merged, err := gitLine(ctx, env, append([]string{"commit-tree", start, "-m", "start"}, parentOf(head)...)...)
 	if err != nil {
 		return "", err
 	}
 	tree := start
-	for _, tip := range tips {
-		if err := filesFit(ctx, env, most, merged, tip); err != nil {
+	for _, tip := range end.tips {
+		if tip, err = mergeable(ctx, env, head, tip, end.now, most, merged); err != nil {
 			return "", err
-		}
-		if head != "" {
-			if err := filesFit(ctx, env, most, head, tip); err != nil {
-				return "", err
-			}
 		}
 		if tree, err = gitLine(ctx, env, "merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", merged, tip); err != nil {
 			return "", fmt.Errorf("merging in %s: %w", tip, err)
@@ -84,6 +89,33 @@ func withBrought(ctx context.Context, env []string, head, start string, tips []s
 		}
 	}
 	return tree, nil
+}
+
+func parentOf(head string) []string {
+	if head == "" {
+		return nil
+	}
+	return []string{"-p", head}
+}
+
+// mergeable is the commit to merge for a brought tip, once its files are known to fit: the tip, or, when the turn ended on it, its
+// tree as a child of the start's commit, so it merges as a change from where the turn began.
+func mergeable(ctx context.Context, env []string, head, tip, now string, most int64, merged string) (string, error) {
+	var err error
+	if tip == now && head != "" {
+		if tip, err = gitLine(ctx, env, "commit-tree", tip+"^{tree}", "-p", head, "-m", "brought onto the start"); err != nil {
+			return "", err
+		}
+	}
+	for _, from := range []string{merged, head} {
+		if from == "" {
+			continue
+		}
+		if err := filesFit(ctx, env, most, from, tip); err != nil {
+			return "", err
+		}
+	}
+	return tip, nil
 }
 
 // withoutIgnored takes out of the base each file that the end of the turn lacks because the working folder ignores it, and that the
@@ -112,6 +144,50 @@ func withoutIgnored(ctx context.Context, dir task.Dir, env []string, found, base
 		paths.WriteString(path + "\x00")
 	}
 	return treeWith(ctx, dir, env, base, &paths, "update-index", "-z", "--force-remove", "--stdin")
+}
+
+// withUntouchedGitlinks gives the base each nested repository's gitlink as the turn ended, where the turn found it so: a pull
+// moves a gitlink, or adds one, without checking the nested repository out, so the base would otherwise show the turn moving it
+// back or deleting it.
+func withUntouchedGitlinks(ctx context.Context, dir task.Dir, env []string, found, base, after string) (string, error) {
+	differ, err := gitlinkChanges(ctx, env, base, after)
+	if err != nil || len(differ) == 0 {
+		return base, err
+	}
+	byTurn, err := gitlinkChanges(ctx, env, found, after)
+	if err != nil {
+		return "", err
+	}
+	var info bytes.Buffer
+	for path, entry := range differ {
+		if _, touched := byTurn[path]; touched {
+			continue
+		}
+		if strings.Trim(entry.newObject, "0") == "" {
+			fmt.Fprintf(&info, "0 %s\t%s\x00", entry.newObject, path)
+		} else {
+			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, entry.newObject, path)
+		}
+	}
+	if info.Len() == 0 {
+		return base, nil
+	}
+	return treeWith(ctx, dir, env, base, &info, "update-index", "-z", "--index-info")
+}
+
+// gitlinkChanges is each gitlink that differs between two trees, as it is in the second.
+func gitlinkChanges(ctx context.Context, env []string, from, to string) (map[string]rawEntry, error) {
+	raw, err := gitOut(ctx, env, nil, "diff-tree", "-r", "-z", "--no-renames", from, to)
+	if err != nil {
+		return nil, err
+	}
+	changes := map[string]rawEntry{}
+	for _, entry := range rawEntries(raw) {
+		if entry.mode == "160000" || entry.newMode == "160000" {
+			changes[entry.path] = entry
+		}
+	}
+	return changes, nil
 }
 
 // deletedPaths is each path in from that to lacks.

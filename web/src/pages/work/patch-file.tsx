@@ -43,7 +43,7 @@ export function PatchFile({
       ))}
       {file.Binary && (
         <p className="m-0 mt-2 text-muted-foreground">
-          A binary file. The patch names it and does not carry its contents.
+          A binary file, so its contents are not shown here.
         </p>
       )}
       {hunks.length > 0 && (

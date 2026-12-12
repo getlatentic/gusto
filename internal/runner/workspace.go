@@ -151,11 +151,17 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (string, error) {
 		}
 	}
 	env := ownRepository(dir)
-	excluded, err := unsafeNested(ctx, dir, env)
+	nested, gone, err := nestedRepos(ctx, dir, env)
 	if err != nil {
 		return "", err
 	}
-	if _, err := gitOut(ctx, env, nil, append([]string{"-C", dir.WorkingFolder(), "add", "-A", "--", "."}, excluded...)...); err != nil {
+	if err := unstage(ctx, dir, env, gone); err != nil {
+		return "", err
+	}
+	if err := addAllBut(ctx, dir, env, nested); err != nil {
+		return "", err
+	}
+	if err := stageNested(ctx, dir, env, nested, objectLen(head)); err != nil {
 		return "", err
 	}
 	return gitLine(ctx, env, "write-tree")
@@ -176,4 +182,12 @@ func gitWith(at, variable string, args ...string) error {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, output)
 	}
 	return nil
+}
+
+// objectLen is how many hex digits name an object in the repository whose head is head: SHA-256's 64, else SHA-1's 40.
+func objectLen(head string) int {
+	if len(head) == 64 {
+		return 64
+	}
+	return 40
 }

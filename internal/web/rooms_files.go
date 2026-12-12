@@ -93,7 +93,7 @@ func (s *Server) madeByAgents(thread instance.Thread) map[string]bool {
 	made := map[string]bool{}
 	for _, id := range thread.Turns {
 		if record, found := s.index.Get(id); found {
-			for _, name := range changed(record.Dir(s.index.Root())) {
+			for _, name := range s.changed(record.Dir(s.index.Root())) {
 				made[name] = true
 			}
 		}

@@ -30,6 +30,12 @@ export function ChangesLink({
       </span>
       <span className="text-ok">+{changes.Added}</span>
       <span className="text-bad">−{changes.Removed}</span>
+      {changes.LeftOut > 0 && (
+        <span>
+          {changes.LeftOut} more {plural(changes.LeftOut, "file")} left out as
+          brought
+        </span>
+      )}
     </a>
   )
 }

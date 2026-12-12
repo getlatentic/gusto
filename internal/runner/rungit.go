@@ -43,11 +43,19 @@ func gitTo(ctx context.Context, out io.Writer, env []string, input io.Reader, ar
 	command.Stderr = stderr
 	if err := command.Run(); err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("git %s: %w", args[0], ctx.Err())
+			return fmt.Errorf("git %s: %w", subcommand(args), ctx.Err())
 		}
-		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.to.(*bytes.Buffer).String()))
+		return fmt.Errorf("git %s: %w: %s", subcommand(args), err, strings.TrimSpace(stderr.to.(*bytes.Buffer).String()))
 	}
 	return nil
+}
+
+// subcommand is the git command the arguments run, past a leading -C and its folder.
+func subcommand(args []string) string {
+	if len(args) > 2 && args[0] == "-C" {
+		return args[2]
+	}
+	return args[0]
 }
 
 // gitLine is the first line git printed.

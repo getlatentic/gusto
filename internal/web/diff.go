@@ -17,7 +17,9 @@ const (
 // diffFile is one file's section of a patch: the header git writes about it,
 // then its hunks.
 type diffFile struct {
-	Name    string
+	Name string
+	// From is where git says a renamed file came from: a path the patch deletes, though no section of it is named so.
+	From    string
 	Meta    []string
 	Binary  bool
 	Deleted bool
@@ -143,6 +145,9 @@ func (r *diffReader) metaLine(line string) {
 		file.Binary = true
 		file.Meta = append(file.Meta, line)
 		r.inBinary = true
+	case strings.HasPrefix(line, "rename from "):
+		file.From = stripSide(unquote(strings.TrimPrefix(line, "rename from ")))
+		file.Meta = append(file.Meta, line)
 	case strings.HasPrefix(line, "deleted file mode "):
 		file.Deleted = true
 		file.Meta = append(file.Meta, line)

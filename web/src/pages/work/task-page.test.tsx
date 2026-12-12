@@ -225,7 +225,7 @@ describe("a task's page", () => {
     expect(html.textContent).toContain("+1−1")
     fireEvent.click(within(logo).getByRole("button"))
     expect(logo.textContent).toContain(
-      "A binary file. The patch names it and does not carry its contents."
+      "A binary file, so its contents are not shown here."
     )
   })
 

@@ -1,8 +1,10 @@
 package ship
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -73,12 +75,34 @@ func checks(dir task.Dir) (record.Verdict, error) {
 }
 
 func carriesChange(dir task.Dir) error {
-	patch, err := os.ReadFile(dir.OutFile("diff.patch"))
+	patch, err := os.Open(dir.OutFile("diff.patch"))
 	if err != nil {
 		return fmt.Errorf("%w: the task left no patch: %w", ErrRefused, err)
 	}
-	if len(strings.TrimSpace(string(patch))) == 0 {
+	defer patch.Close()
+	empty, err := blank(patch)
+	if err != nil {
+		return fmt.Errorf("%w: the patch cannot be read: %w", ErrRefused, err)
+	}
+	if empty {
 		return fmt.Errorf("%w: the patch is empty, so there is nothing to open a pull request for", ErrRefused)
 	}
 	return nil
+}
+
+// blank says whether a reader holds only white space, reading no further than its first other byte.
+func blank(r io.Reader) (bool, error) {
+	chunk := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(chunk)
+		if len(bytes.TrimSpace(chunk[:n])) > 0 {
+			return false, nil
+		}
+		if err == io.EOF {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 }
