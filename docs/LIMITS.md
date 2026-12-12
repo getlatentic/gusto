@@ -27,7 +27,11 @@ The task's page and its Activity line say what holds it, and where it stands in 
 | The team platform already has 2 running, the most a team may run at once | the team limit |
 | Every runner is busy: 2 of 2 | every worker is on a task |
 | Waiting for this agent to finish its last message | a turn of the same conversation is running |
+| Waiting for this agent to finish a reply in another conversation | the agent is replying in another of its conversations: one agent writes one reply at a time across them |
+| Waiting for this agent to finish a task | a task given to the agent's instance is running |
+| Waiting for this agent to finish a reply in a conversation | for a task given to an instance: a turn of one of its conversations is running |
 | Waiting for Ada to finish the message before this one | a turn of the same agent in a room is running. The room's other agents run beside it ([ROOM-WORK.md](ROOM-WORK.md)) |
+| Waiting for Ada to finish a reply in another conversation | the same agent is replying in another conversation of the room |
 
 ## A quota for the whole server
 

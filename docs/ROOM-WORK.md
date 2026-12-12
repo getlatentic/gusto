@@ -114,7 +114,7 @@ One merge changes the room's folder at a time. It takes the changed files of one
 
 ## Waiting
 
-The queue keeps turns apart by *lane*, not by room. A room's agent keeps one conversation and one memory, so its own turns go one at a time, in the order they were asked. Two agents of a room are two lanes and run beside each other. The lane of a turn that is not a room's is its conversation, as before.
+The queue keeps turns apart by *lane*, not by room. A room's agent keeps one conversation and one memory, so its own turns go one at a time, in the order they were asked. Two agents of a room are two lanes and run beside each other. The lane of a turn that is not a room's is its instance: the agent's conversations and the tasks given to it share one lane, so it works on one of them at a time.
 
 A turn that has not started says so, and says what holds it:
 

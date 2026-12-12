@@ -13,7 +13,10 @@ func (s *Server) waiting(id string) string {
 	if !queued {
 		return ""
 	}
-	if doing := s.agentDoing(id); wait.Reason == tasks.AgentBusy && doing != "" {
+	if wait.Reason != tasks.AgentBusy {
+		return waitWords(wait)
+	}
+	if doing := s.agentDoing(id); doing != "" {
 		return fmt.Sprintf("Waiting for this agent to finish %s. Number %d in line.", doing, wait.Position)
 	}
 	return waitWords(wait)
@@ -24,7 +27,7 @@ func (s *Server) waiting(id string) string {
 // the instance is in no conversation.
 func (s *Server) agentDoing(id string) string {
 	record, found := s.index.Get(id)
-	if !found {
+	if !found || record.Lane() == "" {
 		return ""
 	}
 	for _, other := range s.index.Unfinished(record.Lane()) {
