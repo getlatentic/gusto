@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/getlatentic/gusto/internal/repoaccess"
 	"github.com/getlatentic/gusto/pkg/task"
@@ -51,35 +52,46 @@ func Fill(spec task.Spec, dir task.Dir) error {
 	return git(dir.WorkingFolder(), "checkout", "--quiet", spec.Ref)
 }
 
-// Snapshot is the working folder as a git tree, before the agent touches it. A
-// turn in a conversation works in a folder earlier turns already changed, and
-// what this turn changed is the difference from here, not from the folder's
-// first commit.
+// Snapshot is the working folder as a git tree, before the agent touches it, with the commit its own repository is on. A
+// turn in a conversation works in a folder earlier turns already changed, and what this turn changed is the difference from
+// here, not from the folder's first commit.
 //
 // The trees are made in a repository of the runner's own, with the working folder as
 // its working tree. A workspace's own .git is the agent's to write, and git runs
 // the programs its configuration names (a filter, an fsmonitor) when it stages
 // files; the runner is root, so staging with the agent's configuration would
 // hand the agent root in the box during the one step that writes the record.
-func Snapshot(dir task.Dir) (string, error) {
-	return treeOf(dir)
+func Snapshot(dir task.Dir) (Start, error) {
+	at := time.Now()
+	tree, err := treeOf(dir)
+	if err != nil {
+		return Start{}, err
+	}
+	return Start{Tree: tree, Head: headOf(dir.WorkingFolder()).commit, At: at}, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
 // removed or edited, new ones with their contents.
-func Diff(dir task.Dir, before string) error {
+func Diff(dir task.Dir, before Start) error {
 	defer os.RemoveAll(objectsOf(dir))
 	after, err := treeOf(dir)
 	if err != nil {
 		return err
 	}
-	command := exec.Command("git", "diff", before, after)
-	command.Env = ownRepository(dir)
-	patch, err := command.Output()
+	if err := writePatch(dir, "diff.patch", ownRepository(dir), before.Tree, after); err != nil {
+		return err
+	}
+	writeOwnPatch(dir, before, after)
+	return nil
+}
+
+// writePatch writes the difference between two trees to a file of the record.
+func writePatch(dir task.Dir, name string, env []string, from, to string) error {
+	patch, err := gitOut(env, nil, "diff", from, to)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dir.OutFile("diff.patch"), patch, 0o644)
+	return os.WriteFile(dir.OutFile(name), patch, 0o644)
 }
 
 // objectsOf is where a task's trees are kept while it runs, outside the task

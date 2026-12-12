@@ -72,7 +72,7 @@ type outside struct {
 	adapter  harness.Adapter
 	digest   string
 	endpoint string
-	before   string
+	before   Start
 }
 
 // prepareOutside readies a run in a box: what the box cannot carry and a model the run may not reach are refused by name before

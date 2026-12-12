@@ -93,7 +93,7 @@ type inside struct {
 	digest   string
 	endpoint string
 	// before is the working folder as the agent was given it, which its changes are diffed against.
-	before string
+	before Start
 }
 
 // prepareInside readies a run: the agent's adapter, in the home it is given, admitted to the model it names, and the working folder
