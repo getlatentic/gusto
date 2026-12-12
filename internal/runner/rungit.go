@@ -58,10 +58,11 @@ func subcommand(args []string) string {
 	return args[0]
 }
 
-// gitLine is the first line git printed.
+// gitLine is the first line git printed, read from no more than the first mostRecord bytes it printed.
 func gitLine(ctx context.Context, env []string, args ...string) (string, error) {
-	output, err := gitOut(ctx, env, nil, args...)
-	line, _, _ := strings.Cut(string(output), "\n")
+	var output bytes.Buffer
+	err := gitTo(ctx, &cappedWriter{to: &output, left: mostRecord, quiet: true}, env, nil, args...)
+	line, _, _ := strings.Cut(output.String(), "\n")
 	return strings.TrimSpace(line), err
 }
 

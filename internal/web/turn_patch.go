@@ -33,53 +33,72 @@ func summarizePatch(dir task.Dir, name string) patchSummary {
 	}
 	defer file.Close()
 	reader := diffReader{counting: true}
-	var sections []hash.Hash
+	// One section is read and hashed at a time; when the next starts, it is added to the summary, so what is held grows by little
+	// more than a name a file.
+	summing := newSummary()
+	section := sha256.New()
 	eachLine(bufio.NewReaderSize(file, 64<<10), func(start []byte) io.Writer {
 		reader.read(string(start))
-		for len(sections) < len(reader.files) {
-			sections = append(sections, sha256.New())
+		if len(reader.files) == 2 {
+			summing.add(reader.files[0], section)
+			reader.files = append(reader.files[:0], reader.files[1])
 		}
-		if len(sections) == 0 {
+		if len(reader.files) == 0 {
 			return nil
 		}
-		return sections[len(sections)-1]
+		return section
 	})
-	return summaryOf(reader.files, sections)
+	if len(reader.files) > 0 {
+		summing.add(reader.files[0], section)
+	}
+	return summing.done()
 }
 
-// summaryOf sums up a patch's sections, sections holding a hash of each one's bytes. A path is named once, by the name its section
-// ends with, and is deleted only when its last section deletes it. A path git lists twice, as a link that became a file, is hashed
-// as both its sections in order.
-func summaryOf(files []diffFile, sections []hash.Hash) patchSummary {
-	summary := patchSummary{sums: map[string][sha256.Size]byte{}}
-	deleted := map[string]bool{}
-	hashes := map[string]hash.Hash{}
-	for at, each := range files {
-		if hashes[each.Name] == nil {
-			hashes[each.Name] = sha256.New()
-		}
-		if at < len(sections) {
-			hashes[each.Name].Write(sections[at].Sum(nil))
-		}
-		if _, seen := deleted[each.Name]; !seen {
-			summary.Names = append(summary.Names, each.Name)
-		}
-		deleted[each.Name] = each.Deleted
-		if each.From != "" {
-			summary.Sources = append(summary.Sources, each.From)
-		}
-		summary.Added += each.Added
-		summary.Removed += each.Removed
+// summaryBuilder sums up a patch's sections as they are read. A path is named once, by the name its section ends with, and is
+// deleted only when its last section deletes it. A path git lists twice, as a link that became a file, is summed as the hash of
+// both its sections' sums in order.
+type summaryBuilder struct {
+	summary patchSummary
+	deleted map[string]bool
+	sum     []byte
+}
+
+func newSummary() *summaryBuilder {
+	return &summaryBuilder{summary: patchSummary{sums: map[string][sha256.Size]byte{}}, deleted: map[string]bool{},
+		sum: make([]byte, 0, sha256.Size)}
+}
+
+// add adds a section read, the hash of its bytes taken from section, which is then ready for the next.
+func (b *summaryBuilder) add(file diffFile, section hash.Hash) {
+	sum := [sha256.Size]byte(section.Sum(b.sum[:0]))
+	section.Reset()
+	earlier, seen := b.summary.sums[file.Name]
+	if seen {
+		sum = sha256.Sum256(append(earlier[:], sum[:]...))
+	} else {
+		b.summary.Names = append(b.summary.Names, file.Name)
 	}
-	for _, name := range summary.Names {
-		if deleted[name] {
-			summary.Deleted = append(summary.Deleted, name)
-		}
-		var sum [sha256.Size]byte
-		copy(sum[:], hashes[name].Sum(nil))
-		summary.sums[name] = sum
+	b.summary.sums[file.Name] = sum
+	// Most sections delete nothing, so only the paths deleted are kept: a path's last section says whether it is.
+	if file.Deleted {
+		b.deleted[file.Name] = true
+	} else if seen {
+		delete(b.deleted, file.Name)
 	}
-	return summary
+	if file.From != "" {
+		b.summary.Sources = append(b.summary.Sources, file.From)
+	}
+	b.summary.Added += file.Added
+	b.summary.Removed += file.Removed
+}
+
+func (b *summaryBuilder) done() patchSummary {
+	for _, name := range b.summary.Names {
+		if b.deleted[name] {
+			b.summary.Deleted = append(b.summary.Deleted, name)
+		}
+	}
+	return b.summary
 }
 
 // eachLine gives see the start of each line, without its line ending, which is all that says what the line is, and writes the

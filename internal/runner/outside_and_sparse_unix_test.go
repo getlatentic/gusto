@@ -4,7 +4,6 @@ package runner_test
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"os"
 	"os/exec"
@@ -14,8 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/getlatentic/gusto/pkg/task"
 
 	"github.com/getlatentic/gusto/internal/runner"
 )
@@ -118,7 +115,7 @@ func TestNestedRepositoryUnderAColonFolderSnapshots(t *testing.T) {
 	write(t, filepath.Join(sub, "a"), "1\n")
 	gitIn(t, sub, "", "add", "a")
 	gitIn(t, sub, "", "commit", "--quiet", "-m", "1")
-	t.Cleanup(func() { review7RemoveTrees(t, dir) })
+	t.Cleanup(func() { removeTrees(t, dir) })
 	if _, err := runner.Snapshot(dir); err != nil {
 		t.Fatalf("the snapshot fails on a nested repository under a folder named \":(odd)\": %v", err)
 	}
@@ -361,12 +358,4 @@ func TestALongPathInABroughtTreeIsNotReadWhole(t *testing.T) {
 	if allocated > 1<<30 || took > 30*time.Second {
 		t.Errorf("one 64 MB path in a brought tree took %s and %d MB of the runner's memory", took, allocated>>20)
 	}
-}
-
-// review7RemoveTrees removes the runner's repository a test that never reaches Diff leaves in the temporary folder.
-func review7RemoveTrees(t *testing.T, dir task.Dir) {
-	path, err := filepath.Abs(dir.Path())
-	must(t, err)
-	sum := sha256.Sum256([]byte(path))
-	os.RemoveAll(filepath.Join(os.TempDir(), "gusto-trees-"+hex.EncodeToString(sum[:8])))
 }

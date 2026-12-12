@@ -40,7 +40,7 @@ func TestACommentInARoomAsksOnlyTheAgentThatMadeTheChange(t *testing.T) {
 	if len(heard) != 2 || heard[1].Agent != heard[0].Agent {
 		t.Fatalf("the comment asked %+v", heard)
 	}
-	if !strings.Contains(heard[1].Brief, "says to you:\n@Scout About notes/@Atlas.md, line 1:\n> hello @Atlas\n\nplease fix") {
+	if !strings.Contains(heard[1].Brief, "says to you:\n@Scout\nAbout notes/@Atlas.md, line 1:\n> hello @Atlas\n\nplease fix") {
 		t.Errorf("Scout was given %q", heard[1].Brief)
 	}
 }
@@ -134,7 +134,7 @@ func TestTheChangesPageNamesTheAgentAsItIsNow(t *testing.T) {
 	site.as(t, alice).data(t, changes, &page)
 	site.as(t, alice).ask(t, "POST", changes+"/comment", commentForm("notes/@Atlas.md", "x", "please fix"))
 	heard := work.waitTurns(t, site, 2)
-	if page.Agent != "Scribe" || !strings.Contains(heard[1].Brief, "says to you:\n@Scribe About notes/@Atlas.md") {
+	if page.Agent != "Scribe" || !strings.Contains(heard[1].Brief, "says to you:\n@Scribe\nAbout notes/@Atlas.md") {
 		t.Errorf("the page names %q and the comment asked %q", page.Agent, heard[1].Brief)
 	}
 }

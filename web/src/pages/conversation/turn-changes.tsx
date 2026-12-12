@@ -9,7 +9,7 @@ import { sendForm } from "@/lib/forms"
 import { Summary } from "@/pages/conversation/changes-summary"
 import type { ChangesData } from "@/pages/conversation/types"
 import { CutNote } from "@/pages/work/cut-note"
-import { PatchFile } from "@/pages/work/patch-file"
+import { lineWords, PatchFile } from "@/pages/work/patch-file"
 import type { LineComments } from "@/pages/work/patch-file"
 import type { DiffLine } from "@/pages/work/types"
 
@@ -165,12 +165,6 @@ function Changes({
 }
 
 // CommentBox is what the person says about a line, sent to the agent as a message quoting the file and the line.
-function lineWords(line: DiffLine): string {
-  return line.Kind === "removed"
-    ? `removed line ${line.Old}`
-    : `line ${line.New}`
-}
-
 function CommentBox({
   page,
   target,

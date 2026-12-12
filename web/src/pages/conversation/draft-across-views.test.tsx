@@ -68,7 +68,9 @@ describe("a comment draft", () => {
       }
     )
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go added line 2",
+      })
     )
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "is this from the pull?" },
@@ -82,7 +84,9 @@ describe("a comment draft", () => {
       })
     )
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go added line 2",
+      })
     )
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
       "is this from the pull?"

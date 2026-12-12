@@ -88,16 +88,22 @@ describe("a comment draft beside the conversation", () => {
       }
     )
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go added line 2",
+      })
     )
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "is this right?" },
     })
     fireEvent.click(screen.getByRole("tab", { name: "Changes: second" }))
-    await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+    await screen.findByRole("button", {
+      name: "Comment on hello.go added line 2",
+    })
     fireEvent.click(screen.getByRole("tab", { name: "Changes: first" }))
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go added line 2",
+      })
     )
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
       "is this right?"

@@ -51,6 +51,14 @@ export function PatchFile({
       {hunks.length > 0 && (
         <div className="mt-2 overflow-x-auto rounded-sm border">
           <table className="w-full font-mono text-xs leading-[1.55]">
+            <thead className="sr-only">
+              <tr>
+                <th scope="col">Line before</th>
+                <th scope="col">Line after</th>
+                {comments && <th scope="col">Comment</th>}
+                <th scope="col">Text</th>
+              </tr>
+            </thead>
             <tbody>
               {hunks.map((hunk, at) => (
                 <HunkRows
@@ -66,6 +74,13 @@ export function PatchFile({
       )}
     </Disclosure>
   )
+}
+
+// lineWords names a line of a diff as a person hears it read: what happened to it, and its number on the side it is on.
+export function lineWords(line: DiffLine): string {
+  if (line.Kind === "removed") return `removed line ${line.Old}`
+  if (line.Kind === "added") return `added line ${line.New}`
+  return `unchanged line ${line.New}`
 }
 
 const number =
@@ -118,7 +133,6 @@ function LineRow({
   columns: number
   comments?: LineComments
 }) {
-  const where = line.Kind === "removed" ? line.Old : line.New
   return (
     <>
       <tr
@@ -136,7 +150,7 @@ function LineRow({
             {line.Kind !== "note" && (
               <button
                 type="button"
-                aria-label={`Comment on ${comments.file} ${line.Kind === "removed" ? "removed " : ""}line ${where}`}
+                aria-label={`Comment on ${comments.file} ${lineWords(line)}`}
                 title="Comment on this line"
                 className="grid size-5 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-subtle opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 [&>svg]:size-3.5 [@media(hover:none)]:opacity-100"
                 data-comment={lineKey}
@@ -147,7 +161,12 @@ function LineRow({
             )}
           </td>
         )}
-        <td className={code}>{line.Text}</td>
+        <td className={code}>
+          {(line.Kind === "added" || line.Kind === "removed") && (
+            <span className="sr-only">{line.Kind}: </span>
+          )}
+          {line.Text}
+        </td>
       </tr>
       {comments && comments.open === lineKey && (
         <tr>

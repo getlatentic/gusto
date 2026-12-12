@@ -211,13 +211,13 @@ describe("a task's page", () => {
     const [html, logo] = within(patch).getAllByTestId("patch-file")
     fireEvent.click(within(html).getByRole("button"))
     expect(html.querySelector("b, p, script")).toBeNull()
-    const rows = [...html.querySelectorAll("tr")].map((row) =>
+    const rows = [...html.querySelectorAll("tbody tr")].map((row) =>
       [...row.cells].map((cell) => cell.textContent)
     )
     expect(rows).toEqual([
       ["", "", "@@ -1 +1 @@"],
-      ["1", "", "<p>old</p>"],
-      ["", "1", "<script>alert('diff')</script>"],
+      ["1", "", "removed: <p>old</p>"],
+      ["", "1", "added: <script>alert('diff')</script>"],
     ])
     expect(html.querySelector('[data-kind="removed"]')!.className).toContain(
       "bg-bad-wash"

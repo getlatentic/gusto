@@ -172,7 +172,9 @@ describe("a turn's changes", () => {
       { [href]: own, [wholeHref]: everything }
     )
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go added line 2",
+      })
     )
     fireEvent.click(
       screen.getByRole("button", { name: "Show everything that changed" })
@@ -217,11 +219,13 @@ describe("a turn's changes", () => {
   it("close the box on Escape and give focus back to the line", async () => {
     draw(changesOf())
     const opener = await screen.findByRole("button", {
-      name: "Comment on hello.go line 2",
+      name: "Comment on hello.go added line 2",
     })
     fireEvent.click(opener)
     fireEvent.keyDown(
-      screen.getByRole("textbox", { name: "Tell Ada about hello.go line 2" }),
+      screen.getByRole("textbox", {
+        name: "Tell Ada about hello.go added line 2",
+      }),
       { key: "Escape" }
     )
     expect(screen.queryByRole("textbox")).toBeNull()
@@ -231,11 +235,15 @@ describe("a turn's changes", () => {
   it("say why the server refused a comment, and not that it was sent", async () => {
     const { onSent } = draw(changesOf())
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go added line 2",
+      })
     )
     answerSay("/instances/p1/threads/1?refused=the+room+is+archived")
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Tell Ada about hello.go line 2" }),
+      screen.getByRole("textbox", {
+        name: "Tell Ada about hello.go added line 2",
+      }),
       { target: { value: "nice" } }
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
@@ -255,7 +263,7 @@ describe("a turn's changes", () => {
     fireEvent.click(
       (
         await screen.findAllByRole("button", {
-          name: "Comment on hello.go line 1",
+          name: "Comment on hello.go unchanged line 1",
         })
       )[0]
     )

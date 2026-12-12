@@ -9,8 +9,8 @@ import (
 )
 
 // mostRecord is the longest NUL-ended record the runner takes from git: a path, with what git writes beside it. A file system
-// allows a few thousand bytes of path, and a tree object any number, so a longer one is a tree made to be read slowly.
-const mostRecord = 64 << 10
+// allows 4096 bytes of path, and a tree object any number, so a longer one is a tree made to be read slowly or held large.
+const mostRecord = 8 << 10
 
 var errLongRecord = errors.New("git wrote a path longer than the runner reads")
 

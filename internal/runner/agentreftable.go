@@ -145,7 +145,7 @@ func writeTableRepo(scratch, format string) error {
 }
 
 func tableEnv(scratch string) []string {
-	return withVars(os.Environ(), "GIT_DIR="+scratch, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0")
+	return withVars(os.Environ(), append(noConfig(), "GIT_DIR="+scratch, "GIT_TERMINAL_PROMPT=0")...)
 }
 
 // listTable lists the refs of the reftable copied into scratch, in a repository of the runner's around it.

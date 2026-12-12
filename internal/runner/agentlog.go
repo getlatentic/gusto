@@ -64,3 +64,29 @@ func (a agentRepo) mergeHeads() []string {
 	}
 	return heads
 }
+
+// squashHeads is each commit a squash merge not yet committed is taking in: git writes them to SQUASH_MSG, and no MERGE_HEAD.
+func (a agentRepo) squashHeads() []string {
+	text, ok := a.readPlain("SQUASH_MSG", mostRefsFile)
+	if !ok {
+		return nil
+	}
+	return squashedCommits(string(text))
+}
+
+// squashedPreface is how git begins the message of a squash merge, which lists each commit it took in.
+const squashedPreface = "Squashed commit of the following:"
+
+// squashedCommits is each commit a squash merge's message lists, as git writes it: a line "commit" and the commit's name.
+func squashedCommits(message string) []string {
+	if !strings.HasPrefix(strings.TrimSpace(message), squashedPreface) {
+		return nil
+	}
+	var commits []string
+	for _, line := range strings.Split(message, "\n") {
+		if name, found := strings.CutPrefix(line, "commit "); found && objectName(strings.TrimSpace(name)) != "" {
+			commits = append(commits, strings.TrimSpace(name))
+		}
+	}
+	return commits
+}

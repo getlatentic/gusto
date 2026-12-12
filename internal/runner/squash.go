@@ -1,0 +1,39 @@
+package runner
+
+import "context"
+
+// squashedIn is each of the candidates, commits the last fetch named, whose changes the head already holds though it does not reach
+// them: a squash merge, which leaves a commit of the agent's with one parent and, once committed, nothing else that names what it
+// took in. Each is merged into the head as git merges, its files checked to fit first, and counts when that changes nothing.
+func squashedIn(ctx context.Context, g turnGit, head string, candidates []string) []string {
+	if len(candidates) > mostTips {
+		return nil
+	}
+	headTree, err := gitLine(ctx, g.env, "rev-parse", "--verify", "-q", head+"^{tree}")
+	if err != nil {
+		return nil
+	}
+	var squashed []string
+	for _, candidate := range candidates {
+		if alreadyHolds(ctx, g, head, headTree, candidate) {
+			squashed = append(squashed, candidate)
+		}
+	}
+	return squashed
+}
+
+// alreadyHolds says whether merging a commit the head does not reach into the head leaves the head's tree as it is.
+func alreadyHolds(ctx context.Context, g turnGit, head, headTree, candidate string) bool {
+	if _, err := gitOut(ctx, g.env, nil, "merge-base", "--is-ancestor", candidate, head); err == nil {
+		return false
+	}
+	bases, err := mergeBases(ctx, g, head, candidate)
+	if err != nil || len(bases) != 1 {
+		return false
+	}
+	if g.filesFit(ctx, bases[0], candidate) != nil || g.filesFit(ctx, bases[0], head) != nil {
+		return false
+	}
+	merged, err := gitLine(ctx, g.env, "merge-tree", "--write-tree", "--no-messages", head, candidate)
+	return err == nil && merged == headTree
+}

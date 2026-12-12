@@ -1,6 +1,9 @@
 package runner_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +38,7 @@ func upstreamAndClone(t *testing.T) (string, task.Dir) {
 	gitIn(t, upstream, "2026-01-01T00:00:00Z", "add", "-A")
 	gitIn(t, upstream, "2026-01-01T00:00:00Z", "commit", "--quiet", "-m", "first")
 	dir := task.Dir(t.TempDir())
+	t.Cleanup(func() { removeTrees(t, dir) })
 	if err := dir.Make(); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +47,14 @@ func upstreamAndClone(t *testing.T) (string, task.Dir) {
 	}
 	gitIn(t, filepath.Dir(dir.WorkingFolder()), "", "clone", "--quiet", "--no-hardlinks", upstream, filepath.Base(dir.WorkingFolder()))
 	return upstream, dir
+}
+
+// removeTrees removes the runner's repository a test leaves when it never reaches Diff in the temporary folder.
+func removeTrees(t *testing.T, dir task.Dir) {
+	path, err := filepath.Abs(dir.Path())
+	must(t, err)
+	sum := sha256.Sum256([]byte(path))
+	os.RemoveAll(filepath.Join(os.TempDir(), fmt.Sprintf("gusto-runner-%d", os.Getuid()), "trees-"+hex.EncodeToString(sum[:8])))
 }
 
 // upstreamMoves is somebody else's work landing upstream before the turn began.

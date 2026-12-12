@@ -152,7 +152,10 @@ func TestARenamedFilesOldNameIsNamedAsLeftOut(t *testing.T) {
 func TestALinkThatBecameAFileIsOneFileNotDeleted(t *testing.T) {
 	patch := "diff --git a/run.sh b/run.sh\ndeleted file mode 120000\n--- a/run.sh\n+++ /dev/null\n@@ -1 +0,0 @@\n-target\n" +
 		"diff --git a/run.sh b/run.sh\nnew file mode 100644\n--- /dev/null\n+++ b/run.sh\n@@ -0,0 +1 @@\n+echo hi\n"
-	summary := summaryOf(parseDiff(patch), nil)
+	dir := task.Dir(t.TempDir())
+	os.MkdirAll(dir.Out(), 0o755)
+	os.WriteFile(dir.OutFile("diff.patch"), []byte(patch), 0o644)
+	summary := summarizePatch(dir, "diff.patch")
 	if len(summary.Names) != 1 || len(summary.Deleted) != 0 {
 		t.Errorf("the summary is %+v", summary)
 	}

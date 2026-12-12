@@ -60,7 +60,7 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 	defer repo.close()
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
-	now, merging := repo.head(ctx), repo.mergeHeads()
+	now, merging := repo.head(ctx), append(repo.mergeHeads(), repo.squashHeads()...)
 	if now == "" || now == before.Head && len(merging) == 0 {
 		return
 	}
@@ -80,8 +80,8 @@ type ownEnd struct {
 
 // ownPatch writes OwnPatch: the difference from what the turn found, with what was brought merged in, to how it ended.
 func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, end ownEnd) error {
-	env, tips, err := broughtTips(ctx, dir, repo, before, end.heads)
-	if err != nil || len(tips) == 0 {
+	env, fetched, err := borrowObjects(ctx, dir, repo, before)
+	if err != nil {
 		return err
 	}
 	files, err := indexEntries(dir)
@@ -90,6 +90,11 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	}
 	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo,
 		hashLen: len(end.heads[0]) / 2}
+	heads := append(slices.Clip(end.heads), squashedIn(ctx, g, end.heads[0], repo.fetchHeads())...)
+	tips, err := broughtTips(ctx, env, before, heads, fetched)
+	if err != nil || len(tips) == 0 {
+		return err
+	}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, after: end.after})
 	if err != nil {
 		return err
@@ -102,8 +107,9 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	return writePatch(ctx, dir, OwnPatch, env, 2*end.whole+1<<20, base, end.after)
 }
 
-// broughtTips is the environment that reads the agent's objects, and the ends of what the turn brought, none when it brought nothing.
-func broughtTips(ctx context.Context, dir task.Dir, repo agentRepo, before Start, heads []string) ([]string, []string, error) {
+// borrowObjects is the environment in which the runner's git reads the agent's objects, once it has checked they are all the
+// agent's own, and each commit a fetch, pull or merge since the turn began left a name for.
+func borrowObjects(ctx context.Context, dir task.Dir, repo agentRepo, before Start) ([]string, []string, error) {
 	objects, own := repo.objects(ctx)
 	if !own {
 		return nil, nil, errors.New("the repository's objects are not all its own")
@@ -113,18 +119,20 @@ func broughtTips(ctx context.Context, dir task.Dir, repo agentRepo, before Start
 	}
 	env := withVars(ownObjects(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
 	fetched, err := fetchedOrPulled(ctx, env, repo, before.At, objects)
-	if err != nil {
-		return nil, nil, err
-	}
+	return env, fetched, err
+}
+
+// broughtTips is the ends of what the heads took in that was brought: at most mostTips of them.
+func broughtTips(ctx context.Context, env []string, before Start, heads, fetched []string) ([]string, error) {
 	brought, err := broughtCommits(ctx, env, before, heads, fetched)
 	if err != nil || len(brought) == 0 {
-		return env, nil, err
+		return nil, err
 	}
 	tips := tipsOf(brought)
 	if len(tips) > mostTips {
-		return nil, nil, fmt.Errorf("what was brought ends at %d commits, more than %d", len(tips), mostTips)
+		return nil, fmt.Errorf("what was brought ends at %d commits, more than %d", len(tips), mostTips)
 	}
-	return env, tips, nil
+	return tips, nil
 }
 
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.

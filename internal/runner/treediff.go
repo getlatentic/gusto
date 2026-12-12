@@ -109,11 +109,16 @@ func (g turnGit) filesFit(ctx context.Context, from, to string) error {
 // ended by NUL. Past most entries it takes no more, and git, its output refused, stops.
 type rawRecords struct {
 	nulSplitter
-	most    int
+	most int
+	// held is the bytes of path held, at most most*mostAveragePath, so many long paths cost no more than many short ones may.
+	held    int
 	over    bool
 	meta    string
 	entries []rawEntry
 }
+
+// mostAveragePath is how long the paths of a listing may be on average, many times what real trees hold.
+const mostAveragePath = 256
 
 func newRawRecords(most int) *rawRecords {
 	records := &rawRecords{most: most}
@@ -131,9 +136,10 @@ func (r *rawRecords) field(field string) error {
 	if len(meta) != 5 {
 		return nil
 	}
-	if len(r.entries) >= r.most {
+	r.held += len(field)
+	if len(r.entries) >= r.most || r.held > r.most*mostAveragePath {
 		r.over = true
-		return fmt.Errorf("more than %d paths", r.most)
+		return fmt.Errorf("more than %d paths, or %d bytes of them", r.most, r.most*mostAveragePath)
 	}
 	r.entries = append(r.entries, rawEntry{mode: meta[0], object: meta[2], newMode: meta[1], newObject: meta[3], path: field})
 	return nil

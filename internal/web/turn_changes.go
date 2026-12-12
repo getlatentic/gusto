@@ -47,7 +47,9 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	if !found {
 		return nil, failed{http.StatusNotFound, "there is no such turn"}
 	}
-	held, _ := s.instances.Get(record.Instance)
+	// The conversation is the one the turn was found in, as the path names it: a turn from before conversations had threads names
+	// none of its own.
+	held, _ := s.instances.Get(r.PathValue("id"))
 	dir := record.Dir(s.index.Root())
 	agent, unasked := s.changesAgent(held, record)
 	split := dir.PlainOut(runner.OwnPatch)
@@ -61,7 +63,7 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	if own {
 		left, mixed = againstWhole(shown, s.patches.summary(dir, "diff.patch"))
 	}
-	page := map[string]any{"Turn": record.ID, "Said": record.Brief, "Conversation": "/instances/" + record.Instance + "/threads/" + record.Thread,
+	page := map[string]any{"Turn": record.ID, "Said": record.Brief, "Conversation": "/instances/" + held.ID + "/threads/" + r.PathValue("thread"),
 		"Room": held.Room, "Agent": agent, "Unasked": unasked, "Done": record.State.Done(), "Split": split, "Own": own,
 		"Files": len(shown.Names), "LeftOut": left[:min(len(left), mostLeftOut)], "LeftOutCount": len(left),
 		"AlsoBrought": mixed[:min(len(mixed), mostLeftOut)], "AlsoBroughtCount": len(mixed), "Patch": nil}

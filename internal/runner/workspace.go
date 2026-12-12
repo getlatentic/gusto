@@ -67,6 +67,9 @@ func Snapshot(dir task.Dir) (Start, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
 	// A snapshot starts the runner's repository afresh, so nothing a run that failed before its Diff left is taken up.
+	if err := makeRunnerTemp(); err != nil {
+		return Start{}, err
+	}
 	if err := os.RemoveAll(objectsOf(dir)); err != nil {
 		return Start{}, err
 	}
@@ -152,15 +155,22 @@ func ownRepository(dir task.Dir) []string {
 // git opens a nested repository of the working folder when it merges a change to it, and reads that repository's configuration,
 // which is the agent's.
 func ownObjects(dir task.Dir) []string {
-	return append(os.Environ(),
+	return withVars(os.Environ(), append(noConfig(),
 		"GIT_DIR="+objectsOf(dir),
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "index"),
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1",
-	)
+	)...)
+}
+
+// noConfig keeps git from reading any configuration but the repository's: no system or user file, and not the ignore and
+// attributes files git reads from the home by default, which is the agent's, where a FIFO would hold git and a pattern would
+// hide the agent's files from the record.
+func noConfig() []string {
+	return []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=core.excludesFile", "GIT_CONFIG_VALUE_0=" + os.DevNull,
+		"GIT_CONFIG_KEY_1=core.attributesFile", "GIT_CONFIG_VALUE_1=" + os.DevNull}
 }
 
 func workingFolderOf(dir task.Dir) string {
@@ -185,7 +195,8 @@ func makeOwnRepository(ctx context.Context, dir task.Dir, head string) error {
 	if len(head) == 64 {
 		format = "--object-format=sha256"
 	}
-	_, err := gitOut(ctx, nil, nil, "init", "--quiet", "--bare", format, objectsOf(dir))
+	// No configuration and no template: the home is the agent's, and a template's configuration would become the runner's.
+	_, err := gitOut(ctx, withVars(os.Environ(), noConfig()...), nil, "init", "--quiet", "--bare", "--template=", format, objectsOf(dir))
 	return err
 }
 

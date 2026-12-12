@@ -214,11 +214,19 @@ func (a agentRepo) fetched(ctx context.Context) []string {
 	} else {
 		objects = firstRefs(append(a.looseRefs(ctx, "refs/remotes"), a.packedRefs()...), "refs/remotes/")
 	}
-	if text, ok := a.readPlain("FETCH_HEAD", mostRefsFile); ok {
-		for _, line := range strings.Split(string(text), "\n") {
-			if object := objectName(strings.SplitN(line, "\t", 2)[0]); object != "" {
-				objects = append(objects, object)
-			}
+	return append(objects, a.fetchHeads()...)
+}
+
+// fetchHeads is each commit the last fetch wrote to FETCH_HEAD.
+func (a agentRepo) fetchHeads() []string {
+	text, ok := a.readPlain("FETCH_HEAD", mostRefsFile)
+	if !ok {
+		return nil
+	}
+	var objects []string
+	for _, line := range strings.Split(string(text), "\n") {
+		if object := objectName(strings.SplitN(line, "\t", 2)[0]); object != "" {
+			objects = append(objects, object)
 		}
 	}
 	return objects

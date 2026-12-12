@@ -84,7 +84,7 @@ describe("the changes page", () => {
       target: { value: "why drop hi?" },
     })
     fireEvent.click(
-      screen.getByRole("button", { name: "Comment on hello.go line 2" })
+      screen.getByRole("button", { name: "Comment on hello.go added line 2" })
     )
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
       "why drop hi?"

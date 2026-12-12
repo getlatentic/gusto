@@ -113,7 +113,7 @@ func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	held, _ := s.instances.Get(record.Instance)
+	held, _ := s.instances.Get(r.PathValue("id"))
 	thread, _ := s.instances.Thread(held.ID, r.PathValue("thread"))
 	back := threadPath(thread)
 	comment, err := commentOf(r)
@@ -165,7 +165,9 @@ func (s *Server) commentInRoom(who string, held instance.Instance, thread instan
 	if over := s.overAllowance(held, agent); over != "" {
 		return tasks.Record{}, fmt.Errorf("%s", over)
 	}
-	said := "@" + agent.Name + " " + comment.message()
-	shown := "@" + agent.Name + " " + comment.shownMessage()
+	// A line break ends the agent's name, so a longer name in the room that begins with it, as "Scout About" does "Scout", is not
+	// read as the one mentioned.
+	said := "@" + agent.Name + "\n" + comment.message()
+	shown := "@" + agent.Name + "\n" + comment.shownMessage()
 	return s.startRoomTurn(who, held, thread, said, agent, roomAsk{shown: shown})
 }

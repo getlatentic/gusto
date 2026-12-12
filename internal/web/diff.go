@@ -138,23 +138,20 @@ func (r *diffReader) metaLine(line string) {
 	switch {
 	case strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "+++ "):
 		file.rename(line[4:])
+		return
 	case strings.HasPrefix(line, "Binary files "):
 		file.Binary = true
-		file.Meta = append(file.Meta, line)
 	case line == "GIT binary patch":
 		file.Binary = true
-		file.Meta = append(file.Meta, line)
 		r.inBinary = true
 	case strings.HasPrefix(line, "rename to "):
 		file.Name = unquote(strings.TrimPrefix(line, "rename to "))
-		file.Meta = append(file.Meta, line)
 	case strings.HasPrefix(line, "rename from "):
 		file.From = unquote(strings.TrimPrefix(line, "rename from "))
-		file.Meta = append(file.Meta, line)
 	case strings.HasPrefix(line, "deleted file mode "):
 		file.Deleted = true
-		file.Meta = append(file.Meta, line)
-	default:
+	}
+	if !r.counting {
 		file.Meta = append(file.Meta, line)
 	}
 }
