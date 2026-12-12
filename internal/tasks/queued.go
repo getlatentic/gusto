@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 )
 
 // ErrStarted is the answer to changing a task that is no longer waiting: it has started, or it is over.
@@ -32,7 +33,9 @@ func (i *Index) Rewrite(id, brief string, files func(Record) error) (Record, err
 	return record, nil
 }
 
-// Ahead puts a queued task before every other task queued in its lane, so it is the next of them the queue takes.
+// Ahead puts a queued task before every other task queued in its lane, so it is the next of them the queue takes. The lane's
+// queued tasks trade their places in line among themselves: the task takes the earliest, and those it passed move back one,
+// so no task of any other lane is passed and no two tasks share a place.
 func (i *Index) Ahead(id string) (Record, error) {
 	i.guard.Lock()
 	defer i.guard.Unlock()
@@ -40,22 +43,37 @@ func (i *Index) Ahead(id string) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	first := record.Seq
-	for _, other := range i.records {
-		if other.State == Queued && other.Lane() == record.Lane() && other.Seq < first {
-			first = other.Seq
-		}
-	}
-	if first == record.Seq {
+	passed := i.queuedBefore(record)
+	if len(passed) == 0 {
 		return record, nil
 	}
-	record.Seq = first - 1
-	if err := write(record.Dir(i.root), record); err != nil {
-		return Record{}, err
+	// Each takes the place of the one after it, and the task the first place.
+	places := append([]Record{record}, passed...)
+	seqs := make([]int64, len(places))
+	for at, each := range places {
+		seqs[(at+len(places)-1)%len(places)] = each.Seq
 	}
-	i.records[id] = record
-	i.mirrored(record)
-	return record, nil
+	for at := range places {
+		places[at].Seq = seqs[at]
+		if err := write(places[at].Dir(i.root), places[at]); err != nil {
+			return Record{}, err
+		}
+		i.records[places[at].ID] = places[at]
+		i.mirrored(places[at])
+	}
+	return places[0], nil
+}
+
+// queuedBefore is the tasks queued in a task's lane ahead of it, in the order the queue takes them. The lock is held.
+func (i *Index) queuedBefore(record Record) []Record {
+	var before []Record
+	for _, other := range i.records {
+		if other.State == Queued && other.Lane() == record.Lane() && other.Seq < record.Seq && !i.committed[other.ID] {
+			before = append(before, other)
+		}
+	}
+	sort.Slice(before, func(a, b int) bool { return before[a].Seq < before[b].Seq })
+	return before
 }
 
 // Withdraw takes a queued task away as if it had never been asked: out of the index and off the disk, before the queue
@@ -78,7 +96,22 @@ func (i *Index) withdraw(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return i.takeOut(record)
+	gone, err := i.takeOut(record)
+	if err != nil {
+		return "", err
+	}
+	for _, watch := range i.withdrawers {
+		watch(record)
+	}
+	return gone, nil
+}
+
+// OnWithdraw has watch told of each queued task taken away before it started, which no change to a record says. It is
+// called with the index's lock held, so it must only note the task and return.
+func (i *Index) OnWithdraw(watch func(Record)) {
+	i.guard.Lock()
+	defer i.guard.Unlock()
+	i.withdrawers = append(i.withdrawers, watch)
 }
 
 // waiting is a task that is queued and may still be changed, read under the index's lock.

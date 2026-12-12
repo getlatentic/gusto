@@ -297,22 +297,40 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("now") == "1" {
-		if err := s.takeUpNow(r, record, who); err != nil {
-			s.turnAway(w, r, threadPath(thread), err.Error())
+		if note := s.steer(r, record, who, r.FormValue("running")); note != "" {
+			s.turnAway(w, r, threadPath(thread), note)
 			return
 		}
 	}
 	http.Redirect(w, r, threadPath(thread)+"#"+record.ID, http.StatusSeeOther)
 }
 
+// steer takes a turn just queued up now, and says what the person should know when that was not done: the turn is queued
+// either way.
+func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) string {
+	note, err := s.takeUpNow(r, record, by, shown)
+	if err != nil {
+		return "your message is queued, but could not be sent now: " + err.Error()
+	}
+	return note
+}
+
 // interrupt stops what is running in the thread of a turn just queued, for that turn to be taken up now: the agent is asked to
-// cancel, keeps what it did in its session, and the queued turn runs as soon as the stopped one has ended.
-func (s *Server) interrupt(r *http.Request, queued tasks.Record, by string) {
+// cancel, keeps what it did in its session, and the queued turn runs as soon as the stopped one has ended. With shown, only
+// that turn is stopped. It says so when a running turn could not be stopped; one that ended on its own needs no stopping.
+func (s *Server) interrupt(r *http.Request, queued tasks.Record, by, shown string) string {
 	for _, record := range s.index.Unfinished(queued.Lane()) {
-		if record.ID != queued.ID && record.Thread == queued.Thread && record.State == tasks.Running && s.mayUseRecord(r, record) {
-			s.stopRecord(record, by)
+		if record.ID == queued.ID || record.Thread != queued.Thread || record.State != tasks.Running || !s.mayUseRecord(r, record) {
+			continue
+		}
+		if shown != "" && record.ID != shown {
+			continue
+		}
+		if after, _, status := s.stopRecord(record, by); status != http.StatusOK && !after.State.Done() {
+			return "the reply could not be stopped, so your message runs when it ends"
 		}
 	}
+	return ""
 }
 
 // startTurn queues what somebody said in a thread as a task and records it there. With a request id it first looks for the

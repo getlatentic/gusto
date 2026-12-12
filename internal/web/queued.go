@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/getlatentic/gusto/internal/instance"
@@ -18,40 +19,63 @@ type queuedView struct {
 	Queued int64
 }
 
-// splitQueued takes a conversation's messages that wait behind its current turn out of its turns. The current turn is
-// the first that has not finished, running or about to; what is queued after it waits above the box, where it can be
-// changed, sent now or taken back, until its turn comes.
+// splitQueued takes a conversation's messages that wait behind its current turn out of its turns. The current turn is the one
+// running, or else the queued one the queue takes next; what else is queued waits above the box, in the order it will run,
+// where it can be changed, sent now or taken back until its turn comes.
 func splitQueued(turns []turn) (shown []turn, queued []queuedView, current string) {
+	records := make([]tasks.Record, len(turns))
+	for at, each := range turns {
+		records[at] = each.Record
+	}
+	if at, found := currentOf(records); found {
+		current = records[at].ID
+	}
+	var waiting []turn
 	for _, each := range turns {
-		switch {
-		case current == "" && !each.State.Done():
-			current = each.ID
-			shown = append(shown, each)
-		case current != "" && each.State == tasks.Queued:
-			queued = append(queued, queuedView{ID: each.ID, Said: each.Said, Queued: each.Queued})
-		default:
+		if each.State == tasks.Queued && each.ID != current {
+			waiting = append(waiting, each)
+		} else {
 			shown = append(shown, each)
 		}
+	}
+	sort.Slice(waiting, func(a, b int) bool { return waiting[a].Seq < waiting[b].Seq })
+	for _, each := range waiting {
+		queued = append(queued, queuedView{ID: each.ID, Said: each.Said, Queued: each.Queued})
 	}
 	return shown, queued, current
 }
 
-// currentTurn is the turn of a thread that runs or runs next, the first not finished, and the last when all have: what
-// waits behind it is not what the agent is doing.
-func (s *Server) currentTurn(thread instance.Thread) (tasks.Record, bool) {
-	var last tasks.Record
-	found := false
-	for _, id := range thread.Turns {
-		record, known := s.index.Get(id)
-		if !known {
-			continue
+// currentOf is where among a thread's turns the agent is: the turn running, or else the queued one the queue takes next.
+// It goes by state and place in line, not by where a turn is listed, since a turn put ahead and the queue taking the next
+// can cross.
+func currentOf(records []tasks.Record) (int, bool) {
+	next := -1
+	for at, record := range records {
+		switch {
+		case record.State == tasks.Running:
+			return at, true
+		case record.State == tasks.Queued && (next < 0 || record.Seq < records[next].Seq):
+			next = at
 		}
-		if !record.State.Done() {
-			return record, true
-		}
-		last, found = record, true
 	}
-	return last, found
+	return next, next >= 0
+}
+
+// currentTurn is the turn of a thread the agent is at, and its last when every turn has finished.
+func (s *Server) currentTurn(thread instance.Thread) (tasks.Record, bool) {
+	var records []tasks.Record
+	for _, id := range thread.Turns {
+		if record, known := s.index.Get(id); known {
+			records = append(records, record)
+		}
+	}
+	if at, found := currentOf(records); found {
+		return records[at], true
+	}
+	if len(records) == 0 {
+		return tasks.Record{}, false
+	}
+	return records[len(records)-1], true
 }
 
 // queuedTurn is the waiting message a request names, in the conversation it names, when the person asking may change it.
@@ -92,36 +116,41 @@ func (s *Server) editQueued(w http.ResponseWriter, r *http.Request) {
 	s.afterQueued(w, r, thread, err)
 }
 
-// steerQueued takes a waiting message up now.
+// steerQueued takes a waiting message up now. It stops the reply the page showed running, and no other.
 func (s *Server) steerQueued(w http.ResponseWriter, r *http.Request) {
 	thread, record, found := s.queuedTurn(w, r)
 	if !found {
 		return
 	}
-	s.afterQueued(w, r, thread, s.takeUpNow(r, record, s.keeper.who(r)))
+	note, err := s.takeUpNow(r, record, s.keeper.who(r), r.FormValue("running"))
+	if err == nil && note != "" {
+		s.turnAway(w, r, threadPath(thread), note)
+		return
+	}
+	s.afterQueued(w, r, thread, err)
 }
 
-// takeUpNow makes a waiting turn the next of its thread: it goes before the others waiting, in the queue and in the thread,
-// and what runs in the thread is stopped. The agent keeps what the stopped turn did in its session. A turn that has already
-// started is taken up as it is.
-func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by string) error {
+// takeUpNow makes a waiting turn the next of its thread: it goes before the others waiting, in the thread and in the queue,
+// and the turn running is stopped. The agent keeps what the stopped turn did in its session. shown is the turn the person
+// saw running, which alone is stopped: a turn that started after they looked is one they queued, not the one they meant to
+// stop. With no shown turn, whatever runs in the thread is stopped. A turn that has already started is taken up as it is.
+// The note says what the person should know when the running turn could not be stopped.
+func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by, shown string) (note string, err error) {
 	thread, found := s.instances.Thread(record.Instance, record.Thread)
 	if !found {
-		return fmt.Errorf("the conversation of %s is gone", record.ID)
+		return "", fmt.Errorf("the conversation of %s is gone", record.ID)
 	}
-	first := s.firstWaiting(thread)
+	if err := s.instances.MoveBefore(record.Instance, thread.ID, record.ID, s.firstWaiting(thread)); err != nil {
+		return "", err
+	}
 	ahead, err := s.index.Ahead(record.ID)
 	if errors.Is(err, tasks.ErrStarted) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := s.instances.MoveBefore(record.Instance, thread.ID, record.ID, first); err != nil {
-		return err
-	}
-	s.interrupt(r, ahead, by)
-	return nil
+	return s.interrupt(r, ahead, by, shown), nil
 }
 
 // firstWaiting is the first turn of a thread that has not started.

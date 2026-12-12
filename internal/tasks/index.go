@@ -35,9 +35,10 @@ type Index struct {
 	pump *pump
 	// finishers are told of each task that ends, after its record is written.
 	finishers []func(Record)
-	// changers are told of every change to a record, as it is made. Removing a task is not one: only a finished task is removed,
-	// and its record is already as it will stay.
-	changers []func(Record)
+	// changers are told of every change to a record, as it is made. Removing a finished task is not one, since its record is
+	// already as it will stay; withdrawers are told of a queued task taken away before it started.
+	changers    []func(Record)
+	withdrawers []func(Record)
 	// recovered are the records Open found running, with nobody running them, and ended as interrupted.
 	recovered []Record
 }

@@ -46,6 +46,7 @@ func (s *Server) UseLive(opts roomlive.Options) error {
 	s.instances.OnRoomEvent(live.Wake)
 	s.announce = newAnnouncer(s.instances)
 	s.index.OnChange(s.announce.note)
+	s.index.OnWithdraw(s.announce.withdrawn)
 	// A turn that was running when the server before this one stopped has ended as interrupted, and the people who were watching
 	// it have no event for that.
 	for _, record := range s.index.Recovered() {
@@ -123,6 +124,8 @@ func (a *announcer) note(record tasks.Record) {
 		return
 	}
 	if record.State == tasks.Queued {
+		// A queued turn is noted again when it is changed or put ahead, and is remembered once.
+		a.forget(turn)
 		a.waiting[turn.room] = append(a.waiting[turn.room], turn)
 		return
 	}
@@ -135,6 +138,13 @@ func (a *announcer) note(record tasks.Record) {
 	case a.wake <- struct{}{}:
 	default:
 	}
+}
+
+// withdrawn forgets a queued turn that was taken away before it started.
+func (a *announcer) withdrawn(record tasks.Record) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.forget(pendingTurn{record.Instance, record.Thread, record.ID})
 }
 
 // push queues a turn's event unless one is already waiting. The lock is held.

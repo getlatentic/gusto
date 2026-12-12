@@ -124,3 +124,45 @@ func TestAWithdrawnTaskIsGoneAndAStartedOneGoesOn(t *testing.T) {
 		t.Errorf("the started task became %q", got.State)
 	}
 }
+
+// A task put ahead trades places only within its lane, so it never passes another person's task queued before it.
+func TestATaskPutAheadPassesNoOtherLane(t *testing.T) {
+	index := at(t)
+	index.SetLimits(Limits{Slots: 1})
+	set := func(r Record, instance, asked string) Record {
+		got, _ := index.Get(r.ID)
+		got.Instance, got.Asked = instance, asked
+		index.guard.Lock()
+		index.records[r.ID] = got
+		index.guard.Unlock()
+		return got
+	}
+	running := queued(t, index, "someone's long job")
+	if _, _, err := index.Claim(); err != nil {
+		t.Fatal(err)
+	}
+	other := set(queued(t, index, "bob waits his turn"), "chat-b", "bob")
+	set(queued(t, index, "ada one"), "chat-a", "ada")
+	two := set(queued(t, index, "ada two"), "chat-a", "ada")
+	three := set(queued(t, index, "ada three"), "chat-a", "ada")
+	if _, err := index.Ahead(two.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.Ahead(three.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := index.Finish(running.ID, Passed, 0); err != nil {
+		t.Fatal(err)
+	}
+	taken, _, _ := index.Claim()
+	if taken.ID != other.ID {
+		t.Fatalf("the free slot went to %q, ahead of bob's earlier task", taken.Brief)
+	}
+	seqs := map[int64]string{}
+	for _, record := range index.List() {
+		if previous, shared := seqs[record.Seq]; shared {
+			t.Errorf("%q and %q share a place in line", previous, record.Brief)
+		}
+		seqs[record.Seq] = record.Brief
+	}
+}

@@ -37,6 +37,7 @@ function QueuedMessage({
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(message.Said)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState("")
   const navigate = useNavigate()
   const refresh = useRefreshAll()
   const path = `${page.Path}/queued/${encodeURIComponent(message.ID)}`
@@ -48,6 +49,7 @@ function QueuedMessage({
     event.preventDefault()
     if (busy) return
     setBusy(true)
+    setFailed("")
     try {
       const landed = await sendForm(
         event.currentTarget,
@@ -58,6 +60,12 @@ function QueuedMessage({
       // A refusal comes back as the page with why in its address, which the page shows.
       if (landed.includes("?")) navigate(landed)
       else refresh()
+    } catch (err) {
+      // Most often the message has started or was taken back elsewhere; the page as it is now says which.
+      setFailed(
+        `That was not done: ${err instanceof Error ? err.message : "the connection dropped"}.`
+      )
+      refresh()
     } finally {
       setBusy(false)
     }
@@ -70,6 +78,7 @@ function QueuedMessage({
         onSubmit={submit}
         className="m-0 flex items-start gap-2"
       >
+        <input type="hidden" name="running" value={page.Latest} />
         <span className="mt-1 flex-none text-xs text-muted-foreground">
           Queued
         </span>
@@ -115,6 +124,11 @@ function QueuedMessage({
           )}
         </span>
       </form>
+      {failed && (
+        <p role="alert" className="m-0 mt-1 text-xs text-bad">
+          {failed}
+        </p>
+      )}
     </li>
   )
 }

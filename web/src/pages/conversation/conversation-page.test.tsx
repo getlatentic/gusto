@@ -97,6 +97,7 @@ describe("a conversation with one agent", () => {
     const steer = within(form).getByRole("button", { name: "Steer" })
     expect(new FormData(form, queue).get("now")).toBeNull()
     expect(new FormData(form, steer).get("now")).toBe("1")
+    expect(new FormData(form, steer).get("running")).toBe("t2")
     expect(steer.title).toMatch(/stop the reply/i)
     expect(within(form).queryByRole("button", { name: "Stop" })).toBeNull()
   })
@@ -183,6 +184,29 @@ describe("a conversation with one agent", () => {
     ).toHaveLength(1)
     expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1)
     expect(within(reply).queryByRole("button", { name: "Stop" })).toBeNull()
+  })
+
+  it("says so when something asked of a queued message was not done", async () => {
+    draw(
+      conversationOf((page) => {
+        page.Waiting = true
+        page.Latest = "t2"
+        page.Queued = [{ ID: "t3", Said: "then the tests", Queued: 1 }]
+      })
+    )
+    const queued = await screen.findByRole("list", {
+      name: "Messages waiting for the reply to end",
+    })
+    const form = queued.querySelector("form")!
+    expect(new FormData(form).get("running")).toBe("t2")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("404 page not found", { status: 404 }))
+    )
+    fireEvent.click(within(queued).getByRole("button", { name: "Remove" }))
+    expect((await within(queued).findByRole("alert")).textContent).toMatch(
+      /not done: 404 page not found/
+    )
   })
 
   it("greets an empty conversation, and writes a starter in the box", async () => {

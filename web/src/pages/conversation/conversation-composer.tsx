@@ -98,6 +98,7 @@ export function ConversationComposer({
       onSubmit={send}
       className="relative mx-auto w-full max-w-208"
     >
+      {replying && <input type="hidden" name="running" value={page.Latest} />}
       <p
         id="unsent"
         role={shownUnsent ? "alert" : undefined}
