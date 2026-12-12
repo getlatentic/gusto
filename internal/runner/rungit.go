@@ -116,3 +116,10 @@ func (c *cappedWriter) Write(p []byte) (int, error) {
 	c.left -= int64(len(p))
 	return c.to.Write(p)
 }
+
+// exitedWith says whether git ran and exited with the code, as check-ignore says it matched nothing, or merge-base that two histories
+// share nothing, by exiting 1.
+func exitedWith(err error, code int) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == code
+}

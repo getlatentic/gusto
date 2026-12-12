@@ -217,19 +217,29 @@ func (a agentRepo) fetched(ctx context.Context) []string {
 	return append(objects, a.fetchHeads()...)
 }
 
-// fetchHeads is each commit the last fetch wrote to FETCH_HEAD.
+// fetchHeads is each commit the last fetch wrote to FETCH_HEAD, once: those it marked for merging first, as a fetch of many branches
+// marks only the branch the current one follows.
 func (a agentRepo) fetchHeads() []string {
 	text, ok := a.readPlain("FETCH_HEAD", mostRefsFile)
 	if !ok {
 		return nil
 	}
-	var objects []string
+	var forMerge, rest []string
+	seen := map[string]bool{}
 	for _, line := range strings.Split(string(text), "\n") {
-		if object := objectName(strings.SplitN(line, "\t", 2)[0]); object != "" {
-			objects = append(objects, object)
+		fields := strings.SplitN(line, "\t", 3)
+		object := objectName(fields[0])
+		if object == "" || seen[object] {
+			continue
+		}
+		seen[object] = true
+		if len(fields) > 1 && fields[1] == "not-for-merge" {
+			rest = append(rest, object)
+		} else {
+			forMerge = append(forMerge, object)
 		}
 	}
-	return objects
+	return append(forMerge, rest...)
 }
 
 // objectName is a full object name in hex, or nothing for anything else.

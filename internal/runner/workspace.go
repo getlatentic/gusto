@@ -181,8 +181,6 @@ func workingFolderOf(dir task.Dir) string {
 	return workingFolder
 }
 
-// treeOf writes the working tree, ignored files left out, as a tree object. The runner's repository names objects as the working
-// folder's repository, on head, does, so the two can be read together. scan is what was found in the folder before git was let in.
 // makeOwnRepository makes the runner's own repository for a task, in the hash the agent's uses, unless it is made.
 func makeOwnRepository(ctx context.Context, dir task.Dir, head string) error {
 	if err := makeRunnerTemp(); err != nil {
@@ -200,6 +198,9 @@ func makeOwnRepository(ctx context.Context, dir task.Dir, head string) error {
 	return err
 }
 
+// treeOf writes the working tree, ignored files left out but those the agent tracks, as a tree object. The runner's repository
+// names objects as the working folder's repository, on head, does, so the two can be read together. scan is what was found in the
+// folder before git was let in.
 func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan folderScan, err error) {
 	if err := makeOwnRepository(ctx, dir, head); err != nil {
 		return "", folderScan{}, err
@@ -226,7 +227,7 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 	if err := unstage(ctx, dir, env, gone); err != nil {
 		return "", folderScan{}, err
 	}
-	if err := addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable); err != nil {
+	if err := stageFolder(ctx, dir, env, head, nested, scan); err != nil {
 		return "", folderScan{}, err
 	}
 	if err := stageNested(ctx, dir, env, nested, objectLen(head)); err != nil {

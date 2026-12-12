@@ -4,11 +4,10 @@ import "context"
 
 // squashedIn is each of the candidates, commits the last fetch named, whose changes the head already holds though it does not reach
 // them: a squash merge, which leaves a commit of the agent's with one parent and, once committed, nothing else that names what it
-// took in. Each is merged into the head as git merges, its files checked to fit first, and counts when that changes nothing.
+// took in. Each is merged into the head as git merges, its files checked to fit first, and counts when that changes nothing. Only
+// the first mostTips candidates are tried.
 func squashedIn(ctx context.Context, g turnGit, head string, candidates []string) []string {
-	if len(candidates) > mostTips {
-		return nil
-	}
+	candidates = candidates[:min(len(candidates), mostTips)]
 	headTree, err := gitLine(ctx, g.env, "rev-parse", "--verify", "-q", head+"^{tree}")
 	if err != nil {
 		return nil

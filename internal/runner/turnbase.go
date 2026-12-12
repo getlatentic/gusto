@@ -3,11 +3,10 @@ package runner
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -198,9 +197,7 @@ func mergeable(ctx context.Context, g turnGit, head, tip, now, merged string) (s
 // mergeBases is each commit git takes as the base of merging two, which it reads as a third side.
 func mergeBases(ctx context.Context, g turnGit, one, other string) ([]string, error) {
 	output, err := gitOut(ctx, g.env, nil, "merge-base", "--all", one, other)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		// merge-base says two histories share nothing by exiting 1.
+	if exitedWith(err, 1) {
 		return nil, nil
 	}
 	if err != nil {
@@ -326,18 +323,39 @@ func withKey(set map[string]bool, key string) map[string]bool {
 	return set
 }
 
+// underRealFolders is the paths the scan read whose folders are real folders: git refuses a path through a link, and fails every
+// path checked with it.
+func underRealFolders(g turnGit, paths []string) ([]string, error) {
+	root, err := os.OpenRoot(workingFolderOf(g.dir))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	real := map[string]bool{}
+	return slices.DeleteFunc(slices.Clone(paths), func(file string) bool {
+		folder := path.Dir(file)
+		if _, known := real[folder]; !known {
+			real[folder] = realFolders(root, folder)
+		}
+		return !g.readable(file) || !real[folder]
+	}), nil
+}
+
 func ignoredOf(ctx context.Context, g turnGit, paths []string) (map[string]bool, error) {
-	paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !g.readable(path) })
+	paths, err := underRealFolders(g, paths)
+	if err != nil {
+		return nil, err
+	}
 	if len(paths) == 0 {
 		return nil, nil
 	}
 	// check-ignore reads each path as a pathspec, where a leading colon is magic; "./" makes it a plain path, and git says it back so.
 	input := "./" + strings.Join(paths, "\x00./") + "\x00"
 	env := withVars(g.env, "GIT_WORK_TREE="+workingFolderOf(g.dir))
-	output, err := gitOut(ctx, env, strings.NewReader(input), "-C", g.dir.WorkingFolder(), "check-ignore", "--no-index", "-z", "--stdin")
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		// check-ignore says it matched nothing by exiting 1.
+	// A path the runner's index holds is in the folder's tree, as a file the agent tracks is whatever its ignore rules say, so it is
+	// not asked about.
+	output, err := gitOut(ctx, env, strings.NewReader(input), "-C", g.dir.WorkingFolder(), "check-ignore", "-z", "--stdin")
+	if exitedWith(err, 1) {
 		return nil, nil
 	}
 	if err != nil {

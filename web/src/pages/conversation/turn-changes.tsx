@@ -85,7 +85,15 @@ function Changes({
   focusToggle: boolean
 }) {
   const [target, setTarget] = useState<Target | null>(null)
+  // openNow is the box open now, for a send that ends after its box was put away or another opened.
+  const openNow = useRef<Target | null>(null)
+  useEffect(() => {
+    openNow.current = target
+  }, [target])
   const [sent, setSent] = useState(false)
+  // refused is why the last comment was not sent. It is kept here, not in the box, so it is said even when the box was put away
+  // while the comment was sending.
+  const [refused, setRefused] = useState("")
   const status = useRef<HTMLParagraphElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const [returnTo, setReturnTo] = useState<Target | null>(null)
@@ -109,6 +117,7 @@ function Changes({
           open: target?.file === at ? target.key : "",
           onComment: (line, key) => {
             setSent(false)
+            setRefused("")
             setTarget({ file: at, name, line, key })
           },
           box: target && (
@@ -121,9 +130,17 @@ function Changes({
                 setReturnTo(target)
                 setTarget(null)
               }}
+              onSending={() => {
+                setSent(false)
+                setRefused("")
+              }}
+              onRefused={setRefused}
               onSent={(landed) => {
-                onDraft("")
-                setTarget(null)
+                const open = openNow.current
+                if (open?.file === target.file && open.key === target.key) {
+                  onDraft("")
+                  setTarget(null)
+                }
                 setSent(true)
                 onSent(landed)
               }}
@@ -146,6 +163,11 @@ function Changes({
           className="m-0 text-sm text-muted-foreground outline-none"
         >
           Sent to {page.Agent}.
+        </p>
+      )}
+      {refused && (
+        <p role="alert" className="m-0 text-sm text-bad">
+          {refused}
         </p>
       )}
       <ul ref={list} className="m-0 grid list-none divide-y p-0">
@@ -171,6 +193,8 @@ function CommentBox({
   words,
   onWords,
   onCancel,
+  onSending,
+  onRefused,
   onSent,
 }: {
   page: ChangesData
@@ -178,23 +202,25 @@ function CommentBox({
   words: string
   onWords: (words: string) => void
   onCancel: () => void
+  onSending: () => void
+  onRefused: (why: string) => void
   onSent: (landed: string) => void
 }) {
   const [sending, setSending] = useState(false)
-  const [failure, setFailure] = useState("")
   const refresh = useRefreshAll()
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (sending || !words.trim()) return
     setSending(true)
+    onSending()
     try {
       const landed = await sendForm(event.currentTarget)
       refresh()
       const refused = refusalIn(landed)
-      if (refused) setFailure(`That was not sent: ${refused}`)
+      if (refused) onRefused(`That was not sent: ${refused}`)
       else onSent(landed)
     } catch (err) {
-      setFailure(
+      onRefused(
         `That was not sent. ${err instanceof Error ? err.message : "Try again."}`
       )
     } finally {
@@ -235,11 +261,6 @@ function CommentBox({
         }}
         className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
-      {failure && (
-        <p role="alert" className="m-0 text-sm text-bad">
-          {failure}
-        </p>
-      )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={sending || !words.trim()}>
           Send to {page.Agent}

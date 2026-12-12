@@ -80,7 +80,7 @@ type ownEnd struct {
 
 // ownPatch writes OwnPatch: the difference from what the turn found, with what was brought merged in, to how it ended.
 func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, end ownEnd) error {
-	env, fetched, err := borrowObjects(ctx, dir, repo, before)
+	env, since, err := borrowObjects(ctx, dir, repo, before)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo,
 		hashLen: len(end.heads[0]) / 2}
 	heads := append(slices.Clip(end.heads), squashedIn(ctx, g, end.heads[0], repo.fetchHeads())...)
-	tips, err := broughtTips(ctx, env, before, heads, fetched)
+	tips, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
 		return err
 	}
@@ -109,22 +109,22 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 
 // borrowObjects is the environment in which the runner's git reads the agent's objects, once it has checked they are all the
 // agent's own, and each commit a fetch, pull or merge since the turn began left a name for.
-func borrowObjects(ctx context.Context, dir task.Dir, repo agentRepo, before Start) ([]string, []string, error) {
+func borrowObjects(ctx context.Context, dir task.Dir, repo agentRepo, before Start) ([]string, sinceStart, error) {
 	objects, own := repo.objects(ctx)
 	if !own {
-		return nil, nil, errors.New("the repository's objects are not all its own")
+		return nil, sinceStart{}, errors.New("the repository's objects are not all its own")
 	}
 	if err := borrowShallow(dir, repo); err != nil {
-		return nil, nil, err
+		return nil, sinceStart{}, err
 	}
 	env := withVars(ownObjects(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
-	fetched, err := fetchedOrPulled(ctx, env, repo, before.At, objects)
-	return env, fetched, err
+	since, err := fetchedOrPulled(ctx, env, repo, before.At, objects)
+	return env, since, err
 }
 
 // broughtTips is the ends of what the heads took in that was brought: at most mostTips of them.
-func broughtTips(ctx context.Context, env []string, before Start, heads, fetched []string) ([]string, error) {
-	brought, err := broughtCommits(ctx, env, before, heads, fetched)
+func broughtTips(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]string, error) {
+	brought, err := broughtCommits(ctx, env, before, heads, since)
 	if err != nil || len(brought) == 0 {
 		return nil, err
 	}
@@ -136,23 +136,30 @@ func broughtTips(ctx context.Context, env []string, before Start, heads, fetched
 }
 
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.
-func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time, objects string) ([]string, error) {
-	movedOnto, merges := repo.pulledSince(ctx, began, objects)
-	fetched := append(repo.fetched(ctx), movedOnto...)
-	if len(merges) == 0 {
-		return fetched, nil
+// sinceStart is what the agent's repository says came since the turn began: each commit a fetch, pull or merge left a name for,
+// and each commit the agent made.
+type sinceStart struct {
+	fetched []string
+	made    map[string]bool
+}
+
+func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time, objects string) (sinceStart, error) {
+	log := repo.headLogSince(ctx, began, objects)
+	since := sinceStart{fetched: append(repo.fetched(ctx), log.movedOnto...), made: log.made}
+	if len(log.merges) == 0 {
+		return since, nil
 	}
-	lines, err := commitLines(ctx, env, strings.NewReader(strings.Join(merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
+	lines, err := commitLines(ctx, env, strings.NewReader(strings.Join(log.merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
 		"--ignore-missing", "--stdin")
 	if err != nil {
-		return nil, err
+		return sinceStart{}, err
 	}
 	for _, line := range lines {
 		if fields := strings.Fields(line); len(fields) > 2 {
-			fetched = append(fetched, fields[2:]...)
+			since.fetched = append(since.fetched, fields[2:]...)
 		}
 	}
-	return fetched, nil
+	return since, nil
 }
 
 // borrowShallow gives the runner's repository the shallow clone's list of commits whose parents it lacks, so git stops there
@@ -182,7 +189,7 @@ type commit struct {
 // agent made and pushed is fetched too, so the time keeps it the agent's; a commit the agent backdated but kept to itself is not
 // fetched, so it stays the agent's as well. A fetch's names and a commit's time are what the agent's repository says, which the
 // agent can write; the reader is shown what the whole difference has that this leaves out.
-func broughtCommits(ctx context.Context, env []string, before Start, heads, fetched []string) ([]commit, error) {
+func broughtCommits(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]commit, error) {
 	var notBefore []string
 	if before.Head != "" {
 		notBefore = []string{"^" + before.Head}
@@ -191,7 +198,7 @@ func broughtCommits(ctx context.Context, env []string, before Start, heads, fetc
 	if err != nil {
 		return nil, err
 	}
-	fromFetch, err := reachedFrom(ctx, env, fetched, notBefore)
+	fromFetch, err := reachedFrom(ctx, env, since.fetched, notBefore)
 	if err != nil || len(fromStart)+len(fromFetch) == 0 {
 		return nil, err
 	}
@@ -199,16 +206,16 @@ func broughtCommits(ctx context.Context, env []string, before Start, heads, fetc
 	if err != nil {
 		return nil, err
 	}
-	return keptBrought(lines, fromStart, fromFetch, before.At), nil
+	return keptBrought(lines, fromStart, fromFetch, since.made), nil
 }
 
-// keptBrought is each commit of the lines that was brought: one a ref the turn began with reaches, or one a fetch named that was
-// made before the turn began.
-func keptBrought(lines []string, fromStart, fromFetch map[string]bool, began time.Time) []commit {
+// keptBrought is each commit of the lines that was brought: one a ref the turn began with reaches, or one a fetch named that the
+// agent did not make, as its own commits it pushed and fetched back are.
+func keptBrought(lines []string, fromStart, fromFetch, made map[string]bool) []commit {
 	var brought []commit
 	for _, line := range lines {
-		each, made, ok := commitIn(line)
-		if ok && (fromStart[each.name] || fromFetch[each.name] && made < began.Unix()) {
+		each, ok := commitIn(line)
+		if ok && (fromStart[each.name] || fromFetch[each.name] && !made[each.name]) {
 			brought = append(brought, each)
 		}
 	}
@@ -217,7 +224,7 @@ func keptBrought(lines []string, fromStart, fromFetch map[string]bool, began tim
 
 // movedOnto is a line of `rev-list --timestamp --parents` for each commit the heads reach that the start did not, newest first.
 func movedOnto(ctx context.Context, env []string, heads, notBefore []string) ([]string, error) {
-	args := append([]string{"rev-list", mostListed(), "--topo-order", "--timestamp", "--parents"}, heads...)
+	args := append([]string{"rev-list", mostListed(), "--topo-order", "--parents"}, heads...)
 	return commitLines(ctx, env, nil, append(args, notBefore...)...)
 }
 
@@ -242,14 +249,13 @@ func reachedFrom(ctx context.Context, env []string, tips, not []string) (map[str
 	return set, nil
 }
 
-// commitIn reads a line of `rev-list --timestamp --parents`: the commit, with its parents, and when it was made.
-func commitIn(line string) (commit, int64, bool) {
+// commitIn reads a line of `rev-list --parents`: the commit, with its parents.
+func commitIn(line string) (commit, bool) {
 	fields := strings.Fields(line)
-	if len(fields) < 2 {
-		return commit{}, 0, false
+	if len(fields) == 0 || objectName(fields[0]) == "" {
+		return commit{}, false
 	}
-	made, err := strconv.ParseInt(fields[0], 10, 64)
-	return commit{name: fields[1], parents: fields[2:]}, made, err == nil
+	return commit{name: fields[0], parents: fields[1:]}, true
 }
 
 // mostListed stops a listing of commits one past the most that are looked at, so a longer one is seen to be.

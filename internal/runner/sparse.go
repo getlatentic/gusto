@@ -58,11 +58,11 @@ type indexReader struct {
 	previous []byte
 }
 
-// indexEntry is what the runner reads of one entry: its path, whether it is a folder kept as one entry, and whether it is marked
-// skip-worktree.
+// indexEntry is what the runner reads of one entry: its path, whether it is a folder kept as one entry or a nested repository's
+// commit, and whether it is marked skip-worktree.
 type indexEntry struct {
-	name          []byte
-	folder, skips bool
+	name                   []byte
+	folder, gitlink, skips bool
 }
 
 // skipped is each of the paths marked skip-worktree, or under a folder entry so marked.
@@ -140,7 +140,8 @@ func (r *indexReader) entry() (indexEntry, error) {
 	}
 	flags := binary.BigEndian.Uint16(fixed[len(fixed)-2:])
 	var entry indexEntry
-	entry.folder = binary.BigEndian.Uint32(fixed[24:28]) == 0o040000
+	mode := binary.BigEndian.Uint32(fixed[24:28])
+	entry.folder, entry.gitlink = mode == 0o040000, mode == 0o160000
 	if flags&0x4000 != 0 {
 		if r.version < 3 {
 			return indexEntry{}, errBadIndex
