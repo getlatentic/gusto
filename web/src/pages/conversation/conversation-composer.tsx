@@ -16,6 +16,7 @@ import { ChoiceSelect } from "@/pages/chat/choice-select"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
+import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
 import { useRefreshAll } from "@/lib/api"
 import { withBase } from "@/lib/base"
 
@@ -53,8 +54,8 @@ export function ConversationComposer({
   const [unsent, setUnsent] = useState("")
   const [sending, setSending] = useState(false)
   const room = page.Instance.Room
-  // Sending while a reply is written takes the message up now: the reply is stopped, and the agent keeps what it did.
-  const now = !room && page.Waiting
+  // While a reply is written, Send queues the message for when it ends, and Steer takes it up now.
+  const replying = !room && page.Waiting
   const refresh = useRefreshAll()
   const sent = () => {
     setText("")
@@ -70,7 +71,11 @@ export function ConversationComposer({
         await live.say(text.trim())
         sent()
       } else {
-        const landed = await sendForm(event.currentTarget, attached)
+        const landed = await sendForm(
+          event.currentTarget,
+          attached,
+          (event.nativeEvent as SubmitEvent).submitter
+        )
         sent()
         refresh()
         if (landed && landed.split("#")[0] !== page.Path) navigate(landed)
@@ -94,7 +99,7 @@ export function ConversationComposer({
       onSubmit={send}
       className="relative mx-auto w-full max-w-208"
     >
-      {now && <input type="hidden" name="now" value="1" />}
+      {replying && <input type="hidden" name="running" value={page.Latest} />}
       <p
         id="unsent"
         role={shownUnsent ? "alert" : undefined}
@@ -111,7 +116,7 @@ export function ConversationComposer({
         boxRef={box}
         text={text}
         canSend={!sending && (text.trim() !== "" || attached.length > 0)}
-        sendLabel={now ? "Send now, stopping the reply" : "Send"}
+        sendLabel={replying ? "Queue, to send when the reply ends" : "Send"}
         onWrite={(next) => {
           setText(next)
           if (next.trim()) live.typed()
@@ -162,10 +167,7 @@ export function ConversationComposer({
           ) : undefined
         }
         send={
-          !room &&
-          page.Waiting &&
-          text.trim() === "" &&
-          attached.length === 0 ? (
+          replying && text.trim() === "" && attached.length === 0 ? (
             <StopReply page={page} onStopped={refresh} />
           ) : undefined
         }
@@ -173,6 +175,9 @@ export function ConversationComposer({
           <>
             {!room && page.Several && (
               <ModelChoice page={page} onChanged={refresh} />
+            )}
+            {replying && text.trim() !== "" && (
+              <Steer page={page} disabled={sending} />
             )}
           </>
         }
@@ -267,6 +272,38 @@ function ModelChoice({
         void sendForm(form).then(onChanged, onChanged)
       }}
     />
+  )
+}
+
+// Steer sends the message now instead of after the reply: no agent here takes a message in the middle of a reply, so the reply
+// is stopped and the message starts at once in the same session, which keeps what the reply did.
+// While nothing replies here yet, the message goes first and nothing is stopped, which its title says as the live state has it.
+function Steer({
+  page,
+  disabled,
+}: {
+  page: ConversationData
+  disabled: boolean
+}) {
+  const waiting = holdingNow(page, useLiveTurn(page)) !== ""
+  return (
+    <Button
+      type="submit"
+      name="now"
+      value="1"
+      variant="outline"
+      size="xs"
+      className="rounded-full"
+      data-testid="steer"
+      disabled={disabled}
+      title={
+        waiting
+          ? "Send this first, before what waits. Nothing is replying here yet."
+          : "Stop the reply and send this now. The agent keeps what it did."
+      }
+    >
+      Steer
+    </Button>
   )
 }
 

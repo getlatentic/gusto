@@ -123,6 +123,8 @@ func (a *announcer) note(record tasks.Record) {
 		return
 	}
 	if record.State == tasks.Queued {
+		// A queued turn is noted again when it is changed or put ahead, and is remembered once.
+		a.forget(turn)
 		a.waiting[turn.room] = append(a.waiting[turn.room], turn)
 		return
 	}

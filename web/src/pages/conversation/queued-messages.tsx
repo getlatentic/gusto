@@ -1,0 +1,216 @@
+import { useState, type FormEvent } from "react"
+import { useNavigate } from "react-router"
+import { CornerDownRightIcon, PencilIcon, XIcon } from "lucide-react"
+
+import { sendOnEnter } from "@/components/chat/composer"
+import { Button } from "@/components/ui/button"
+import { useRefreshAll } from "@/lib/api"
+import { withBase } from "@/lib/base"
+import { sendForm } from "@/lib/forms"
+import type { ConversationData, QueuedView } from "@/pages/conversation/types"
+import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
+
+// QueuedMessages is what waits, in order, for the reply being written to end. Each can be changed, sent now (which stops the
+// reply, as Steer does), or taken back.
+export function QueuedMessages({ page }: { page: ConversationData }) {
+  const queued = page.Queued ?? []
+  if (queued.length === 0) return null
+  return <QueuedList page={page} queued={queued} />
+}
+
+function QueuedList({
+  page,
+  queued,
+}: {
+  page: ConversationData
+  queued: QueuedView[]
+}) {
+  // Sending one now stops the reply only while one is being written; a turn that waits for the agent is not stopped.
+  const stops = holdingNow(page, useLiveTurn(page)) === ""
+  return (
+    <ol
+      aria-label="Messages waiting for the reply to end"
+      data-testid="queued"
+      className="m-0 mx-auto mb-2 grid w-full max-w-208 list-none gap-1.5 p-0"
+    >
+      {queued.map((message) => (
+        <QueuedMessage
+          key={message.ID}
+          page={page}
+          message={message}
+          stops={stops}
+        />
+      ))}
+    </ol>
+  )
+}
+
+function QueuedMessage({
+  page,
+  message,
+  stops,
+}: {
+  page: ConversationData
+  message: QueuedView
+  stops: boolean
+}) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(message.Said)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState("")
+  const navigate = useNavigate()
+  const refresh = useRefreshAll()
+  const path = `${page.Path}/queued/${encodeURIComponent(message.ID)}`
+  const cancel = () => {
+    setText(message.Said)
+    setEditing(false)
+  }
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    setFailed("")
+    try {
+      const landed = await sendForm(
+        event.currentTarget,
+        [],
+        (event.nativeEvent as SubmitEvent).submitter
+      )
+      setEditing(false)
+      // A refusal comes back as the page with why in its address, which the page shows.
+      if (landed.includes("?")) navigate(landed)
+      else refresh()
+    } catch (err) {
+      // Most often the message has started or was taken back elsewhere; the page as it is now says which.
+      setFailed(
+        `That was not done: ${err instanceof Error ? err.message : "the connection dropped"}.`
+      )
+      refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <li className="rounded-md border bg-sunken py-1.5 pr-1.5 pl-3 text-sm">
+      <form
+        method="post"
+        action={withBase(path)}
+        onSubmit={submit}
+        className="m-0 flex items-start gap-2"
+      >
+        <input type="hidden" name="running" value={page.Latest} />
+        <span className="mt-1 flex-none text-xs text-muted-foreground">
+          Queued
+        </span>
+        {editing ? (
+          <textarea
+            name="said"
+            aria-label="Change the queued message"
+            value={text}
+            autoFocus
+            required
+            rows={1}
+            onChange={(event) => setText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") cancel()
+              else sendOnEnter(event)
+            }}
+            className="block [field-sizing:content] max-h-40 min-h-6 min-w-0 flex-1 resize-none rounded-sm border border-input bg-surface px-2 py-0.5 leading-6 outline-none"
+          />
+        ) : (
+          <p className="m-0 line-clamp-3 min-w-0 flex-1 py-0.5 leading-6 whitespace-pre-wrap">
+            {message.Said}
+          </p>
+        )}
+        <span className="flex flex-none items-center gap-0.5">
+          {editing ? (
+            <>
+              <Button type="button" variant="ghost" size="xs" onClick={cancel}>
+                Cancel
+              </Button>
+              <Button type="submit" size="xs" disabled={busy || !text.trim()}>
+                Save
+              </Button>
+            </>
+          ) : (
+            <Actions
+              path={path}
+              busy={busy}
+              stops={stops}
+              onEdit={
+                message.Mine
+                  ? () => {
+                      setText(message.Said)
+                      setEditing(true)
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </span>
+      </form>
+      {failed && (
+        <p role="alert" className="m-0 mt-1 text-xs text-bad">
+          {failed}
+        </p>
+      )}
+    </li>
+  )
+}
+
+// Actions are what can be done to a message while it waits: change it, send it now, or take it back.
+function Actions({
+  path,
+  busy,
+  stops,
+  onEdit,
+}: {
+  path: string
+  busy: boolean
+  stops: boolean
+  // onEdit is given for a message the person looking sent, since only they may change its words.
+  onEdit?: () => void
+}) {
+  return (
+    <>
+      {onEdit && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Change"
+          title="Change"
+          onClick={onEdit}
+        >
+          <PencilIcon />
+        </Button>
+      )}
+      <Button
+        type="submit"
+        variant="ghost"
+        size="icon-xs"
+        formAction={withBase(`${path}/now`)}
+        disabled={busy}
+        aria-label={stops ? "Send now, stopping the reply" : "Send now, first"}
+        title={
+          stops
+            ? "Send now, stopping the reply"
+            : "Send now, first: nothing is replying here yet"
+        }
+      >
+        <CornerDownRightIcon />
+      </Button>
+      <Button
+        type="submit"
+        variant="ghost"
+        size="icon-xs"
+        formAction={withBase(`${path}/remove`)}
+        disabled={busy}
+        aria-label="Remove"
+        title="Remove"
+      >
+        <XIcon />
+      </Button>
+    </>
+  )
+}
