@@ -19,9 +19,9 @@ import (
 // root, so no link in it leads outside it.
 type agentRepo struct {
 	gitDir string
-	root   *os.Root
+	root   repoFolder
 	// common is where a linked worktree's repository keeps the refs its worktrees share, or nil when that is root itself.
-	common *os.Root
+	common *repoFolder
 	// tables keeps the refs of a reftable once listed, for root and for common, as listing copies the tables.
 	tables, commonTables *tableMemo
 }
@@ -51,7 +51,7 @@ func openAgentRepo(workingFolder string) (agentRepo, bool) {
 	if err != nil {
 		return agentRepo{}, false
 	}
-	return agentRepo{gitDir: gitDir, root: root, tables: &tableMemo{}}, true
+	return agentRepo{gitDir: gitDir, root: repoFolder{root: root}, tables: &tableMemo{}}, true
 }
 
 func (a agentRepo) close() {
@@ -66,7 +66,7 @@ func (a agentRepo) shared() agentRepo {
 	if a.common == nil {
 		return a
 	}
-	return agentRepo{gitDir: a.common.Name(), root: a.common, tables: a.commonTables}
+	return agentRepo{gitDir: a.common.Name(), root: *a.common, tables: a.commonTables}
 }
 
 // readPlain reads a regular file of the repository, up to most bytes. A FIFO or a device is opened without waiting and not read.

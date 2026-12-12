@@ -222,7 +222,7 @@ func safeCommonDir(root *os.Root, gitDir string) bool {
 	if _, err := root.Lstat(filepath.Join(gitDir, "commondir")); err != nil {
 		return true
 	}
-	kept, err := openFolder(root, gitDir)
+	kept, err := folderIn(root, gitDir)
 	if err != nil {
 		return false
 	}
@@ -239,12 +239,16 @@ func safeCommonDir(root *os.Root, gitDir string) bool {
 	return true
 }
 
-// safeInRepository says whether git may look at a file of a repository: it is not there, or it is a plain file or folder, not a
-// link, inside root.
+// safeInRepository says whether git may look at a file of a repository: it is not there, or it is a plain file or folder inside
+// root, itself or at the end of links that stay inside.
 func safeInRepository(root *os.Root, name string) bool {
 	info, err := root.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
+	}
+	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		// A root follows a link only while it stays inside, so this refuses one that leads outside.
+		info, err = root.Stat(name)
 	}
 	return err == nil && (info.Mode().IsRegular() || info.IsDir())
 }

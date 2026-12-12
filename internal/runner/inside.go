@@ -61,6 +61,7 @@ func InsideWith(parent context.Context, dir task.Dir, env harness.Env, place Pla
 	if err != nil {
 		return 0, err
 	}
+	defer os.RemoveAll(objectsOf(dir))
 	end := ending{dir: dir, since: record.Now(), harness: run.adapter.Name, digest: run.digest, endpoint: run.endpoint, signing: place.Signing}
 	recorder, err := Open(dir, run.adapter)
 	if err != nil {

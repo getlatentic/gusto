@@ -24,7 +24,8 @@ type turnGit struct {
 	mostFile int64
 	// mostEntries is the most paths one comparison of two trees may list.
 	mostEntries int
-	// skip is each folder git is not to read an ignore file in: a nested repository, or a folder the scan could not read.
+	// skip is each folder git is not to read an ignore file in: a nested repository, or a folder the scan could not read. It is
+	// kept and matched in lower case, as a file system that ignores case would match it.
 	skip map[string]bool
 	// repo is the agent's repository, read as files, and hashLen the bytes of its objects' names.
 	repo    agentRepo
@@ -36,7 +37,7 @@ func skipped(scan folderScan) map[string]bool {
 	skip := map[string]bool{}
 	for _, folders := range [][]string{scan.nested, scan.unreadable} {
 		for _, folder := range folders {
-			skip[folder] = true
+			skip[strings.ToLower(folder)] = true
 		}
 	}
 	return skip
@@ -45,7 +46,7 @@ func skipped(scan folderScan) map[string]bool {
 // readable says whether git may read the ignore files on a path's way: none of the folders it is in is one to skip.
 func (g turnGit) readable(file string) bool {
 	for folder := path.Dir(file); folder != "." && folder != "/"; folder = path.Dir(folder) {
-		if g.skip[folder] {
+		if g.skip[strings.ToLower(folder)] {
 			return false
 		}
 	}

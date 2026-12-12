@@ -36,7 +36,39 @@ func turnBase(ctx context.Context, g turnGit, before Start, end turnEnd) (string
 	if merged, err = withoutIgnored(ctx, g, before.Tree, merged, end.after); err != nil {
 		return "", err
 	}
-	return withUntouchedGitlinks(ctx, g, before.Tree, merged, end.after)
+	if merged, err = withUntouchedGitlinks(ctx, g, before.Tree, merged, end.after); err != nil {
+		return "", err
+	}
+	return withUnchangedAsTheyEnd(ctx, g, before.Tree, merged, end.after)
+}
+
+// withUnchangedAsTheyEnd takes each path the turn's start and end hold alike as it ends, so the turn's own changes never name a
+// path the whole difference does not: brought commits that never reached the folder, as a merge that kept only the turn's side
+// takes in, change nothing the turn is said to have done.
+func withUnchangedAsTheyEnd(ctx context.Context, g turnGit, found, base, after string) (string, error) {
+	whole, err := g.changes(ctx, found, after)
+	if err != nil {
+		return "", err
+	}
+	changed := map[string]bool{}
+	for _, entry := range whole {
+		changed[entry.path] = true
+	}
+	own, err := g.changes(ctx, base, after)
+	if err != nil {
+		return "", err
+	}
+	var info bytes.Buffer
+	for _, entry := range own {
+		if !changed[entry.path] {
+			// Where the end does not hold the path, git writes mode 000000, which takes it out.
+			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, entry.newObject, entry.path)
+		}
+	}
+	if info.Len() == 0 {
+		return base, nil
+	}
+	return treeWith(ctx, g, base, &info, "update-index", "-z", "--index-info")
 }
 
 // startTree is the working folder as the turn found it, with each file its repository had committed that the runner's tree leaves
@@ -84,6 +116,20 @@ func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, er
 	return kept, nil
 }
 
+// mergeTree merges tip into merged, three ways. The runner's trees hold files as git cleans them, with the line endings and
+// filters the folder's attributes ask for, and commits may hold them otherwise, so the merge renormalizes, reading attributes as
+// the end tree holds them: from objects, not from files in the folder.
+func mergeTree(ctx context.Context, g turnGit, merged, tip, after string) (string, error) {
+	// Git refuses to renormalize in a repository with no work tree, so it is given an empty one of the runner's.
+	empty := filepath.Join(objectsOf(g.dir), "empty")
+	if err := os.MkdirAll(empty, 0o700); err != nil {
+		return "", err
+	}
+	env := withVars(g.env, "GIT_ATTR_SOURCE="+after, "GIT_WORK_TREE="+empty)
+	return gitLine(ctx, env, "merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", "-X", "renormalize",
+		merged, tip)
+}
+
 // withBrought merges each brought commit into the start, three ways, as git merges: an earlier turn's edit stays, and so does a
 // file the turn did not touch. A merge that conflicts is not guessed at.
 // When the head is itself brought, as a rebasing pull onto history upstream rewrote leaves it, it is merged as a change from the
@@ -100,7 +146,7 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 		if tip, err = mergeable(ctx, g, head, tip, end.now, merged); err != nil {
 			return "", err
 		}
-		if tree, err = gitLine(ctx, g.env, "merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", merged, tip); err != nil {
+		if tree, err = mergeTree(ctx, g, merged, tip, end.after); err != nil {
 			return "", fmt.Errorf("merging in %s: %w", tip, err)
 		}
 		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-p", tip, "-m", "brought"); err != nil {

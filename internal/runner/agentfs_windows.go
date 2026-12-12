@@ -12,3 +12,6 @@ const openFlags = 0
 
 // folderFlags are nothing more on Windows, which has no FIFO a path can name.
 const folderFlags = 0
+
+// privateToRunner is always so on Windows, where each user has a temp folder of their own.
+func privateToRunner(fs.FileInfo) bool { return true }

@@ -4,6 +4,7 @@ package runner
 
 import (
 	"io/fs"
+	"os"
 	"syscall"
 )
 
@@ -18,3 +19,9 @@ const openFlags = syscall.O_NONBLOCK
 
 // folderFlags open only a folder, so a FIFO named where a folder should be is refused, not waited on.
 const folderFlags = syscall.O_NONBLOCK | syscall.O_DIRECTORY
+
+// privateToRunner says whether the runner's own user owns a file and nobody else may read or write it.
+func privateToRunner(info fs.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Getuid() && info.Mode().Perm()&0o077 == 0
+}

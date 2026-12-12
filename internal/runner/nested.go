@@ -160,17 +160,19 @@ func repositoryIn(root *os.Root, folder string) (agentRepo, bool) {
 	if !ok {
 		return agentRepo{}, false
 	}
-	kept, err := openFolder(root, gitDir)
+	kept, err := folderIn(root, gitDir)
 	if err != nil {
 		return agentRepo{}, false
 	}
 	repo := agentRepo{gitDir: filepath.Join(root.Name(), gitDir), root: kept, tables: &tableMemo{}, commonTables: &tableMemo{}}
 	if _, err := kept.Lstat("commondir"); err == nil {
 		common := commonDir(root, repo, gitDir)
-		if repo.common, err = openFolder(root, common); common == "" || err != nil {
+		shared, err := folderIn(root, common)
+		if common == "" || err != nil {
 			repo.close()
 			return agentRepo{}, false
 		}
+		repo.common = &shared
 	}
 	if !looksLikeRepository(repo) {
 		repo.close()
@@ -232,7 +234,7 @@ func looksLikeRepository(repo agentRepo) bool {
 	}
 	shared := repo.shared()
 	for _, folder := range []string{"objects", "refs"} {
-		if info, err := shared.root.Lstat(folder); err != nil || !info.IsDir() {
+		if info, err := shared.root.Stat(folder); err != nil || !info.IsDir() {
 			return false
 		}
 	}

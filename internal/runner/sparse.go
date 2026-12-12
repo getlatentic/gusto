@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -10,7 +11,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 )
 
 // mostAgentIndex is the largest index of the agent's the runner reads to tell which files a sparse checkout leaves out.
@@ -18,11 +18,14 @@ const mostAgentIndex = 1 << 30
 
 var errBadIndex = errors.New("the agent's index is not one git writes")
 
+// mostIndexPath is the longest path of the agent's index the runner reads, as long as a file system lets a path be.
+const mostIndexPath = 4096
+
 // skipWorktree is each of the paths the agent's index marks skip-worktree, as a sparse checkout marks the files it leaves out of
 // the folder, or holds under a folder it keeps as one entry, as a sparse index does. The index is read here, so nothing of the
 // agent's runs and no folder entry is expanded. A repository that has no sparse-checkout file marks none, and is not read.
 func skipWorktree(ctx context.Context, g turnGit, paths map[string]bool) (map[string]bool, error) {
-	if len(paths) == 0 || g.repo.root == nil {
+	if len(paths) == 0 || g.repo.root.root == nil {
 		return nil, nil
 	}
 	if _, err := g.repo.root.Lstat(filepath.Join("info", "sparse-checkout")); err != nil {
@@ -48,9 +51,10 @@ func skipWorktree(ctx context.Context, g turnGit, paths map[string]bool) (map[st
 // object and flags; extended flags when the flags say so; then the path, padded to eight bytes before version 4, and written as
 // what it shares with the path before it from version 4.
 type indexReader struct {
-	lines    *bufio.Reader
-	hashLen  int
-	version  uint32
+	lines   *bufio.Reader
+	hashLen int
+	version uint32
+	// previous is the path last read: what version 4 builds the next from, and the buffer each path is read into.
 	previous []byte
 }
 
@@ -70,7 +74,8 @@ func (r *indexReader) skipped(ctx context.Context, most int, paths map[string]bo
 	if count > most {
 		return nil, errTooManyEntries
 	}
-	marked, folders, err := r.marked(ctx, count, paths)
+	above := foldersAbove(paths)
+	marked, folders, err := r.marked(ctx, count, paths, above)
 	if err != nil {
 		return nil, err
 	}
@@ -82,23 +87,35 @@ func (r *indexReader) skipped(ctx context.Context, most int, paths map[string]bo
 	return marked, nil
 }
 
-// marked reads count entries: each of the paths marked skip-worktree, and each folder entry so marked.
-func (r *indexReader) marked(ctx context.Context, count int, paths map[string]bool) (marked, folders map[string]bool, err error) {
+// foldersAbove is each folder above one of the paths: the only folder entries whose marks matter.
+func foldersAbove(paths map[string]bool) map[string]bool {
+	above := map[string]bool{}
+	for each := range paths {
+		for folder := path.Dir(each); folder != "." && !above[folder]; folder = path.Dir(folder) {
+			above[folder] = true
+		}
+	}
+	return above
+}
+
+// marked reads count entries: each of the paths marked skip-worktree, and each folder above one of them so marked. It holds
+// nothing for any other entry, so its memory grows with the paths asked about, not with the index.
+func (r *indexReader) marked(ctx context.Context, count int, paths, above map[string]bool) (marked, folders map[string]bool, err error) {
 	marked, folders = map[string]bool{}, map[string]bool{}
 	for i := range count {
-		if i%4096 == 0 && ctx.Err() != nil {
+		if i%256 == 0 && ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
 		entry, err := r.entry()
 		if err != nil {
 			return nil, nil, err
 		}
-		switch name := string(entry.name); {
+		switch {
 		case !entry.skips:
-		case entry.folder:
-			folders[strings.TrimSuffix(name, "/")] = true
-		case paths[name]:
-			marked[name] = true
+		case entry.folder && above[string(bytes.TrimSuffix(entry.name, []byte("/")))]:
+			folders[string(bytes.TrimSuffix(entry.name, []byte("/")))] = true
+		case !entry.folder && paths[string(entry.name)]:
+			marked[string(entry.name)] = true
 		}
 	}
 	return marked, folders, nil
@@ -153,10 +170,18 @@ func (r *indexReader) name(fixed int) ([]byte, error) {
 		return nil, fmt.Errorf("%w: a path longer than the runner reads", errBadIndex)
 	}
 	if r.version == 4 {
+		if len(r.previous)-strip+len(rest)-1 > mostIndexPath {
+			return nil, fmt.Errorf("%w: a path longer than the runner reads", errBadIndex)
+		}
 		r.previous = append(r.previous[:len(r.previous)-strip], rest[:len(rest)-1]...)
 		return r.previous, nil
 	}
-	name := append([]byte(nil), rest[:len(rest)-1]...)
+	if len(rest)-1 > mostIndexPath {
+		return nil, fmt.Errorf("%w: a path longer than the runner reads", errBadIndex)
+	}
+	// The name is copied into the one buffer the reader keeps, as reading on moves what the reader's slice holds.
+	name := append(r.previous[:0], rest[:len(rest)-1]...)
+	r.previous = name
 	padded := (fixed + len(name) + 8) &^ 7
 	if _, err := r.lines.Discard(padded - fixed - len(rest)); err != nil {
 		return nil, errBadIndex

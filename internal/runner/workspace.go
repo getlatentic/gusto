@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -65,6 +66,10 @@ func Snapshot(dir task.Dir) (Start, error) {
 	at := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
+	// A snapshot starts the runner's repository afresh, so nothing a run that failed before its Diff left is taken up.
+	if err := os.RemoveAll(objectsOf(dir)); err != nil {
+		return Start{}, err
+	}
 	head, refs := headAndRefs(ctx, dir.WorkingFolder())
 	tree, _, err := treeOf(ctx, dir, head)
 	if err != nil {
@@ -101,15 +106,39 @@ func Diff(dir task.Dir, before Start) error {
 	return nil
 }
 
-// objectsOf is where a task's trees are kept while it runs, outside the task
-// directory and the working folder, so neither the agent nor the record holds it.
+// objectsOf is where a task's trees are kept while it runs, outside the task directory and the working folder, so neither the
+// agent nor the record holds it, and inside the runner's own temp folder, so nobody else can make it first.
 func objectsOf(dir task.Dir) string {
 	path, err := filepath.Abs(dir.Path())
 	if err != nil {
 		path = dir.Path()
 	}
 	sum := sha256.Sum256([]byte(path))
-	return filepath.Join(os.TempDir(), "gusto-trees-"+hex.EncodeToString(sum[:8]))
+	return filepath.Join(runnerTemp(), "trees-"+hex.EncodeToString(sum[:8]))
+}
+
+// runnerTemp is the runner's own folder in the shared temp folder, one for each user that runs it.
+func runnerTemp() string {
+	return filepath.Join(os.TempDir(), fmt.Sprintf("gusto-runner-%d", os.Getuid()))
+}
+
+var errTempNotOwn = errors.New("the runner's temp folder is not its own: another user made it, or can write in it")
+
+// makeRunnerTemp makes the runner's temp folder, readable by nobody else, or checks the one there is so: a folder, not a link,
+// that the runner owns and nobody else may enter. A repository another user planted there would run what its configuration names.
+func makeRunnerTemp() error {
+	folder := runnerTemp()
+	if err := os.Mkdir(folder, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(folder)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || !privateToRunner(info) {
+		return errTempNotOwn
+	}
+	return nil
 }
 
 // ownRepository is the environment that makes git use the runner's repository
@@ -146,6 +175,9 @@ func workingFolderOf(dir task.Dir) string {
 // folder's repository, on head, does, so the two can be read together. scan is what was found in the folder before git was let in.
 // makeOwnRepository makes the runner's own repository for a task, in the hash the agent's uses, unless it is made.
 func makeOwnRepository(ctx context.Context, dir task.Dir, head string) error {
+	if err := makeRunnerTemp(); err != nil {
+		return err
+	}
 	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err == nil {
 		return nil
 	}

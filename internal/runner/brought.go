@@ -89,7 +89,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 		return err
 	}
 	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo,
-		hashLen: len(before.Head) / 2}
+		hashLen: len(end.heads[0]) / 2}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, after: end.after})
 	if err != nil {
 		return err
@@ -134,12 +134,12 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began ti
 	if len(merges) == 0 {
 		return fetched, nil
 	}
-	output, err := gitOut(ctx, env, strings.NewReader(strings.Join(merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
+	lines, err := commitLines(ctx, env, strings.NewReader(strings.Join(merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
 		"--ignore-missing", "--stdin")
 	if err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+	for _, line := range lines {
 		if fields := strings.Fields(line); len(fields) > 2 {
 			fetched = append(fetched, fields[2:]...)
 		}
@@ -210,15 +210,7 @@ func keptBrought(lines []string, fromStart, fromFetch map[string]bool, began tim
 // movedOnto is a line of `rev-list --timestamp --parents` for each commit the heads reach that the start did not, newest first.
 func movedOnto(ctx context.Context, env []string, heads, notBefore []string) ([]string, error) {
 	args := append([]string{"rev-list", mostListed(), "--topo-order", "--timestamp", "--parents"}, heads...)
-	output, err := gitOut(ctx, env, nil, append(args, notBefore...)...)
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) > mostCommits {
-		return nil, fmt.Errorf("the head moved onto more than %d commits", mostCommits)
-	}
-	return lines, nil
+	return commitLines(ctx, env, nil, append(args, notBefore...)...)
 }
 
 // reachedFrom is every commit the tips reach that the commits not reach, a missing object passed over.
