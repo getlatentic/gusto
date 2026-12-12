@@ -83,13 +83,12 @@ type span struct {
 func mentionSpans(text string, names []string) []span {
 	sorted := slices.Clone(names)
 	slices.SortFunc(sorted, func(a, b string) int { return len(b) - len(a) })
-	lower := strings.ToLower(text)
 	var found []span
 	for at := strings.IndexByte(text, '@'); at >= 0; {
 		if at == 0 || !wordy(lastRune(text[:at])) {
 			for _, name := range sorted {
 				end := at + 1 + len(name)
-				if name != "" && end <= len(text) && lower[at+1:end] == strings.ToLower(name) && (end == len(text) || !wordy(firstRune(text[end:]))) {
+				if name != "" && end <= len(text) && strings.EqualFold(text[at+1:end], name) && (end == len(text) || !wordy(firstRune(text[end:]))) {
 					found = append(found, span{at, end, name})
 					break
 				}

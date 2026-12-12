@@ -109,6 +109,16 @@ function Named({
   if (count === 0) return null
   const more = count - names.length
   return (
-    <>{` ${label}: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`}</>
+    <>
+      {` ${label}: `}
+      {names.map((name, at) => (
+        <span key={name}>
+          {at > 0 && ", "}
+          {/* A name is the agent's text, so bidi controls in it are kept from reordering the names after it. */}
+          <bdi>{name}</bdi>
+        </span>
+      ))}
+      {`${more > 0 ? ` and ${more} more` : ""}.`}
+    </>
   )
 }

@@ -112,14 +112,16 @@ describe("a turn's changes", () => {
       <TurnChanges href={href} onSent={vi.fn()} />,
       { [href]: own, [wholeHref]: everything }
     )
+    const pulled = await screen.findByText("pulled.txt")
+    expect(pulled.tagName).toBe("BDI")
+    expect(pulled.parentElement?.parentElement?.textContent).toMatch(
+      /Left out: pulled.txt and 2 more\./
+    )
     expect(
-      await screen.findByText(/Left out: pulled.txt and 2 more\./)
-    ).toBeTruthy()
-    expect(
-      screen.getByText(
-        /Also changed by what was brought, so look at them whole: shared.txt\./
-      )
-    ).toBeTruthy()
+      screen.getByText("shared.txt").parentElement?.parentElement?.textContent
+    ).toMatch(
+      /Also changed by what was brought, so look at them whole: shared.txt\./
+    )
     fireEvent.click(
       screen.getByRole("button", { name: "Show everything that changed" })
     )
