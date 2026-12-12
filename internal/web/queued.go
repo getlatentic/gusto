@@ -129,7 +129,7 @@ func (s *Server) steerQueued(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
-	note, err := s.takeUpNow(r, record, s.keeper.who(r), r.FormValue("running"))
+	note, err := s.takeUpNow(r, record, s.keeper.who(r), seenIn(r))
 	if err == nil && note != "" {
 		s.turnAway(w, r, threadPath(thread), note)
 		return
@@ -137,12 +137,25 @@ func (s *Server) steerQueued(w http.ResponseWriter, r *http.Request) {
 	s.afterQueued(w, r, thread, err)
 }
 
+// seenReply is the reply a person saw being written when they asked for a message to go now. A caller that names none stops
+// whichever reply is being written in the conversation; naming an empty one says they saw none, and stops nothing.
+type seenReply struct {
+	named bool
+	id    string
+}
+
+// seenIn reads the reply a form says the person saw being written: the field running, which the page always sends.
+func seenIn(r *http.Request) seenReply {
+	id := r.FormValue("running")
+	_, named := r.Form["running"]
+	return seenReply{named: named, id: id}
+}
+
 // takeUpNow makes a waiting turn the next of its thread: it goes before the others waiting, in the thread and in the queue,
-// and the turn running is stopped. The agent keeps what the stopped turn did in its session. shown is the turn the person
-// saw running, which alone is stopped: a turn that started after they looked is one they queued, not the one they meant to
-// stop. With no shown turn, whatever runs in the thread is stopped. A turn that has already started is taken up as it is.
-// The note says what the person should know when the running turn could not be stopped.
-func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by, shown string) (note string, err error) {
+// and the reply the person saw being written is stopped; a reply that started after they looked is not the one they meant
+// to stop. A turn that has already started is taken up as it is. The note says what the person should know when what they
+// saw is not what happened.
+func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by string, seen seenReply) (note string, err error) {
 	thread, found := s.instances.Thread(record.Instance, record.Thread)
 	if !found {
 		return "", fmt.Errorf("the conversation of %s is gone", record.ID)
@@ -155,7 +168,7 @@ func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by, shown strin
 	if err := s.instances.Arrange(record.Instance, thread.ID, order); err != nil {
 		return "", err
 	}
-	return s.interrupt(r, ahead, by, shown), nil
+	return s.interrupt(r, ahead, by, seen), nil
 }
 
 // waitingInOrder is a thread's turns that have not started, but for one, in the order the queue takes them, read as the

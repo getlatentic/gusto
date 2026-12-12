@@ -298,7 +298,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("now") == "1" {
-		if note := s.steer(r, record, who, r.FormValue("running")); note != "" {
+		if note := s.steer(r, record, who, seenIn(r)); note != "" {
 			s.turnAway(w, r, threadPath(thread), note)
 			return
 		}
@@ -306,16 +306,10 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, threadPath(thread)+"#"+record.ID, http.StatusSeeOther)
 }
 
-// runsBefore says a turn is the one running in the thread of a turn taken up now, and the one the person saw running when
-// they named it.
-func runsBefore(record, queued tasks.Record, shown string) bool {
-	return record.ID != queued.ID && record.Thread == queued.Thread && record.State == tasks.Running && (shown == "" || record.ID == shown)
-}
-
 // steer takes a turn just queued up now, and says what the person should know when that was not done: the turn is queued
 // either way.
-func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) string {
-	note, err := s.takeUpNow(r, record, by, shown)
+func (s *Server) steer(r *http.Request, record tasks.Record, by string, seen seenReply) string {
+	note, err := s.takeUpNow(r, record, by, seen)
 	if errors.Is(err, tasks.ErrStarted) {
 		// Nothing was running, and the queue took it at once.
 		return ""
@@ -326,41 +320,43 @@ func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) s
 	return note
 }
 
-// interrupt stops what is running in the thread of a turn just queued, for that turn to be taken up now: the agent is asked to
-// cancel, keeps what it did in its session, and the queued turn runs as soon as the stopped one has ended. With shown, only
-// that turn is stopped, and one that ended on its own needs no stopping. It says what the person should know when no reply
-// was stopped for them: one they may not stop, one that cannot be stopped, or none running here yet.
-func (s *Server) interrupt(r *http.Request, queued tasks.Record, by, shown string) string {
-	other := false
-	for _, record := range s.index.Unfinished(queued.Lane()) {
-		if !runsBefore(record, queued, "") {
-			continue
-		}
-		if shown != "" && record.ID != shown {
-			other = true
-			continue
-		}
-		return s.stopFor(r, record, by)
-	}
-	if other {
-		return "another reply started here since you looked, and was not stopped; your message runs first after it"
-	}
-	if waiting, found := s.index.Get(shown); found && waiting.State == tasks.Queued && sameConversation(waiting, queued) {
-		return "nothing is replying here yet, so nothing was stopped; your message runs first when the agent is free"
+// interrupt stops the reply running in the conversation of a turn just queued, for that turn to be next in the conversation:
+// the agent is asked to cancel, and keeps what it did in its session. Only the reply the person saw being written is stopped,
+// and the note says what they should know when what they saw is not what is happening now.
+func (s *Server) interrupt(r *http.Request, queued tasks.Record, by string, seen seenReply) string {
+	current, found := s.runningHere(queued)
+	switch {
+	case found && (!seen.named || current.ID == seen.id):
+		return s.stopFor(r, current, by)
+	case found:
+		return "another reply started here since you looked, and was not stopped; " + nextHere
+	case seen.id != "":
+		return "the reply you saw is no longer being written, so nothing was stopped; " + nextHere
 	}
 	return ""
 }
 
-// sameConversation says two turns are of one conversation.
-func sameConversation(a, b tasks.Record) bool { return a.Lane() == b.Lane() && a.Thread == b.Thread }
+// nextHere is what a steered message is sure of: one agent writes one reply at a time across all its conversations, so a
+// message of another conversation can be taken before it.
+const nextHere = "your message is next in this conversation"
+
+// runningHere is the reply being written in the conversation of a turn, if one is.
+func (s *Server) runningHere(queued tasks.Record) (tasks.Record, bool) {
+	for _, record := range s.index.Unfinished(queued.Lane()) {
+		if record.ID != queued.ID && record.Thread == queued.Thread && record.State == tasks.Running {
+			return record, true
+		}
+	}
+	return tasks.Record{}, false
+}
 
 // stopFor stops a reply for a turn taken up now, and says why when it was not stopped.
 func (s *Server) stopFor(r *http.Request, record tasks.Record, by string) string {
 	if !s.mayUseRecord(r, record) {
-		return "the reply is someone else's, so it was not stopped; your message runs first when it ends"
+		return "the reply is someone else's, so it was not stopped; " + nextHere
 	}
 	if after, _, status := s.stopRecord(record, by); status != http.StatusOK && !after.State.Done() {
-		return "the reply could not be stopped, so your message runs first when it ends"
+		return "the reply could not be stopped; " + nextHere
 	}
 	return ""
 }

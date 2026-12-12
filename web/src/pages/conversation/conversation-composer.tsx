@@ -17,6 +17,7 @@ import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
 import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
+import { SeenReply } from "@/pages/conversation/seen-reply"
 import { useRefreshAll } from "@/lib/api"
 import { withBase } from "@/lib/base"
 
@@ -99,7 +100,7 @@ export function ConversationComposer({
       onSubmit={send}
       className="relative mx-auto w-full max-w-208"
     >
-      {replying && <input type="hidden" name="running" value={page.Latest} />}
+      {replying && <SeenReply page={page} />}
       <p
         id="unsent"
         role={shownUnsent ? "alert" : undefined}

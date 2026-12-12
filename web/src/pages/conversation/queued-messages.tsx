@@ -9,6 +9,7 @@ import { withBase } from "@/lib/base"
 import { sendForm } from "@/lib/forms"
 import type { ConversationData, QueuedView } from "@/pages/conversation/types"
 import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
+import { SeenReply } from "@/pages/conversation/seen-reply"
 
 // QueuedMessages is what waits, in order, for the reply being written to end. Each can be changed, sent now (which stops the
 // reply, as Steer does), or taken back.
@@ -98,7 +99,7 @@ function QueuedMessage({
         onSubmit={submit}
         className="m-0 flex items-start gap-2"
       >
-        <input type="hidden" name="running" value={page.Latest} />
+        <SeenReply page={page} />
         <span className="mt-1 flex-none text-xs text-muted-foreground">
           Queued
         </span>

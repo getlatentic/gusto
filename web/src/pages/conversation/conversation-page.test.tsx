@@ -230,9 +230,9 @@ describe("a conversation with one agent", () => {
     )
     const box = await screen.findByTestId("message-box")
     fireEvent.change(box, { target: { value: "this first" } })
-    expect(screen.getByRole("button", { name: "Steer" }).title).toMatch(
-      /nothing is replying here yet/i
-    )
+    const steer = screen.getByRole("button", { name: "Steer" })
+    expect(steer.title).toMatch(/nothing is replying here yet/i)
+    expect(new FormData(box.closest("form")!, steer).get("running")).toBe("")
   })
 
   it("says so when something asked of a queued message was not done", async () => {

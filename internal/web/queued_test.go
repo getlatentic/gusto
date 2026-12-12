@@ -541,3 +541,91 @@ func TestSteeringAfterTheShownReplyEndedSaysAnotherStarted(t *testing.T) {
 		turnDone(t, here, id)
 	}
 }
+
+// The first conversation's page showed t1 being written. Since then t1 ended and the agent took up q1 of the second
+// conversation. A steer naming t1 stops nothing, and says the reply the person saw is no longer being written.
+func TestSteeringAfterTheAgentMovedToAnotherConversationSaysSo(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"t1"}})
+	<-started
+	t1 := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q1"}})
+	q1 := ada.conversation(t, second).Latest
+	ada.ask(t, "POST", "/jobs/"+t1+"/stop", url.Values{"back": {first}})
+	turnDone(t, here, t1)
+	<-started
+	got := ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	steer := ada.conversation(t, first).Latest
+	if r, _ := here.index.Get(q1); r.State != tasks.Running || !strings.Contains(went, "no longer being written") {
+		t.Errorf("went to %q with q1 %v; want q1 running and the person told their reply is no longer written", went, r.State)
+	}
+	stopAll(t, here, ada, first, q1, steer)
+}
+
+// One agent writes one reply at a time across its conversations, so a steer promises only that the message is next in its
+// own conversation: a message of another conversation may be taken before it.
+func TestSteeringPromisesOnlyTheNextPlaceInTheConversation(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"t1"}})
+	<-started
+	t1 := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"t2"}})
+	t2 := ada.conversation(t, first).Queued[0].ID
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q1"}})
+	q1 := ada.conversation(t, second).Latest
+	ada.ask(t, "POST", "/jobs/"+t1+"/stop", url.Values{"back": {first}})
+	turnDone(t, here, t1)
+	<-started
+	got := ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	if !strings.Contains(went, "another reply started") || !strings.Contains(went, "next in this conversation") {
+		t.Errorf("went to %q; want another reply started, and the message next in this conversation", went)
+	}
+	steer := ada.conversation(t, first).Queued[0].ID
+	stopAll(t, here, ada, first, t2, q1, steer)
+}
+
+// The second conversation's page showed q1 waiting for the agent, so its Steer said nothing would be stopped, and the page
+// sent that it saw no reply. q1 started since. The steer leaves q1 running and says another reply started.
+func TestSteeringWhenThePageSawNoReplyStopsNone(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"t1"}})
+	<-started
+	t1 := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q1"}})
+	q1 := ada.conversation(t, second).Latest
+	ada.ask(t, "POST", "/jobs/"+t1+"/stop", url.Values{"back": {first}})
+	turnDone(t, here, t1)
+	<-started
+	got := ada.ask(t, "POST", second+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {""}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	steer := ada.conversation(t, second).Queued[0].ID
+	if r, _ := here.index.Get(q1); r.State != tasks.Running || r.StoppedBy != "" || !strings.Contains(went, "another reply started") {
+		t.Errorf("went to %q with q1 %v stopped by %q; want q1 left running and the person told", went, r.State, r.StoppedBy)
+	}
+	stopAll(t, here, ada, second, q1, steer)
+}
+
+// stopAll stops turns that hold the agent, and waits for each to end.
+func stopAll(t *testing.T, here *tokened, as *site, back string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		as.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {back}})
+	}
+	for _, id := range ids {
+		turnDone(t, here, id)
+	}
+}
