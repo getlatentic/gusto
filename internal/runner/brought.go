@@ -2,6 +2,8 @@ package runner
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,9 +17,10 @@ import (
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// OwnPatch is the turn's own changes, written beside diff.patch when the working folder's repository moved onto commits made
-// before the turn began: a pull, a merge or a rebase brought those commits' files, and the turn did not write them. diff.patch
-// stays the whole difference, for the record and for shipping.
+// OwnPatch is the turn's own changes, written beside diff.patch when the working folder's repository took in commits somebody made
+// before the turn began: a pull, a merge or a rebase brought those commits' changes, and the turn did not write them. It is a view
+// for the reader, built from what the agent's repository says; diff.patch stays the whole difference, for the record and for
+// shipping.
 const OwnPatch = "turn.patch"
 
 // Start is the working folder as a turn found it.
@@ -29,161 +32,180 @@ type Start struct {
 	At   time.Time
 }
 
-// head is the commit a working folder's repository has checked out, and where that repository keeps its objects.
-type head struct {
-	commit  string
-	objects string
+// gitDeadline is how long one git command may take. The working folder is the agent's, and nothing it holds may keep a turn from
+// ending.
+const gitDeadline = 10 * time.Minute
+
+// headOf is the commit the working folder's repository has checked out, read without running git in it.
+func headOf(workingFolder string) string {
+	repo, ok := openAgentRepo(workingFolder)
+	if !ok {
+		return ""
+	}
+	return repo.head()
 }
 
-// headOf reads the working folder's repository with a git command that runs no program its configuration names: reading a
-// commit name and a path neither stages files nor runs a hook. A folder whose repository has no commit has no head.
-func headOf(workingFolder string) head {
-	command := exec.Command("git", "-c", "safe.directory=*", "rev-parse", "--path-format=absolute", "--git-common-dir", "HEAD^{commit}")
-	command.Dir = workingFolder
-	command.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
-		"GIT_CEILING_DIRECTORIES="+filepath.Dir(workingFolder))
-	output, err := command.Output()
-	if err != nil {
-		return head{}
-	}
-	lines := strings.Fields(string(output))
-	if len(lines) != 2 {
-		return head{}
-	}
-	objects, inside := ownObjects(workingFolder, filepath.Join(lines[0], "objects"))
-	if !inside {
-		return head{}
-	}
-	return head{commit: lines[1], objects: objects}
-}
-
-// ownObjects is the repository's object directory when it is the working folder's own. The agent writes .git, and on a host
-// that runs several people's turns a gitdir file, a link or an alternates file naming another repository would put that
-// repository's files in this turn's patch.
-func ownObjects(workingFolder, objects string) (string, bool) {
-	root, err := filepath.EvalSymlinks(workingFolder)
-	if err != nil {
-		return "", false
-	}
-	resolved, err := filepath.EvalSymlinks(objects)
-	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) {
-		return "", false
-	}
-	if _, err := os.Lstat(filepath.Join(resolved, "info", "alternates")); !os.IsNotExist(err) {
-		return "", false
-	}
-	return resolved, true
-}
-
-// writeOwnPatch writes OwnPatch when the repository's head moved onto commits made before the turn began. A file those commits
-// touched is compared from the version the newest of them left, so a file the turn edited after pulling it shows that edit and
-// nothing it pulled. Not being able to tell is not a failed turn: diff.patch still says everything, so it is logged.
+// writeOwnPatch writes OwnPatch when the repository's head moved onto commits brought from elsewhere. Not being able to tell is not
+// a failed turn: diff.patch still says everything, so it is logged.
 func writeOwnPatch(dir task.Dir, before Start, after string) {
 	if before.Head == "" {
 		return
 	}
-	now := headOf(dir.WorkingFolder())
-	if now.commit == "" || now.commit == before.Head {
+	repo, ok := openAgentRepo(dir.WorkingFolder())
+	if !ok {
 		return
 	}
-	if err := ownPatch(dir, before, after, now); err != nil {
+	now := repo.head()
+	if now == "" || now == before.Head {
+		return
+	}
+	if err := ownPatch(dir, repo, before, now, after); err != nil {
 		slog.Warn("what a pull brought into a turn could not be told apart", "task", dir.Path(), "error", err)
 	}
 }
 
-func ownPatch(dir task.Dir, before Start, after string, now head) error {
-	env := append(ownRepository(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+now.objects)
-	older, err := madeBefore(env, before, now.commit)
-	if err != nil || len(older) == 0 {
+func ownPatch(dir task.Dir, repo agentRepo, before Start, now, after string) error {
+	objects, own := repo.objects()
+	if !own {
+		return errors.New("the repository's objects are not all its own")
+	}
+	if err := borrowShallow(dir, repo); err != nil {
 		return err
 	}
-	brought, err := broughtFiles(env, older)
+	env := append(ownRepository(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
+	brought, err := broughtCommits(env, before, now, repo.fetched())
 	if err != nil || len(brought) == 0 {
 		return err
 	}
-	base, err := overlay(dir, env, before.Tree, brought)
+	base, err := startWithBrought(env, before, brought)
 	if err != nil {
+		return err
+	}
+	if base, err = withoutIgnored(dir, env, base, after); err != nil {
 		return err
 	}
 	return writePatch(dir, OwnPatch, env, base, after)
 }
 
-// madeBefore is each commit the head moved onto that was made before the turn began, newest first, as "commit parent", or
-// "commit" for a first commit: the line diff-tree reads to compare a commit with its first parent.
-func madeBefore(env []string, before Start, now string) ([]string, error) {
+// borrowShallow gives the runner's repository the shallow clone's list of commits whose parents it lacks, so git stops there
+// instead of failing on a parent it cannot read.
+func borrowShallow(dir task.Dir, repo agentRepo) error {
+	text, ok := repo.readPlain("shallow", mostRefsFile)
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, line := range strings.Fields(string(text)) {
+		if objectName(line) != "" {
+			names = append(names, line)
+		}
+	}
+	return os.WriteFile(filepath.Join(objectsOf(dir), "shallow"), []byte(strings.Join(names, "\n")+"\n"), 0o644)
+}
+
+// commit is a commit the head moved onto, with its parents.
+type commit struct {
+	name    string
+	parents []string
+}
+
+// broughtCommits is each commit the head moved onto that a fetch left a name for and that was made before the turn began, newest
+// first. A commit the agent made and pushed is fetched too, so the time keeps it the agent's; a commit the agent backdated but kept
+// to itself is not fetched, so it stays the agent's as well.
+func broughtCommits(env []string, before Start, now string, fetched []string) ([]commit, error) {
+	if len(fetched) == 0 {
+		return nil, nil
+	}
+	reached, err := gitOut(env, strings.NewReader(strings.Join(fetched, "\n")+"\n^"+before.Head+"\n"), "rev-list", "--stdin")
+	if err != nil {
+		return nil, err
+	}
+	fromFetch := map[string]bool{}
+	for _, name := range strings.Fields(string(reached)) {
+		fromFetch[name] = true
+	}
 	output, err := gitOut(env, nil, "rev-list", "--topo-order", "--timestamp", "--parents", now, "^"+before.Head)
 	if err != nil {
 		return nil, err
 	}
-	var older []string
+	var brought []commit
 	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if len(fields) < 2 || !fromFetch[fields[1]] {
 			continue
 		}
-		made, err := strconv.ParseInt(fields[0], 10, 64)
-		if err != nil || made >= before.At.Unix() {
-			continue
-		}
-		older = append(older, strings.Join(fields[1:min(len(fields), 3)], " "))
-	}
-	return older, nil
-}
-
-// entry is a file as a tree holds it: its mode and object. A mode of zeros is a file the commit removed.
-type entry struct {
-	mode, object string
-}
-
-// broughtFiles is every file the older commits touched, as the newest of them that touched it left it. diff-tree prints, NUL
-// apart, each commit's name and then a ":modes objects status" field and a path for each file it touched.
-func broughtFiles(env []string, older []string) (map[string]entry, error) {
-	input := strings.Join(older, "\n") + "\n"
-	output, err := gitOut(env, strings.NewReader(input), "diff-tree", "--stdin", "-r", "-z", "--root", "--no-renames")
-	if err != nil {
-		return nil, err
-	}
-	brought := map[string]entry{}
-	tokens := bytes.Split(bytes.TrimSuffix(output, []byte{0}), []byte{0})
-	for i := 0; i+1 < len(tokens); i++ {
-		fields := strings.Fields(string(tokens[i]))
-		if len(fields) < 5 || !strings.HasPrefix(fields[0], ":") {
-			continue
-		}
-		i++
-		name := string(tokens[i])
-		if _, seen := brought[name]; !seen {
-			brought[name] = entry{mode: fields[1], object: fields[3]}
+		if made, err := strconv.ParseInt(fields[0], 10, 64); err == nil && made < before.At.Unix() {
+			brought = append(brought, commit{name: fields[1], parents: fields[2:]})
 		}
 	}
 	return brought, nil
 }
 
-// overlay is the tree before the turn with each brought file as it was brought, written through an index of the runner's own.
-func overlay(dir task.Dir, env []string, tree string, brought map[string]entry) (string, error) {
-	env = append(env, "GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "base-index"))
-	if _, err := gitOut(env, nil, "read-tree", tree); err != nil {
-		return "", err
-	}
-	var input strings.Builder
-	for name, file := range brought {
-		mode := file.mode
-		if strings.Trim(mode, "0") == "" {
-			// update-index removes a path given mode 0.
-			mode = "0"
+// tipsOf is each brought commit no other brought commit has as a parent: the ends of what was brought.
+func tipsOf(brought []commit) []string {
+	parent := map[string]bool{}
+	for _, each := range brought {
+		for _, p := range each.parents {
+			parent[p] = true
 		}
-		fmt.Fprintf(&input, "%s %s\t%s\x00", mode, file.object, name)
 	}
-	if _, err := gitOut(env, strings.NewReader(input.String()), "update-index", "-z", "--index-info"); err != nil {
-		return "", err
+	var tips []string
+	for _, each := range brought {
+		if !parent[each.name] {
+			tips = append(tips, each.name)
+		}
 	}
-	output, err := gitOut(env, nil, "write-tree")
-	return strings.TrimSpace(string(output)), err
+	return tips
 }
 
-// gitOut runs git with env and returns what it printed, and what it said on failure.
+// startWithBrought is the working folder as the turn found it with what was brought merged in, three ways, as git merges: an
+// earlier turn's edit stays, and so does a file the turn did not touch. A merge that conflicts is not guessed at.
+func startWithBrought(env []string, before Start, brought []commit) (string, error) {
+	env = append(env, "GIT_AUTHOR_NAME=gusto", "GIT_AUTHOR_EMAIL=runner@gusto.invalid", "GIT_COMMITTER_NAME=gusto",
+		"GIT_COMMITTER_EMAIL=runner@gusto.invalid", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
+	start, err := gitLine(env, "commit-tree", before.Tree, "-p", before.Head, "-m", "start")
+	if err != nil {
+		return "", err
+	}
+	tree := before.Tree
+	for _, tip := range tipsOf(brought) {
+		if tree, err = gitLine(env, "merge-tree", "--write-tree", "--no-messages", start, tip); err != nil {
+			return "", fmt.Errorf("merging in %s: %w", tip, err)
+		}
+		if start, err = gitLine(env, "commit-tree", tree, "-p", start, "-p", tip, "-m", "brought"); err != nil {
+			return "", err
+		}
+	}
+	return tree, nil
+}
+
+// withoutIgnored takes out of the base each file it has that the end of the turn lacks because the working folder ignores it: the
+// runner's trees leave ignored files out, so a file a pull brought into an ignored folder would read as one the turn deleted.
+func withoutIgnored(dir task.Dir, env []string, base, after string) (string, error) {
+	gone, err := gitOut(env, nil, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", base, after)
+	if err != nil || len(gone) == 0 {
+		return base, err
+	}
+	ignored, err := gitOut(env, bytes.NewReader(gone), "-C", dir.WorkingFolder(), "check-ignore", "--no-index", "-z", "--stdin")
+	if err != nil || len(ignored) == 0 {
+		// check-ignore says it found nothing by failing with no output.
+		return base, nil
+	}
+	env = append(env, "GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "base-index"))
+	if _, err := gitOut(env, nil, "read-tree", base); err != nil {
+		return "", err
+	}
+	if _, err := gitOut(env, bytes.NewReader(ignored), "update-index", "-z", "--force-remove", "--stdin"); err != nil {
+		return "", err
+	}
+	return gitLine(env, "write-tree")
+}
+
+// gitOut runs git with env, for at most gitDeadline, and returns what it printed, and what it said on failure.
 func gitOut(env []string, input io.Reader, args ...string) ([]byte, error) {
-	command := exec.Command("git", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	command := exec.CommandContext(ctx, "git", args...)
 	command.Env = env
 	command.Stdin = input
 	var stderr bytes.Buffer
@@ -193,4 +215,11 @@ func gitOut(env []string, input io.Reader, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return output, nil
+}
+
+// gitLine is the first line git printed.
+func gitLine(env []string, args ...string) (string, error) {
+	output, err := gitOut(env, nil, args...)
+	line, _, _ := strings.Cut(string(output), "\n")
+	return strings.TrimSpace(line), err
 }

@@ -415,6 +415,7 @@ describe("a reply that changed files", () => {
         Agent: "Ada",
         Done: true,
         Own: false,
+        Files: 0,
         Patch: {
           Cut: false,
           Name: "diff.patch",

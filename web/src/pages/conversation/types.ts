@@ -92,7 +92,8 @@ export interface TurnChangesLink {
 }
 
 // ChangesData is one turn's changes, as /app/api/instances/{id}/threads/{thread}/changes/{turn} gives them. Own says the turn
-// pulled or merged, and what that brought is left out. Agent is who a comment on a line is sent to, in Conversation.
+// pulled or merged, and what that brought is left out. Agent is who a comment on a line is sent to, in Conversation, and empty
+// when that agent has left the room.
 export interface ChangesData {
   Turn: string
   Said: string
@@ -101,6 +102,8 @@ export interface ChangesData {
   Agent: string
   Done: boolean
   Own: boolean
+  // Files is how many files the whole patch holds; a cut patch lists only the first of them.
+  Files: number
   Patch: (Cut & { Empty: boolean; Files: DiffFile[] | null }) | null
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 
 import { Loading } from "@/components/controls"
@@ -11,6 +11,7 @@ import { sendForm } from "@/lib/forms"
 import type { ChangesData } from "@/pages/conversation/types"
 import { CutNote } from "@/pages/work/cut-note"
 import { PatchFile } from "@/pages/work/patch-file"
+import type { LineComments } from "@/pages/work/patch-file"
 import type { DiffLine } from "@/pages/work/types"
 
 // isChangesHref is whether an address beside a conversation is a turn's changes rather than a file.
@@ -35,9 +36,16 @@ export function TurnChanges({
 }
 
 interface Target {
-  file: string
+  file: number
+  name: string
   line: DiffLine
   key: string
+}
+
+// refusalIn is why the server refused a message, which it says in the address it sends the person on to.
+export function refusalIn(landed: string): string {
+  const query = landed.split("#")[0].split("?")[1] ?? ""
+  return new URLSearchParams(query).get("refused") ?? ""
 }
 
 function Changes({
@@ -49,40 +57,53 @@ function Changes({
 }) {
   const [target, setTarget] = useState<Target | null>(null)
   const [sent, setSent] = useState(false)
+  const status = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (sent) status.current?.focus()
+  }, [sent])
   const files = page.Patch?.Files ?? []
+  const comments = (at: number, name: string): LineComments | undefined =>
+    page.Agent === ""
+      ? undefined
+      : {
+          open: target?.file === at ? target.key : "",
+          onComment: (line, key) => {
+            setSent(false)
+            setTarget({ file: at, name, line, key })
+          },
+          box: target && (
+            <CommentBox
+              page={page}
+              target={target}
+              onCancel={() => setTarget(null)}
+              onSent={(landed) => {
+                setTarget(null)
+                setSent(true)
+                onSent(landed)
+              }}
+            />
+          ),
+        }
   return (
     <div className="grid gap-3" data-testid="turn-changes">
-      <Summary page={page} files={files.length} />
+      <Summary page={page} listed={files.length} />
       {sent && (
-        <p role="status" className="m-0 text-sm text-muted-foreground">
-          Sent to {page.Agent}. It is in the conversation.
+        <p
+          ref={status}
+          tabIndex={-1}
+          role="status"
+          className="m-0 text-sm text-muted-foreground outline-none"
+        >
+          Sent to {page.Agent}.
         </p>
       )}
       <ul className="m-0 grid list-none divide-y p-0">
-        {files.map((file) => (
-          <li key={file.Name} className="py-2">
+        {files.map((file, at) => (
+          <li key={at} className="py-2">
             <PatchFile
               file={file}
               open={files.length <= openedAll}
-              comments={{
-                open: target?.file === file.Name ? target.key : "",
-                onComment: (line, key) => {
-                  setSent(false)
-                  setTarget({ file: file.Name, line, key })
-                },
-                box: target && (
-                  <CommentBox
-                    page={page}
-                    target={target}
-                    onCancel={() => setTarget(null)}
-                    onSent={(landed) => {
-                      setTarget(null)
-                      setSent(true)
-                      onSent(landed)
-                    }}
-                  />
-                ),
-              }}
+              comments={comments(at, file.Name)}
             />
           </li>
         ))}
@@ -93,7 +114,7 @@ function Changes({
 }
 
 // Summary says what the turn was asked and how much it changed, or why there is nothing to show.
-function Summary({ page, files }: { page: ChangesData; files: number }) {
+function Summary({ page, listed }: { page: ChangesData; listed: number }) {
   if (!page.Patch) {
     return (
       <p className="m-0 text-muted-foreground">
@@ -109,11 +130,14 @@ function Summary({ page, files }: { page: ChangesData; files: number }) {
         {page.Said}
       </blockquote>
       <p className="m-0 text-xs text-muted-foreground">
-        {files === 0
+        {page.Files === 0
           ? "This reply changed no files."
-          : `${files} ${plural(files, "file")} changed in this reply.`}
+          : `${page.Files} ${plural(page.Files, "file")} changed in this reply.`}
+        {listed < page.Files && ` The first ${listed} are shown.`}
         {page.Own &&
-          " Files a pull or merge brought in are left out, and so are their changes to files it also edited."}
+          " Files a pull or merge brought in are left out, and so are their changes to files it also edited. The agent's repository says which commits were brought in."}
+        {page.Agent === "" &&
+          " The agent that made these changes has left the room, so nobody can be asked about them."}
       </p>
     </div>
   )
@@ -136,7 +160,7 @@ function CommentBox({
   const [failure, setFailure] = useState("")
   const refresh = useRefreshAll()
   const said = lineComment(
-    target.file,
+    target.name,
     target.line,
     words,
     page.Agent,
@@ -149,7 +173,9 @@ function CommentBox({
     try {
       const landed = await sendForm(event.currentTarget)
       refresh()
-      onSent(landed)
+      const refused = refusalIn(landed)
+      if (refused) setFailure(`That was not sent: ${refused}`)
+      else onSent(landed)
     } catch (err) {
       setFailure(
         `That was not sent. ${err instanceof Error ? err.message : "Try again."}`

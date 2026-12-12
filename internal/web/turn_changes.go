@@ -35,7 +35,8 @@ func (s *Server) changesAsked(r *http.Request) (tasks.Record, bool) {
 }
 
 // changesData is one turn's patch file by file, cut where a page should stop, with what a comment on a line needs: the
-// conversation it is sent to, and in a room the agent it names so that agent is the one asked.
+// conversation it is sent to, and the agent it asks, which in a room is named in it. Files counts the whole patch, which a cut
+// page lists only the start of. Agent is empty when the room's agent that made the change has left it, and nobody can be asked.
 func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	record, found := s.changesAsked(r)
 	if !found {
@@ -46,9 +47,12 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	name := turnPatchName(dir)
 	page := map[string]any{"Turn": record.ID, "Said": record.Brief, "Conversation": "/instances/" + record.Instance + "/threads/" + record.Thread,
 		"Room": held.Room, "Agent": s.agentOf(held).Name, "Done": record.State.Done(),
-		"Own": name == runner.OwnPatch, "Patch": nil}
+		"Own": name == runner.OwnPatch, "Files": len(summarizePatch(dir, name).Names), "Patch": nil}
 	if held.Room {
-		page["Agent"] = s.roomTurnOf(held, record).By
+		page["Agent"] = ""
+		if agent, in := held.AgentByID(record.Agent); in {
+			page["Agent"] = agent.Name
+		}
 	}
 	if patch, found := readPatch(dir, record.ID, name); found {
 		page["Patch"] = patchFilesView{Empty: patch.Empty(), Files: patch.Files, cutView: cutOf(patch.excerpt)}

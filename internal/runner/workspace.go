@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/getlatentic/gusto/internal/repoaccess"
@@ -67,7 +66,7 @@ func Snapshot(dir task.Dir) (Start, error) {
 	if err != nil {
 		return Start{}, err
 	}
-	return Start{Tree: tree, Head: headOf(dir.WorkingFolder()).commit, At: at}, nil
+	return Start{Tree: tree, Head: headOf(dir.WorkingFolder()), At: at}, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
@@ -76,6 +75,10 @@ func Diff(dir task.Dir, before Start) error {
 	defer os.RemoveAll(objectsOf(dir))
 	after, err := treeOf(dir)
 	if err != nil {
+		return err
+	}
+	// Only the runner writes the turn's own patch; one already in out/ is not the runner's.
+	if err := os.Remove(dir.OutFile(OwnPatch)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if err := writePatch(dir, "diff.patch", ownRepository(dir), before.Tree, after); err != nil {
@@ -120,29 +123,23 @@ func ownRepository(dir task.Dir) []string {
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "index"),
 		"GIT_TERMINAL_PROMPT=0",
+		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_NO_LAZY_FETCH=1",
 	)
 }
 
 // treeOf writes the working tree, ignored files left out, as a tree object.
 func treeOf(dir task.Dir) (string, error) {
 	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err != nil {
-		if output, err := exec.Command("git", "init", "--quiet", "--bare", objectsOf(dir)).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("git init: %w: %s", err, output)
+		if _, err := gitOut(nil, nil, "init", "--quiet", "--bare", objectsOf(dir)); err != nil {
+			return "", err
 		}
 	}
-	for _, args := range [][]string{{"add", "-A", "."}, {"write-tree"}} {
-		command := exec.Command("git", args...)
-		command.Dir = dir.WorkingFolder()
-		command.Env = ownRepository(dir)
-		output, err := command.Output()
-		if err != nil {
-			return "", fmt.Errorf("git %s: %w", args[0], err)
-		}
-		if args[0] == "write-tree" {
-			return strings.TrimSpace(string(output)), nil
-		}
+	env := ownRepository(dir)
+	if _, err := gitOut(env, nil, "-C", dir.WorkingFolder(), "add", "-A", "."); err != nil {
+		return "", err
 	}
-	return "", errors.New("git wrote no tree")
+	return gitLine(env, "write-tree")
 }
 
 func git(at string, args ...string) error {

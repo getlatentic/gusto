@@ -16,6 +16,7 @@ function changesOf(over: Partial<ChangesData> = {}): ChangesData {
     Agent: "Ada",
     Done: true,
     Own: false,
+    Files: 1,
     Patch: {
       Cut: false,
       Name: "turn.patch",
@@ -106,7 +107,7 @@ describe("a turn's changes", () => {
       { target: { value: "say hello to the world" } }
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
-    await screen.findByText("Sent to Ada. It is in the conversation.")
+    await screen.findByText("Sent to Ada.")
     const [path, init] = posted(sent)
     expect(String(path)).toMatch(/\/instances\/p1\/threads\/1\/say$/)
     expect(new URLSearchParams(String(init?.body)).get("said")).toBe(
@@ -126,9 +127,54 @@ describe("a turn's changes", () => {
       { target: { value: "nice" } }
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
-    await screen.findByText("Sent to Ada. It is in the conversation.")
+    await screen.findByText("Sent to Ada.")
     const body = posted(sent)[1]?.body as FormData
     expect(String(body.get("said"))).toMatch(/^@Ada About hello.go, line 2:/)
+  })
+
+  it("say why the server refused a comment, and not that it was sent", async () => {
+    const { onSent } = draw(changesOf())
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Comment on line 2" }))[1]
+    )
+    answerSay("/instances/p1/threads/1?refused=the+room+is+archived")
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Tell Ada about this line" }),
+      { target: { value: "nice" } }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "That was not sent: the room is archived"
+    )
+    expect(screen.queryByText("Sent to Ada.")).toBeNull()
+    expect(onSent).not.toHaveBeenCalled()
+  })
+
+  it("open one box for a path git lists twice", async () => {
+    const data = changesOf()
+    const file = data.Patch!.Files![0]
+    data.Patch!.Files = [file, { ...file }]
+    data.Files = 2
+    draw(data)
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Comment on line 1" }))[0]
+    )
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+  })
+
+  it("count the whole patch, and say a cut one lists only the first files", async () => {
+    draw(changesOf({ Files: 400 }))
+    expect(
+      await screen.findByText(
+        "400 files changed in this reply. The first 1 are shown."
+      )
+    ).toBeTruthy()
+  })
+
+  it("offer no comment when the agent that made them has left the room", async () => {
+    draw(changesOf({ Room: true, Agent: "" }))
+    expect(await screen.findByText(/has left the room/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Comment on line/ })).toBeNull()
   })
 
   it("say there is nothing to show for a turn with no record", async () => {

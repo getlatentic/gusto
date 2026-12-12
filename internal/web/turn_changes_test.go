@@ -19,6 +19,7 @@ const ownPatch = "diff --git a/own.txt b/own.txt\nnew file mode 100644\n--- /dev
 type changesJSON struct {
 	Turn, Said, Conversation, Agent string
 	Room, Done, Own                 bool
+	Files                           int
 	Patch                           *struct{ Files []diffFile }
 }
 
@@ -68,7 +69,7 @@ func TestTheChangesPageShowsWhatTheTurnWroteItself(t *testing.T) {
 	if page.Patch == nil || len(page.Patch.Files) != 1 || page.Patch.Files[0].Name != "own.txt" {
 		t.Fatalf("the page shows %+v", page.Patch)
 	}
-	if !page.Own || page.Conversation != thread || page.Said != "pull and add a file" || !page.Done || page.Room {
+	if !page.Own || page.Files != 1 || page.Conversation != thread || page.Said != "pull and add a file" || !page.Done || page.Room {
 		t.Errorf("the page says %+v", page)
 	}
 }

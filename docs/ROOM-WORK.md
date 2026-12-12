@@ -49,7 +49,7 @@ Two agents of 4 seconds each, mentioned in one message, on a local server with t
 
 1. The queue starts a turn when no other turn of the same agent in the room is running (see Waiting).
 2. The turn copies the room's folder into its own task directory. Where the file system can share blocks (APFS, btrfs, xfs) the copy shares them. Elsewhere it copies the bytes. Links are copied as links and never followed.
-3. The agent runs on the copy. The turn's own record (`out/diff.patch`) says what this turn changed. When the agent pulled or merged, `out/turn.patch` says what it changed without what the pull brought, and the room shows that as the turn's changes.
+3. The agent runs on the copy. The turn's own record (`out/diff.patch`) says what this turn changed. When the agent pulled or merged, `out/turn.patch` says what it changed without what the pull brought, and the turn's Changes link shows that. The room's list of files the agents made still counts every file the turn left different.
 4. When the turn passed, the changed files are merged into the room's folder. The copy is then emptied.
 5. A turn that failed, or was stopped, is emptied and merged into nothing. The room's folder is as it was.
 

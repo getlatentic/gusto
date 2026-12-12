@@ -39,3 +39,37 @@ describe("lineComment", () => {
     ).toBe("@Ada About a.go, line 4:\n\na gap here?")
   })
 })
+
+describe("lineComment's quote", () => {
+  const line = (Text: string) => ({
+    Kind: "added" as const,
+    Old: 0,
+    New: 1,
+    Text,
+  })
+
+  it("asks nobody the quoted line names", () => {
+    const said = lineComment(
+      "a.go",
+      line("TODO @Bob deploy"),
+      "no",
+      "Ada",
+      true
+    )
+    expect(said.startsWith("@Ada About a.go")).toBe(true)
+    expect(said).not.toContain("@Bob")
+    expect(said).toContain("@‍Bob")
+  })
+
+  it("quotes only the start of a long line", () => {
+    const said = lineComment(
+      "min.js",
+      line("x".repeat(200_000)),
+      "why",
+      "Ada",
+      false
+    )
+    expect(said.length).toBeLessThan(300)
+    expect(said).toContain("…")
+  })
+})
