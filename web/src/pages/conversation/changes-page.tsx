@@ -1,0 +1,26 @@
+import { useLocation, useNavigate } from "react-router"
+
+import { PageBar, PageBody } from "@/components/page"
+import { TurnChanges } from "@/pages/conversation/turn-changes"
+
+// ChangesPage is one turn's changes as a page of its own, for a window too narrow to show them beside the conversation. A
+// comment sent from it goes back to the conversation, where the message now is.
+export function ChangesPage() {
+  const address = useLocation().pathname
+  const navigate = useNavigate()
+  const conversation = address.split("/changes/")[0]
+  return (
+    <>
+      <PageBar
+        title="Changes"
+        crumbs={[{ label: "Conversation", href: conversation }]}
+      />
+      <PageBody className="max-w-5xl">
+        <TurnChanges
+          href={address}
+          onSent={(landed) => navigate(landed || conversation)}
+        />
+      </PageBody>
+    </>
+  )
+}

@@ -1,0 +1,35 @@
+import { GitCompareArrowsIcon } from "lucide-react"
+
+import { withBase } from "@/lib/base"
+import { plural } from "@/lib/format"
+import type { TurnChangesLink } from "@/pages/conversation/types"
+
+// ChangesLink opens what a reply changed as a diff: beside the conversation on a wide window, else as a page of its own. Its
+// tab is named after what the reply was asked, since several replies' changes can be open at once.
+export function ChangesLink({
+  changes,
+  said,
+  onOpen,
+}: {
+  changes: TurnChangesLink
+  said: string
+  onOpen: (href: string, name: string) => boolean
+}) {
+  return (
+    <a
+      href={withBase(changes.Href)}
+      data-testid="turn-changes-link"
+      className="col-start-2 mt-2 inline-flex w-fit items-center gap-2 text-xs text-muted-foreground no-underline hover:text-foreground [&>svg]:size-4"
+      onClick={(event) => {
+        if (onOpen(changes.Href, `Changes: ${said}`)) event.preventDefault()
+      }}
+    >
+      <GitCompareArrowsIcon aria-hidden="true" />
+      <span>
+        Changes in {changes.Files} {plural(changes.Files, "file")}
+      </span>
+      <span className="text-ok">+{changes.Added}</span>
+      <span className="text-bad">−{changes.Removed}</span>
+    </a>
+  )
+}

@@ -2,6 +2,7 @@
 // snapshot and a live frame all carry it. The server builds these in Go (conversation_view.go); the two must stay the same shape.
 
 import type { Option } from "@/domain/chat-choices"
+import type { Cut, DiffFile } from "@/pages/work/types"
 
 // FileChip is one file a reply produced: Look is the icon it draws (image, code, doc or blank); Gone says why a file has no chip.
 export interface FileChip {
@@ -77,8 +78,30 @@ export interface TurnView {
   Refused: { Host: string; Times: number }[] | null
   Previews: string[] | null
   Files: TurnFiles | null
+  // Changes is where the files the turn changed are read as a diff, and how much it changed, when it changed any.
+  Changes: TurnChangesLink | null
   // File is the file a notice points at, when it does.
   File: string
+}
+
+export interface TurnChangesLink {
+  Href: string
+  Files: number
+  Added: number
+  Removed: number
+}
+
+// ChangesData is one turn's changes, as /app/api/instances/{id}/threads/{thread}/changes/{turn} gives them. Own says the turn
+// pulled or merged, and what that brought is left out. Agent is who a comment on a line is sent to, in Conversation.
+export interface ChangesData {
+  Turn: string
+  Said: string
+  Conversation: string
+  Room: boolean
+  Agent: string
+  Done: boolean
+  Own: boolean
+  Patch: (Cut & { Empty: boolean; Files: DiffFile[] | null }) | null
 }
 
 export interface RoomPerson {

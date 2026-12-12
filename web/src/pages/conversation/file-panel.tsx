@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { filePanel } from "@/domain/panel-width"
 import { cn } from "@/lib/utils"
 import { RoomFiles } from "@/pages/conversation/room-files"
+import { isChangesHref, TurnChanges } from "@/pages/conversation/turn-changes"
 import { PanelFile } from "@/pages/files/panel-file"
 import type { ConversationData } from "@/pages/conversation/types"
 
@@ -26,6 +27,7 @@ export function FilePanel({
   onClose,
   onCloseAll,
   onOpen,
+  onSent,
 }: {
   page: ConversationData
   open: OpenFile[]
@@ -34,6 +36,8 @@ export function FilePanel({
   onClose: (href: string) => void
   onCloseAll: () => void
   onOpen: (href: string, name: string) => void
+  // onSent is where the server sent the person after a comment on a turn's changes, for a note it carries.
+  onSent: (landed: string) => void
 }) {
   const { width, divider } = usePanelWidth(
     "gusto-files-w",
@@ -108,6 +112,14 @@ export function FilePanel({
       </div>
       {current === roomFilesTab ? (
         <RoomFiles page={page} onOpen={onOpen} />
+      ) : isChangesHref(current) ? (
+        <div
+          key={current}
+          className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8"
+          data-testid="panel-changes"
+        >
+          <TurnChanges href={current} onSent={onSent} />
+        </div>
       ) : (
         <PanelFile key={current} href={current} />
       )}

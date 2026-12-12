@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { useLocation } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 
 import { AgentMark } from "@/components/controls"
 import { Notice, PageBar } from "@/components/page"
@@ -67,6 +67,13 @@ function Conversation({ page }: { page: ConversationData }) {
   const composer = useRef<ComposerHandle>(null)
   const [files, setFiles] = useState<OpenFile[]>([])
   const [current, setCurrent] = useState("")
+  const navigate = useNavigate()
+  const { search } = useLocation()
+  // A comment from the changes beside the conversation lands on it; a note from the server rides in the address.
+  const commented = (landed: string) => {
+    if (landed && (landed.split("#")[0] !== page.Path || search !== ""))
+      navigate(landed)
+  }
   const openFile = (href: string, name: string) => {
     if (!wide()) return false
     setFiles((open) =>
@@ -158,6 +165,7 @@ function Conversation({ page }: { page: ConversationData }) {
             current={current}
             onShow={setCurrent}
             onOpen={openFile}
+            onSent={commented}
             onClose={(href) => {
               const left = files.filter((file) => file.href !== href)
               setFiles(left)

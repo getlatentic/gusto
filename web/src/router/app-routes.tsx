@@ -42,6 +42,11 @@ export function appRoutes(store: AppStore): RouteObject[] {
                 Component: m.ConversationPage,
               }))
             ),
+            page({ path: "/instances/:id/threads/:thread/changes/:turn" }, () =>
+              import("@/pages/conversation/changes-page").then((m) => ({
+                Component: m.ChangesPage,
+              }))
+            ),
             membersRoute(store),
             page({ path: "/files" }, () =>
               import("@/pages/files/files-page").then((m) => ({

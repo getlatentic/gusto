@@ -39,6 +39,7 @@ export function turnOf(id: string, change: Partial<TurnView> = {}): TurnView {
     Refused: null,
     Previews: null,
     Files: null,
+    Changes: null,
     File: "",
     ...change,
   }

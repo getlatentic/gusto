@@ -57,7 +57,7 @@ func (s *Server) sideOf(entry compare.Entry, record tasks.Record, ledger *spend.
 		shown.Checked, shown.Passed = true, manifest.Check.Passed
 	}
 	shown.Spent, shown.Metered = spentBy(ledger, record.ID)
-	if patch, found := readPatch(dir, record.ID); found {
+	if patch, found := readPatch(dir, record.ID, "diff.patch"); found {
 		shown.Files = len(patch.Files)
 		for _, file := range patch.Files {
 			shown.Added += file.Added

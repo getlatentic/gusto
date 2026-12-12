@@ -1,0 +1,158 @@
+import type { ReactNode } from "react"
+import { MessageSquarePlusIcon } from "lucide-react"
+
+import { Disclosure } from "@/pages/work/disclosure"
+import { cn } from "@/lib/utils"
+import type { DiffFile, DiffLine } from "@/pages/work/types"
+
+// LineComments lets a reader comment on a line of the patch: open is the key of the line whose box is open, and box the box.
+export interface LineComments {
+  open: string
+  box: ReactNode
+  onComment: (line: DiffLine, key: string) => void
+}
+
+// PatchFile is one file of a patch, folded to its name and how much it added and removed, open to its hunks. With comments,
+// each line offers a box to say something about it.
+export function PatchFile({
+  file,
+  open,
+  comments,
+}: {
+  file: DiffFile
+  open?: boolean
+  comments?: LineComments
+}) {
+  const hunks = file.Hunks ?? []
+  return (
+    <Disclosure
+      testId="patch-file"
+      open={open}
+      summary={
+        <span className="flex min-w-0 items-center gap-3 text-foreground">
+          <code className="min-w-0 text-xs wrap-anywhere">{file.Name}</code>
+          <span className="text-xs text-ok">+{file.Added}</span>
+          <span className="text-xs text-bad">−{file.Removed}</span>
+        </span>
+      }
+    >
+      {(file.Meta ?? []).map((meta) => (
+        <div key={meta} className="font-mono text-xs text-muted-foreground">
+          {meta}
+        </div>
+      ))}
+      {file.Binary && (
+        <p className="m-0 mt-2 text-muted-foreground">
+          A binary file. The patch names it and does not carry its contents.
+        </p>
+      )}
+      {hunks.length > 0 && (
+        <div className="mt-2 overflow-x-auto rounded-sm border">
+          <table className="w-full font-mono text-xs leading-[1.55]">
+            <tbody>
+              {hunks.map((hunk, at) => (
+                <HunkRows
+                  key={`${hunk.Header}-${at}`}
+                  hunk={hunk}
+                  at={at}
+                  comments={comments}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Disclosure>
+  )
+}
+
+const number =
+  "w-[1%] min-w-10 px-2 text-right align-top text-subtle select-none"
+const code = "px-2 align-top whitespace-pre"
+
+function HunkRows({
+  hunk,
+  at,
+  comments,
+}: {
+  hunk: NonNullable<DiffFile["Hunks"]>[number]
+  at: number
+  comments?: LineComments
+}) {
+  const columns = comments ? 4 : 3
+  return (
+    <>
+      <tr className="bg-muted text-muted-foreground">
+        <td className={number} />
+        <td className={number} />
+        <td className={code} colSpan={columns - 2}>
+          {hunk.Header}
+        </td>
+      </tr>
+      {(hunk.Lines ?? []).map((line, index) => {
+        const key = `${at}-${index}`
+        return (
+          <LineRow
+            key={key}
+            line={line}
+            lineKey={key}
+            columns={columns}
+            comments={comments}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+function LineRow({
+  line,
+  lineKey,
+  columns,
+  comments,
+}: {
+  line: DiffLine
+  lineKey: string
+  columns: number
+  comments?: LineComments
+}) {
+  const where = line.Kind === "removed" ? line.Old : line.New
+  return (
+    <>
+      <tr
+        data-kind={line.Kind}
+        className={cn(
+          "group",
+          line.Kind === "added" && "bg-ok-wash",
+          line.Kind === "removed" && "bg-bad-wash"
+        )}
+      >
+        <td className={number}>{line.Old || ""}</td>
+        <td className={number}>{line.New || ""}</td>
+        {comments && (
+          <td className="w-[1%] px-0.5 align-top">
+            {line.Kind !== "note" && (
+              <button
+                type="button"
+                aria-label={`Comment on line ${where}`}
+                title="Comment on this line"
+                className="grid size-5 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-subtle opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 [&>svg]:size-3.5"
+                onClick={() => comments.onComment(line, lineKey)}
+              >
+                <MessageSquarePlusIcon aria-hidden="true" />
+              </button>
+            )}
+          </td>
+        )}
+        <td className={code}>{line.Text}</td>
+      </tr>
+      {comments && comments.open === lineKey && (
+        <tr>
+          <td colSpan={columns} className="border-y bg-surface p-3 font-sans">
+            {comments.box}
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}

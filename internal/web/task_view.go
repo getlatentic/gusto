@@ -171,7 +171,7 @@ func (s *Server) recordParts(page map[string]any, found tasks.Record, dir task.D
 			page["StoppedByCap"] = capStopView{Cap: capped.Cap, Reason: capped.Reason}
 		}
 	}
-	if patch, ok := readPatch(dir, found.ID); ok {
+	if patch, ok := readPatch(dir, found.ID, "diff.patch"); ok {
 		page["Patch"] = patchFilesView{Empty: patch.Empty(), Files: patch.Files, cutView: cutOf(patch.excerpt)}
 	}
 	if !found.State.Done() {

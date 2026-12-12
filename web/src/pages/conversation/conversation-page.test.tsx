@@ -370,3 +370,70 @@ describe("a room", () => {
     expect(within(dialog).getByText("you")).toBeTruthy()
   })
 })
+
+describe("a reply that changed files", () => {
+  const changes = {
+    Href: "/instances/p1/threads/1/changes/t1",
+    Files: 2,
+    Added: 5,
+    Removed: 1,
+  }
+
+  it("links to its changes with how much it changed", async () => {
+    const page = conversationOf()
+    page.Turns = [turnOf("t1", { Changes: changes })]
+    draw(page)
+    const link = await screen.findByTestId("turn-changes-link")
+    expect(link.textContent).toBe("Changes in 2 files+5−1")
+    expect(link.getAttribute("href")).toBe(changes.Href)
+  })
+
+  it("opens them beside the conversation on a wide window", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: true,
+          media: query,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as unknown as MediaQueryList
+    )
+    const page = conversationOf()
+    page.Turns = [turnOf("t1", { Changes: changes, Said: "add a greeting" })]
+    renderPage(page.Path, route, <ConversationPage />, {
+      [page.Path]: page,
+      [`${page.Path}/turns`]: {
+        Turns: page.Turns,
+        Version: page.Version,
+        Settings: page.Settings.Mark,
+      },
+      [changes.Href]: {
+        Turn: "t1",
+        Said: "add a greeting",
+        Conversation: page.Path,
+        Room: false,
+        Agent: "Ada",
+        Done: true,
+        Own: false,
+        Patch: {
+          Cut: false,
+          Name: "diff.patch",
+          Raw: "",
+          Whole: "",
+          Shown: "",
+          Empty: false,
+          Files: [],
+        },
+      },
+    })
+    fireEvent.click(await screen.findByTestId("turn-changes-link"))
+    const panel = await screen.findByTestId("panel-changes")
+    expect(
+      await within(panel).findByText("This reply changed no files.")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("tab", { name: "Changes: add a greeting" })
+    ).toBeTruthy()
+    vi.restoreAllMocks()
+  })
+})

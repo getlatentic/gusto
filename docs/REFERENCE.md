@@ -109,6 +109,7 @@ gusto compare /tmp/fix-compare-1         # prints it again from the record
 | `proxy.jsonl` | every call that left through the proxy, and its cost |
 | `commands.jsonl` | what the agent ran |
 | `diff.patch`, `gate.log`, `gates.json` | what changed, the check's output, the verdict |
+| `turn.patch` | what the agent changed itself, when its repository moved onto commits made before the turn began (a pull, merge or rebase); `diff.patch` still holds everything |
 | `manifest.json` | a hash of each file above, the totals and the signer |
 | `manifest.sig` | the signature over `manifest.json`, when the runner has a key |
 

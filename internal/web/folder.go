@@ -9,28 +9,9 @@ import (
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// changed is the files a turn changed, from its patch, for the chat to link to.
+// changed is every file a turn left different, from its whole patch, a pull's files with the rest.
 func changed(dir task.Dir) []string {
-	names, _ := changes(dir)
-	return names
-}
-
-// changes is every file a turn left different, and of those the ones it deleted.
-func changes(dir task.Dir) (names, deleted []string) {
-	if !dir.PlainOut("diff.patch") {
-		return nil, nil
-	}
-	patch, err := os.ReadFile(dir.OutFile("diff.patch"))
-	if err != nil {
-		return nil, nil
-	}
-	for _, file := range parseDiff(string(patch)) {
-		names = append(names, file.Name)
-		if file.Deleted {
-			deleted = append(deleted, file.Name)
-		}
-	}
-	return names, deleted
+	return summarizePatch(dir, "diff.patch").Names
 }
 
 // mostShown is how much of a file the viewer draws. A folder can hold

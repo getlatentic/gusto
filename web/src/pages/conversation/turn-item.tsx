@@ -6,6 +6,7 @@ import { ownerWords } from "@/domain/live-room"
 import { clock, initial } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useConversation } from "@/pages/conversation/conversation-context"
+import { ChangesLink } from "@/pages/conversation/changes-link"
 import { fileHref, FileChips } from "@/pages/conversation/file-chips"
 import { MessageTools } from "@/pages/conversation/message-tools"
 import { ReplyResult } from "@/pages/conversation/reply-result"
@@ -231,6 +232,13 @@ function Reply({
           files={turn.Files}
           instance={page.Instance.ID}
           from={page.Path}
+          onOpen={openFile}
+        />
+      )}
+      {turn.Done && turn.Changes && (
+        <ChangesLink
+          changes={turn.Changes}
+          said={turn.Said}
           onOpen={openFile}
         />
       )}

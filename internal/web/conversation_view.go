@@ -54,7 +54,14 @@ type turnView struct {
 	Refused   []blocked
 	Previews  []string
 	Files     *turnFiles
+	Changes   *changesLink
 	File      string
+}
+
+// changesLink is where a turn's changes are read as a diff, and how much it changed.
+type changesLink struct {
+	Href                  string
+	Files, Added, Removed int
 }
 
 // cappedView is the spending limit that stopped a reply: Credit says it was gusto's free credit, used up.
@@ -159,6 +166,9 @@ func (s *Server) resultOf(view *turnView, shown turn, scene turnScene) {
 		view.Previews = shown.Previews
 	}
 	view.Files = shown.Files
+	if len(shown.Changed) > 0 {
+		view.Changes = &changesLink{Href: changesHref(scene.path, shown.ID), Files: len(shown.Changed), Added: shown.Added, Removed: shown.Removed}
+	}
 }
 
 // stoppedOf fills in what stopped a turn, told once: who stopped it, else a full home, else a spending limit, else the agent's

@@ -60,10 +60,12 @@ func parseDiff(patch string) []diffFile {
 }
 
 type diffReader struct {
-	files  []diffFile
-	inHunk bool
-	old    int
-	new    int
+	files []diffFile
+	// counting keeps each file's name and counts and not its lines, for a patch read only to be summed.
+	counting bool
+	inHunk   bool
+	old      int
+	new      int
 }
 
 func (r *diffReader) read(line string) {
@@ -86,7 +88,9 @@ func (r *diffReader) startFile(header string) {
 
 func (r *diffReader) startHunk(header string) {
 	file := r.current()
-	file.Hunks = append(file.Hunks, hunk{Header: header})
+	if !r.counting {
+		file.Hunks = append(file.Hunks, hunk{Header: header})
+	}
 	r.old, r.new = hunkStart(header)
 	r.inHunk = true
 }
@@ -99,6 +103,9 @@ func (r *diffReader) hunkLine(line string) {
 		file.Added++
 	case removedLine:
 		file.Removed++
+	}
+	if r.counting {
+		return
 	}
 	last := &file.Hunks[len(file.Hunks)-1]
 	last.Lines = append(last.Lines, drawn)
