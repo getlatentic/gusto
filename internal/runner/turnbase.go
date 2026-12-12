@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -16,12 +17,12 @@ import (
 
 // turnBase is what the turn's own changes are measured from: the working folder as the turn found it, with what was brought
 // merged in, less what that brought into folders the working folder ignores.
-func turnBase(ctx context.Context, dir task.Dir, env []string, before Start, tips []string, after string) (string, error) {
+func turnBase(ctx context.Context, dir task.Dir, env []string, before Start, tips []string, after string, most int64) (string, error) {
 	start, err := startTree(ctx, dir, env, before)
 	if err != nil {
 		return "", err
 	}
-	merged, err := withBrought(ctx, env, before.Head, start, tips)
+	merged, err := withBrought(ctx, env, before.Head, start, tips, most)
 	if err != nil {
 		return "", err
 	}
@@ -54,7 +55,7 @@ func startTree(ctx context.Context, dir task.Dir, env []string, before Start) (s
 
 // withBrought merges each brought commit into the start, three ways, as git merges: an earlier turn's edit stays, and so does a
 // file the turn did not touch. A merge that conflicts is not guessed at.
-func withBrought(ctx context.Context, env []string, head, start string, tips []string) (string, error) {
+func withBrought(ctx context.Context, env []string, head, start string, tips []string, most int64) (string, error) {
 	env = withVars(env, "GIT_AUTHOR_NAME=gusto", "GIT_AUTHOR_EMAIL=runner@gusto.invalid", "GIT_COMMITTER_NAME=gusto",
 		"GIT_COMMITTER_EMAIL=runner@gusto.invalid", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
 	parent := []string{}
@@ -67,6 +68,14 @@ func withBrought(ctx context.Context, env []string, head, start string, tips []s
 	}
 	tree := start
 	for _, tip := range tips {
+		if err := filesFit(ctx, env, most, merged, tip); err != nil {
+			return "", err
+		}
+		if head != "" {
+			if err := filesFit(ctx, env, most, head, tip); err != nil {
+				return "", err
+			}
+		}
 		if tree, err = gitLine(ctx, env, "merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", merged, tip); err != nil {
 			return "", fmt.Errorf("merging in %s: %w", tip, err)
 		}
@@ -117,6 +126,7 @@ func ignoredOf(ctx context.Context, dir task.Dir, env []string, paths []string) 
 		return nil, nil
 	}
 	input := strings.Join(paths, "\x00") + "\x00"
+	env = withVars(env, "GIT_WORK_TREE="+workingFolderOf(dir))
 	output, err := gitOut(ctx, env, strings.NewReader(input), "-C", dir.WorkingFolder(), "check-ignore", "--no-index", "-z", "--stdin")
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
@@ -133,9 +143,14 @@ func ignoredOf(ctx context.Context, dir task.Dir, env []string, paths []string) 
 	return ignored, nil
 }
 
-// treeWith is a tree changed by an update-index command reading input, made in an index of its own.
+// treeWith is a tree changed by an update-index command reading input, made in an index of its own. update-index will not run
+// without a working tree, though it reads none of it here, so it is given an empty one of the runner's own.
 func treeWith(ctx context.Context, dir task.Dir, env []string, tree string, input io.Reader, update ...string) (string, error) {
-	env = withVars(env, "GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "base-index"))
+	empty := filepath.Join(objectsOf(dir), "empty")
+	if err := os.MkdirAll(empty, 0o700); err != nil {
+		return "", err
+	}
+	env = withVars(env, "GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "base-index"), "GIT_WORK_TREE="+empty)
 	if _, err := gitOut(ctx, env, nil, "read-tree", tree); err != nil {
 		return "", err
 	}
@@ -145,8 +160,8 @@ func treeWith(ctx context.Context, dir task.Dir, env []string, tree string, inpu
 	return gitLine(ctx, env, "write-tree")
 }
 
-// rawEntry is one file of `git diff-tree -r -z` output, as it was on the first side.
-type rawEntry struct{ mode, object, path string }
+// rawEntry is one file of `git diff-tree -r -z` output: as it was on the first side, and is on the second.
+type rawEntry struct{ mode, object, newMode, newObject, path string }
 
 // rawEntries reads `git diff-tree -r -z` output: a ":mode mode object object status" field, then the path, each ended by NUL.
 func rawEntries(raw []byte) []rawEntry {
@@ -155,7 +170,7 @@ func rawEntries(raw []byte) []rawEntry {
 	for i := 0; i+1 < len(fields); i += 2 {
 		meta := strings.Fields(strings.TrimPrefix(fields[i], ":"))
 		if len(meta) == 5 {
-			entries = append(entries, rawEntry{mode: meta[0], object: meta[2], path: fields[i+1]})
+			entries = append(entries, rawEntry{mode: meta[0], object: meta[2], newMode: meta[1], newObject: meta[3], path: fields[i+1]})
 		}
 	}
 	return entries

@@ -1,8 +1,6 @@
 package runner
 
 import (
-	"bufio"
-	"bytes"
 	"io"
 	"io/fs"
 	"os"
@@ -101,9 +99,8 @@ func (a agentRepo) packedRefs() []namedRef {
 		return nil
 	}
 	var refs []namedRef
-	lines := bufio.NewScanner(bytes.NewReader(text))
-	for lines.Scan() {
-		object, name, found := strings.Cut(lines.Text(), " ")
+	for _, line := range strings.Split(string(text), "\n") {
+		object, name, found := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
 		if found && objectName(object) != "" {
 			refs = append(refs, namedRef{name: name, object: object})
 		}
@@ -111,12 +108,30 @@ func (a agentRepo) packedRefs() []namedRef {
 	return refs
 }
 
-// fetched is every commit a fetch left a name for: the remote-tracking branches, loose and packed, and FETCH_HEAD.
-func (a agentRepo) fetched() []string {
+// mostRefs is how many refs a repository may have for the runner to note them; past it, only what a fetch named counts as brought.
+const mostRefs = 10_000
+
+// tips is the commit each of the repository's refs names, loose and packed, or nothing when there are more than mostRefs.
+func (a agentRepo) tips() []string {
+	objects := a.looseRefs("refs")
+	for _, packed := range a.packedRefs() {
+		objects = append(objects, packed.object)
+	}
+	if len(objects) > mostRefs {
+		return nil
+	}
+	return objects
+}
+
+// looseRefs is the commit each ref file under the folder names, links not followed.
+func (a agentRepo) looseRefs(folder string) []string {
 	var objects []string
-	_ = fs.WalkDir(a.root.FS(), "refs/remotes", func(name string, entry fs.DirEntry, err error) error {
+	_ = fs.WalkDir(a.root.FS(), folder, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return nil
+		}
+		if len(objects) > mostRefs {
+			return fs.SkipAll
 		}
 		if text, ok := a.readPlain(name, mostRef); ok {
 			if object := objectName(strings.TrimSpace(string(text))); object != "" {
@@ -125,6 +140,12 @@ func (a agentRepo) fetched() []string {
 		}
 		return nil
 	})
+	return objects
+}
+
+// fetched is every commit a fetch left a name for: the remote-tracking branches, loose and packed, and FETCH_HEAD.
+func (a agentRepo) fetched() []string {
+	objects := a.looseRefs("refs/remotes")
 	for _, packed := range a.packedRefs() {
 		if strings.HasPrefix(packed.name, "refs/remotes/") {
 			objects = append(objects, packed.object)

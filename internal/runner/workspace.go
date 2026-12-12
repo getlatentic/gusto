@@ -62,14 +62,14 @@ func Fill(spec task.Spec, dir task.Dir) error {
 // hand the agent root in the box during the one step that writes the record.
 func Snapshot(dir task.Dir) (Start, error) {
 	at := time.Now()
-	head := headOf(dir.WorkingFolder())
+	head, refs := headAndRefs(dir.WorkingFolder())
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
 	tree, err := treeOf(ctx, dir, head)
 	if err != nil {
 		return Start{}, err
 	}
-	return Start{Tree: tree, Head: head, At: at}, nil
+	return Start{Tree: tree, Head: head, Refs: refs, At: at}, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
@@ -86,7 +86,7 @@ func Diff(dir task.Dir, before Start) error {
 	if err := os.Remove(dir.OutFile(OwnPatch)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := writePatch(ctx, dir, "diff.patch", ownRepository(dir), -1, before.Tree, after); err != nil {
+	if err := writePatch(ctx, dir, "diff.patch", ownObjects(dir), -1, before.Tree, after); err != nil {
 		return err
 	}
 	whole, err := os.Stat(dir.OutFile("diff.patch"))
@@ -112,13 +112,15 @@ func objectsOf(dir task.Dir) string {
 // and the task's working folder, and nothing else's configuration: no system or user
 // file, and no prompt.
 func ownRepository(dir task.Dir) []string {
-	workingFolder, err := filepath.Abs(dir.WorkingFolder())
-	if err != nil {
-		workingFolder = dir.WorkingFolder()
-	}
+	return withVars(ownObjects(dir), "GIT_WORK_TREE="+workingFolderOf(dir))
+}
+
+// ownObjects is the runner's repository with no working tree, for commands that read only trees and commits. With a working tree,
+// git opens a nested repository of the working folder when it merges a change to it, and reads that repository's configuration,
+// which is the agent's.
+func ownObjects(dir task.Dir) []string {
 	return append(os.Environ(),
 		"GIT_DIR="+objectsOf(dir),
-		"GIT_WORK_TREE="+workingFolder,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "index"),
@@ -126,6 +128,14 @@ func ownRepository(dir task.Dir) []string {
 		"GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1",
 	)
+}
+
+func workingFolderOf(dir task.Dir) string {
+	workingFolder, err := filepath.Abs(dir.WorkingFolder())
+	if err != nil {
+		return dir.WorkingFolder()
+	}
+	return workingFolder
 }
 
 // treeOf writes the working tree, ignored files left out, as a tree object. The runner's repository names objects as the working
@@ -141,7 +151,11 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (string, error) {
 		}
 	}
 	env := ownRepository(dir)
-	if _, err := gitOut(ctx, env, nil, "-C", dir.WorkingFolder(), "add", "-A", "."); err != nil {
+	excluded, err := unsafeNested(ctx, dir, env)
+	if err != nil {
+		return "", err
+	}
+	if _, err := gitOut(ctx, env, nil, append([]string{"-C", dir.WorkingFolder(), "add", "-A", "--", "."}, excluded...)...); err != nil {
 		return "", err
 	}
 	return gitLine(ctx, env, "write-tree")

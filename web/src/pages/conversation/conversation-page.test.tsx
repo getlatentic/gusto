@@ -418,6 +418,8 @@ describe("a reply that changed files", () => {
         Own: false,
         LeftOut: [],
         LeftOutCount: 0,
+        AlsoBrought: [],
+        AlsoBroughtCount: 0,
         Files: 0,
         Patch: {
           Cut: false,

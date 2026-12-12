@@ -20,7 +20,8 @@ type changesJSON struct {
 	Turn, Said, Conversation, Agent string
 	Room, Done, Own, Split          bool
 	Files, LeftOutCount             int
-	LeftOut                         []string
+	AlsoBroughtCount                int
+	LeftOut, AlsoBrought            []string
 	Patch                           *struct{ Files []diffFile }
 }
 
@@ -98,5 +99,27 @@ func TestTheChangesPageShowsTheWholeDifferenceWhenAsked(t *testing.T) {
 	here.as(t, alice).data(t, thread+"/changes/"+id+"?whole=1", &page)
 	if page.Own || !page.Split || page.Files != 2 || page.LeftOutCount != 0 || page.Patch == nil || len(page.Patch.Files) != 2 {
 		t.Errorf("the whole difference is %+v", page)
+	}
+}
+
+// A file both patches have but show differently, as one the agent's repository says a pull also changed, is named, so a line the
+// agent hid there by calling its own commit brought can be found.
+func TestAFileThePullAlsoChangedIsNamed(t *testing.T) {
+	testWork = func(ctx context.Context, dir task.Dir) (int, error) {
+		os.MkdirAll(dir.Out(), 0o755)
+		os.WriteFile(dir.OutFile("diff.patch"), []byte("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n-one\n+ONE honest\n+EVIL\n"), 0o644)
+		os.WriteFile(dir.OutFile(runner.OwnPatch), []byte("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\n+ONE honest\n EVIL\n"), 0o644)
+		return 0, os.WriteFile(dir.OutFile("transcript.log"), []byte("done\n"), 0o644)
+	}
+	t.Cleanup(func() { testWork = nil })
+	here := withTokens(t)
+	_, thread := started2(t, here, alice)
+	_, said := here.say("/api"+thread+"/say", signInADevice(t, here, alice), "edit", "go")
+	id := said["job"].(string)
+	turnDone(t, here, id)
+	var page changesJSON
+	here.as(t, alice).data(t, thread+"/changes/"+id, &page)
+	if page.AlsoBroughtCount != 1 || len(page.AlsoBrought) != 1 || page.AlsoBrought[0] != "a.txt" || page.LeftOutCount != 0 {
+		t.Errorf("the page says %+v", page)
 	}
 }

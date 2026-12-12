@@ -285,3 +285,21 @@ func TestARefThatIsAFifoDoesNotHoldTheTurn(t *testing.T) {
 		t.Fatal("the turn was held by a ref that is a FIFO")
 	}
 }
+
+// A file that compresses to almost nothing but unpacks into hundreds of megabytes is not read whole: the turn has only its whole
+// difference.
+func TestAFileThatUnpacksHugeIsNotReadWhole(t *testing.T) {
+	dir := pulledThenDiffed(t, func(work string) {
+		bomb := filepath.Join(t.TempDir(), "bomb")
+		must(t, os.WriteFile(bomb, nil, 0o644))
+		must(t, os.Truncate(bomb, 200<<20))
+		blob := gitOutIn(t, work, "hash-object", "-w", bomb)
+		gitIn(t, work, "", "update-index", "--add", "--cacheinfo", "100644,"+blob+",bomb.txt")
+		gitIn(t, work, "2020-01-01T00:00:00Z", "commit", "--quiet", "-m", "looks brought")
+		gitIn(t, work, "", "update-ref", "refs/remotes/origin/main", "HEAD")
+		gitIn(t, work, "", "rm", "--quiet", "--cached", "bomb.txt")
+	})
+	if _, err := os.Stat(dir.OutFile(runner.OwnPatch)); err == nil {
+		t.Error("a turn.patch was written from a file larger than the runner reads whole")
+	}
+}

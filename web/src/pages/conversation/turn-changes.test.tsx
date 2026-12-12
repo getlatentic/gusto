@@ -19,6 +19,8 @@ function changesOf(over: Partial<ChangesData> = {}): ChangesData {
     Own: false,
     LeftOut: [],
     LeftOutCount: 0,
+    AlsoBrought: [],
+    AlsoBroughtCount: 0,
     Files: 1,
     Patch: {
       Cut: false,
@@ -99,6 +101,8 @@ describe("a turn's changes", () => {
       Own: true,
       LeftOut: ["pulled.txt"],
       LeftOutCount: 3,
+      AlsoBrought: ["shared.txt"],
+      AlsoBroughtCount: 1,
     })
     const everything = changesOf({ Split: true, Own: false, Files: 4 })
     renderPage(
@@ -109,6 +113,11 @@ describe("a turn's changes", () => {
     )
     expect(
       await screen.findByText(/Left out: pulled.txt and 2 more\./)
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Also changed by what was brought, so look at them whole: shared.txt\./
+      )
     ).toBeTruthy()
     fireEvent.click(
       screen.getByRole("button", { name: "Show everything that changed" })

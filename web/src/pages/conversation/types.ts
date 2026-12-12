@@ -106,6 +106,9 @@ export interface ChangesData {
   Own: boolean
   LeftOut: string[]
   LeftOutCount: number
+  // AlsoBrought is each file both patches have but show differently: one a pull also changed, as the agent's repository tells it.
+  AlsoBrought: string[]
+  AlsoBroughtCount: number
   // Files is how many files the whole patch holds; a cut patch lists only the first of them.
   Files: number
   Patch: (Cut & { Empty: boolean; Files: DiffFile[] | null }) | null

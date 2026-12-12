@@ -388,3 +388,22 @@ func TestBinaryFilesAndFilesMarkedNotToDiffAreInThePatchWhole(t *testing.T) {
 		t.Errorf("the patch does not apply: %v: %s", err, output)
 	}
 }
+
+// A branch an earlier turn made and never pushed, merged in by this turn, is the earlier turn's work.
+func TestMergingAnEarlierTurnsBranchLeavesItsWorkOut(t *testing.T) {
+	_, dir := upstreamAndClone(t)
+	work := dir.WorkingFolder()
+	gitIn(t, work, "", "checkout", "--quiet", "-b", "earlier")
+	write(t, filepath.Join(work, "earlier.txt"), "an earlier turn's work\n")
+	gitIn(t, work, "", "add", "earlier.txt")
+	gitIn(t, work, "", "commit", "--quiet", "-m", "earlier turn")
+	gitIn(t, work, "", "checkout", "--quiet", "main")
+	before, err := runner.Snapshot(dir)
+	must(t, err)
+	gitIn(t, work, "", "merge", "--quiet", "--no-ff", "--no-edit", "earlier")
+	write(t, filepath.Join(work, "own.txt"), "this turn\n")
+	must(t, runner.Diff(dir, before))
+	if own := readOut(t, dir, runner.OwnPatch); strings.Contains(own, "earlier.txt") || !strings.Contains(own, "own.txt") {
+		t.Errorf("the turn's patch is wrong:\n%s", own)
+	}
+}

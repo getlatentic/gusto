@@ -37,6 +37,8 @@ func gitTo(ctx context.Context, out io.Writer, env []string, input io.Reader, ar
 	command.Env = env
 	command.Stdin = input
 	command.Stdout = out
+	// A program git starts that keeps its output open must not hold the runner past the deadline.
+	command.WaitDelay = 10 * time.Second
 	stderr := &cappedWriter{to: &bytes.Buffer{}, left: mostGitError, quiet: true}
 	command.Stderr = stderr
 	if err := command.Run(); err != nil {
