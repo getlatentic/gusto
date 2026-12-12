@@ -68,7 +68,7 @@ func (s *Server) fullTurns(held instance.Instance, thread instance.Thread) []tur
 			continue
 		}
 		shown := s.fullTurn(record, ledger)
-		shown.Files = s.fileChips(held.ID, shown.Changed, shown.Deleted)
+		shown.Files = s.fileChips(held.ID, shown.changes)
 		turns = append(turns, shown)
 	}
 	return turns

@@ -66,14 +66,17 @@ func stagedGitlinks(ctx context.Context, dir task.Dir, env []string) (map[string
 	return staged, nil
 }
 
-// holdsRepository says whether path is a folder, not a link, with a .git in it.
+// holdsRepository says whether path is a folder, not a link, holding a repository git would stage as one.
 func holdsRepository(dir task.Dir, path string) bool {
-	folder := filepath.Join(workingFolderOf(dir), filepath.FromSlash(path))
-	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
+	root, err := os.OpenRoot(workingFolderOf(dir))
+	if err != nil {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(folder, ".git"))
-	return err == nil
+	defer root.Close()
+	if info, err := root.Lstat(filepath.FromSlash(path)); err != nil || !info.IsDir() {
+		return false
+	}
+	return holdsRepositoryAt(root, path)
 }
 
 // unstage takes gitlinks out of the runner's index, so `git add` takes what is in their folders now, if anything, as plain files.
@@ -100,8 +103,9 @@ func addAllBut(ctx context.Context, dir task.Dir, env []string, left ...[]string
 	return err
 }
 
-// stageNested writes each nested repository's gitlink into the runner's index: the commit its HEAD names, or no entry when it
-// names none. A commit named in another hash than the runner's repository uses cannot be staged; it is logged and left out.
+// stageNested writes each nested repository's gitlink into the runner's index: the commit its HEAD names. One whose HEAD names no
+// commit the runner can read, or names it in another hash than the runner's repository uses, is left as it was staged before, or
+// out when it was not, and logged.
 func stageNested(ctx context.Context, dir task.Dir, env []string, nested []string, objectLen int) error {
 	if len(nested) == 0 {
 		return nil
@@ -114,12 +118,11 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 	var info bytes.Buffer
 	for _, path := range nested {
 		head := nestedHead(root, path)
-		if head != "" && len(head) != objectLen {
-			slog.Warn("a nested repository names its commit in another hash, so it is left out of the snapshot", "task", dir.Path(), "path", path)
+		if len(head) != objectLen {
+			slog.Warn("a nested repository's commit cannot be read, so it is left as it was", "task", dir.Path(), "path", path)
 			head = ""
 		}
 		if head == "" {
-			fmt.Fprintf(&info, "0 %s\t%s\x00", strings.Repeat("0", objectLen), path)
 			continue
 		}
 		fmt.Fprintf(&info, "160000 %s\t%s\x00", head, path)
@@ -131,54 +134,115 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 // nestedHead is the commit a nested repository's HEAD names, read through root, so neither its .git nor the file naming where it is
 // kept can lead outside the working folder.
 func nestedHead(root *os.Root, path string) string {
-	gitDir := filepath.Join(filepath.FromSlash(path), ".git")
-	info, err := root.Lstat(gitDir)
-	if err != nil {
+	repo, ok := repositoryIn(root, path)
+	if !ok {
 		return ""
 	}
-	if info.Mode().IsRegular() {
-		if gitDir = gitdirTarget(root, gitDir); gitDir == "" {
-			return ""
-		}
-	} else if !info.IsDir() {
-		return ""
-	}
-	kept, err := root.OpenRoot(gitDir)
-	if err != nil {
-		return ""
-	}
-	repo := agentRepo{gitDir: filepath.Join(root.Name(), gitDir), root: kept}
 	defer repo.close()
 	return repo.head()
 }
 
-// gitdirTarget is where a .git file says its repository is kept, as a path inside root, or nothing when it says somewhere else.
-func gitdirTarget(root *os.Root, gitFile string) string {
-	file, err := root.OpenFile(gitFile, os.O_RDONLY|openFlags, 0)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	text, err := io.ReadAll(io.LimitReader(file, mostGitdirFile))
-	target, found := strings.CutPrefix(strings.TrimSpace(string(text)), "gitdir: ")
-	if err != nil || !found {
-		return ""
-	}
-	if filepath.IsAbs(target) {
-		if target, err = filepath.Rel(root.Name(), target); err != nil {
-			return ""
+// repositoryIn is the repository a folder of the working folder holds, as git tells one: a .git folder, or a .git file naming one,
+// with a HEAD that is a plain file and objects and refs folders, its own or, for a linked worktree, those its commondir names. Each
+// is inside root. It is to be closed.
+func repositoryIn(root *os.Root, folder string) (agentRepo, bool) {
+	gitDir := filepath.Join(filepath.FromSlash(folder), ".git")
+	info, err := root.Lstat(gitDir)
+	switch {
+	case err != nil:
+		return agentRepo{}, false
+	case info.Mode().IsRegular():
+		if gitDir, _ = gitdirTarget(root, gitDir); gitDir == "" {
+			return agentRepo{}, false
 		}
-	} else {
-		target = filepath.Join(filepath.Dir(gitFile), target)
+	case !info.IsDir():
+		return agentRepo{}, false
 	}
-	target = filepath.Clean(target)
+	kept, err := root.OpenRoot(gitDir)
+	if err != nil {
+		return agentRepo{}, false
+	}
+	repo := agentRepo{gitDir: filepath.Join(root.Name(), gitDir), root: kept}
+	if common := commonDir(root, repo, gitDir); common != "" {
+		repo.common, _ = root.OpenRoot(common)
+	}
+	if !looksLikeRepository(repo) {
+		repo.close()
+		return agentRepo{}, false
+	}
+	return repo, true
+}
+
+// commonDir is where a linked worktree's commondir file says its repository is, as a path inside the working folder, or nothing.
+func commonDir(root *os.Root, repo agentRepo, gitDir string) string {
+	text, ok := repo.readPlain("commondir", mostGitdirFile)
+	if !ok {
+		return ""
+	}
+	target := strings.TrimSpace(string(text))
+	if filepath.IsAbs(target) {
+		return localTo(root.Name(), target)
+	}
+	target = filepath.Clean(filepath.Join(gitDir, target))
 	if !filepath.IsLocal(target) {
 		return ""
 	}
 	return target
+}
+
+// looksLikeRepository says whether git would take the folder for a repository: HEAD a plain file, and objects and refs folders.
+func looksLikeRepository(repo agentRepo) bool {
+	if info, err := repo.root.Lstat("HEAD"); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	shared := repo.shared()
+	for _, folder := range []string{"objects", "refs"} {
+		if info, err := shared.root.Lstat(folder); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// gitdirTarget is where a .git file says its repository is kept, as a path inside root, or nothing when it says somewhere else.
+// named says whether it names a place at all; git takes a .git file that does not for no repository.
+func gitdirTarget(root *os.Root, gitFile string) (target string, named bool) {
+	file, err := root.OpenFile(gitFile, os.O_RDONLY|openFlags, 0)
+	if err != nil {
+		return "", false
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	text, err := io.ReadAll(io.LimitReader(file, mostGitdirFile))
+	target, found := strings.CutPrefix(strings.TrimSpace(string(text)), "gitdir: ")
+	if err != nil || !found {
+		return "", false
+	}
+	if filepath.IsAbs(target) {
+		return localTo(root.Name(), target), true
+	}
+	target = filepath.Clean(filepath.Join(filepath.Dir(gitFile), target))
+	if !filepath.IsLocal(target) {
+		return "", true
+	}
+	return target, true
+}
+
+// localTo is an absolute path as a path inside the folder, or nothing when it is outside. Git writes such paths with links
+// resolved, so the folder is tried as it is named and with its links resolved.
+func localTo(folder, target string) string {
+	tries := []string{folder}
+	if real, err := filepath.EvalSymlinks(folder); err == nil {
+		tries = append(tries, real)
+	}
+	for _, base := range tries {
+		if rel, err := filepath.Rel(base, target); err == nil && filepath.IsLocal(rel) {
+			return filepath.Clean(rel)
+		}
+	}
+	return ""
 }
 
 // nulRecords keeps each NUL-ended record written to it that keep says to, and holds no other.

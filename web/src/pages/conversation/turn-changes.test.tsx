@@ -190,7 +190,9 @@ describe("a turn's changes", () => {
     )
     const sent = answerSay("/instances/p1/threads/1#t2")
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Tell Ada about hello.go line 2" }),
+      screen.getByRole("textbox", {
+        name: "Tell Ada about hello.go removed line 2",
+      }),
       { target: { value: "say hello to the world" } }
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))

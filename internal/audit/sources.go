@@ -61,9 +61,8 @@ func changedFiles(patch io.Reader) ([]string, error) {
 	seen := map[string]bool{}
 	lines := bufio.NewReader(patch)
 	for {
-		line, err := lines.ReadSlice('\n')
+		line, err := wholeLine(lines)
 		if header, found := bytes.CutPrefix(line, []byte("diff --git ")); found {
-			header = bytes.TrimRight(header, "\n")
 			if at := bytes.LastIndex(header, []byte(" b/")); at >= 0 {
 				seen[string(header[at+3:])] = true
 			}
@@ -71,7 +70,7 @@ func changedFiles(patch io.Reader) ([]string, error) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil && err != bufio.ErrBufferFull {
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -81,6 +80,27 @@ func changedFiles(patch io.Reader) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// mostHeaderLine is the longest line a patch's file header may be; a longer line is only passed over.
+const mostHeaderLine = 64 << 10
+
+// wholeLine is the next line, without its ending, when it may be a header: a line longer than mostHeaderLine, which a file's
+// contents can be, is read to its end and given back empty, so no part of it is taken for the start of a line.
+func wholeLine(lines *bufio.Reader) ([]byte, error) {
+	var line []byte
+	over := false
+	for {
+		part, err := lines.ReadSlice('\n')
+		if over = over || len(line)+len(part) > mostHeaderLine; over {
+			line = nil
+		} else {
+			line = append(line, part...)
+		}
+		if err != bufio.ErrBufferFull {
+			return bytes.TrimRight(line, "\r\n"), err
+		}
+	}
 }
 
 // member reads one field of a document that may not be an object at all.

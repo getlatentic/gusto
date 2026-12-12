@@ -378,6 +378,7 @@ describe("a reply that changed files", () => {
     Added: 5,
     Removed: 1,
     LeftOut: 0,
+    AlsoBrought: 0,
   }
 
   it("links to its changes with how much it changed", async () => {

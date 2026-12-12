@@ -2,36 +2,93 @@ package web
 
 import (
 	"container/list"
+	"fmt"
 	"os"
 	"sync"
-	"time"
 
+	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// mostCachedBytes is about how much memory the kept summaries may take; past it, the one used longest ago is dropped and read again
-// if asked. A summary larger than an eighth of it is not kept, so one huge patch cannot push out every other.
+// mostCachedBytes is about how much memory the cache may take; past it, the entry used longest ago is dropped and read again if
+// asked. An entry larger than an eighth of it is not kept, so one huge patch cannot push out every other.
 const mostCachedBytes = 64 << 20
+
+// perEntryBytes is about what an entry costs besides what it holds: its key, list element and map entry.
+const perEntryBytes = 256
 
 // perNameBytes is about what a summary holds for each path besides its name: a hash, a map entry and a slice entry.
 const perNameBytes = 96
 
-// patchCache keeps what each patch of a record says, so a conversation reads a turn's patch once and not on every load: a patch
-// holds whole binary files and can be large. A patch is known by its path, size and time, so one written again is read afresh.
+// patchCache keeps what is read from turns' patches, so a conversation reads a turn's patch once and not on every load: a patch
+// holds whole binary files and can be large. It keeps two kinds of entry: a patch's whole summary, for the changes page, and a
+// turn's view, the little a conversation shows of a turn's changes. An entry is known by its key and by the size and time of the
+// files it was read from, so a file written again is read afresh.
 type patchCache struct {
 	mu      sync.Mutex
 	bytes   int
 	entries map[string]*list.Element
-	// used holds a *cachedPatch per entry, most recently used first.
+	// used holds a *cachedEntry per entry, most recently used first.
 	used *list.List
 }
 
-type cachedPatch struct {
-	path     string
-	size     int64
-	modified time.Time
-	summary  patchSummary
-	bytes    int
+type cachedEntry struct {
+	key, stamp string
+	value      any
+	bytes      int
+}
+
+func newPatchCache() *patchCache {
+	return &patchCache{entries: map[string]*list.Element{}, used: list.New()}
+}
+
+// summary is what the record's patch says, read only when it is not kept already. The patch is read with no lock held.
+func (c *patchCache) summary(dir task.Dir, name string) patchSummary {
+	if !dir.PlainOut(name) {
+		return patchSummary{}
+	}
+	stamp, ok := stampOf(dir, name)
+	if !ok {
+		return patchSummary{}
+	}
+	key := "summary\x00" + dir.OutFile(name)
+	if kept, found := c.kept(key, stamp); found {
+		return kept.(patchSummary)
+	}
+	summary := summarizePatch(dir, name)
+	c.keep(&cachedEntry{key: key, stamp: stamp, value: summary, bytes: perEntryBytes + len(key) + sizeOf(summary)})
+	return summary
+}
+
+// turnView is the little a conversation shows of a turn's changes, read from its patches when they are not kept already.
+func (c *patchCache) turnView(dir task.Dir) turnPatchView {
+	own, _ := stampOf(dir, runner.OwnPatch)
+	whole, _ := stampOf(dir, "diff.patch")
+	key, stamp := "view\x00"+dir.Out(), own+"\x00"+whole
+	if kept, found := c.kept(key, stamp); found {
+		return kept.(turnPatchView)
+	}
+	view := c.readTurnView(dir)
+	c.keep(&cachedEntry{key: key, stamp: stamp, value: view, bytes: perEntryBytes + len(key) + view.size()})
+	return view
+}
+
+func (c *patchCache) readTurnView(dir task.Dir) turnPatchView {
+	if !dir.PlainOut(runner.OwnPatch) {
+		return viewOf(c.summary(dir, "diff.patch"), nil, nil)
+	}
+	own := c.summary(dir, runner.OwnPatch)
+	left, mixed := againstWhole(own, c.summary(dir, "diff.patch"))
+	return viewOf(own, left, mixed)
+}
+
+// stampOf tells one version of a record's file from another: its size and time.
+func stampOf(dir task.Dir, name string) (string, bool) {
+	info, err := os.Stat(dir.OutFile(name))
+	if err != nil || !dir.PlainOut(name) {
+		return "", false
+	}
+	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano()), true
 }
 
 // sizeOf is about how many bytes a summary keeps in memory.
@@ -45,56 +102,33 @@ func sizeOf(summary patchSummary) int {
 	return size
 }
 
-func newPatchCache() *patchCache {
-	return &patchCache{entries: map[string]*list.Element{}, used: list.New()}
-}
-
-// summary is what the record's patch says, read only when it is not kept already. The patch is read with no lock held.
-func (c *patchCache) summary(dir task.Dir, name string) patchSummary {
+func (c *patchCache) kept(key, stamp string) (any, bool) {
 	if c == nil {
-		return summarizePatch(dir, name)
+		return nil, false
 	}
-	if !dir.PlainOut(name) {
-		return patchSummary{}
-	}
-	path := dir.OutFile(name)
-	info, err := os.Stat(path)
-	if err != nil {
-		return patchSummary{}
-	}
-	if kept, found := c.kept(path, info); found {
-		return kept
-	}
-	summary := summarizePatch(dir, name)
-	c.keep(&cachedPatch{path: path, size: info.Size(), modified: info.ModTime(), summary: summary, bytes: sizeOf(summary)})
-	return summary
-}
-
-func (c *patchCache) kept(path string, info os.FileInfo) (patchSummary, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	element, found := c.entries[path]
-	if !found {
-		return patchSummary{}, false
-	}
-	entry := element.Value.(*cachedPatch)
-	if entry.size != info.Size() || !entry.modified.Equal(info.ModTime()) {
-		return patchSummary{}, false
+	element, found := c.entries[key]
+	if !found || element.Value.(*cachedEntry).stamp != stamp {
+		return nil, false
 	}
 	c.used.MoveToFront(element)
-	return entry.summary, true
+	return element.Value.(*cachedEntry).value, true
 }
 
-func (c *patchCache) keep(entry *cachedPatch) {
+func (c *patchCache) keep(entry *cachedEntry) {
+	if c == nil {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if element, found := c.entries[entry.path]; found {
+	if element, found := c.entries[entry.key]; found {
 		c.drop(element)
 	}
 	if entry.bytes > mostCachedBytes/8 {
 		return
 	}
-	c.entries[entry.path] = c.used.PushFront(entry)
+	c.entries[entry.key] = c.used.PushFront(entry)
 	c.bytes += entry.bytes
 	for c.bytes > mostCachedBytes {
 		c.drop(c.used.Back())
@@ -102,8 +136,8 @@ func (c *patchCache) keep(entry *cachedPatch) {
 }
 
 func (c *patchCache) drop(element *list.Element) {
-	entry := element.Value.(*cachedPatch)
+	entry := element.Value.(*cachedEntry)
 	c.used.Remove(element)
-	delete(c.entries, entry.path)
+	delete(c.entries, entry.key)
 	c.bytes -= entry.bytes
 }

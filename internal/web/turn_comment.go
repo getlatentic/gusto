@@ -1,14 +1,19 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/instance"
+	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/internal/tasks"
+	"github.com/getlatentic/gusto/pkg/task"
 )
 
 // Most of a line a comment quotes, and most a comment may say: enough to find the line, and not a minified file's whole line.
@@ -53,9 +58,20 @@ func (c lineComment) message() string {
 	}
 	quote := ""
 	if strings.TrimSpace(c.quote) != "" {
-		quote = "\n> " + cutRunes(c.quote, mostQuoted)
+		quote = "\n> " + oneLine(cutRunes(c.quote, mostQuoted))
 	}
-	return fmt.Sprintf("About %s, %s:%s\n\n%s", c.file, where, quote, c.words)
+	return fmt.Sprintf("About %s, %s:%s\n\n%s", oneLine(c.file), where, quote, c.words)
+}
+
+// oneLine is text from a file, its name or a line of it, as it may stand in a message the person sends: as it is when it is all
+// printable, else quoted, so no newline or other control in it can start a line that reads as the person's own.
+func oneLine(text string) string {
+	for _, r := range text {
+		if !unicode.IsPrint(r) && r != '\t' {
+			return strconv.Quote(text)
+		}
+	}
+	return text
 }
 
 func cutRunes(text string, most int) string {
@@ -83,6 +99,9 @@ func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
 	thread, _ := s.instances.Thread(held.ID, r.PathValue("thread"))
 	back := threadPath(thread)
 	comment, err := commentOf(r)
+	if err == nil && !s.namesFile(record.Dir(s.index.Root()), comment.file) {
+		err = errors.New("that file is not among the reply's changes")
+	}
 	if err != nil {
 		s.turnAway(w, r, back, err.Error())
 		return
@@ -99,6 +118,17 @@ func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, back+"#"+sent.ID, http.StatusSeeOther)
+}
+
+// namesFile says whether a turn's patches, its own or the whole difference, change the file.
+func (s *Server) namesFile(dir task.Dir, file string) bool {
+	for _, name := range []string{runner.OwnPatch, "diff.patch"} {
+		summary := s.patches.summary(dir, name)
+		if slices.Contains(summary.Names, file) || slices.Contains(summary.Sources, file) {
+			return true
+		}
+	}
+	return false
 }
 
 // commentInRoom asks the room's agent that made the changes, when it is still in the room and may spend there.

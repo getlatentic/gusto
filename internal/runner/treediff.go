@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -23,6 +24,29 @@ type turnGit struct {
 	mostFile int64
 	// mostEntries is the most paths one comparison of two trees may list.
 	mostEntries int
+	// skip is each folder git is not to read an ignore file in: a nested repository, or a folder the scan could not read.
+	skip map[string]bool
+}
+
+// skipped is the folders the scan kept git out of.
+func skipped(scan folderScan) map[string]bool {
+	skip := map[string]bool{}
+	for _, folders := range [][]string{scan.nested, scan.unreadable} {
+		for _, folder := range folders {
+			skip[folder] = true
+		}
+	}
+	return skip
+}
+
+// readable says whether git may read the ignore files on a path's way: none of the folders it is in is one to skip.
+func (g turnGit) readable(file string) bool {
+	for folder := path.Dir(file); folder != "." && folder != "/"; folder = path.Dir(folder) {
+		if g.skip[folder] {
+			return false
+		}
+	}
+	return true
 }
 
 var errTooManyEntries = errors.New("the trees differ in more paths than the runner reads")

@@ -70,6 +70,8 @@ function Changes({
   focusToggle: boolean
 }) {
   const [target, setTarget] = useState<Target | null>(null)
+  // draft is what the person has written, kept when they close the box or open another line's, until it is sent.
+  const [draft, setDraft] = useState("")
   const [sent, setSent] = useState(false)
   const status = useRef<HTMLParagraphElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -100,11 +102,14 @@ function Changes({
             <CommentBox
               page={page}
               target={target}
+              words={draft}
+              onWords={setDraft}
               onCancel={() => {
                 setReturnTo(target)
                 setTarget(null)
               }}
               onSent={(landed) => {
+                setDraft("")
                 setTarget(null)
                 setSent(true)
                 onSent(landed)
@@ -147,18 +152,27 @@ function Changes({
 }
 
 // CommentBox is what the person says about a line, sent to the agent as a message quoting the file and the line.
+function lineWords(line: DiffLine): string {
+  return line.Kind === "removed"
+    ? `removed line ${line.Old}`
+    : `line ${line.New}`
+}
+
 function CommentBox({
   page,
   target,
+  words,
+  onWords,
   onCancel,
   onSent,
 }: {
   page: ChangesData
   target: Target
+  words: string
+  onWords: (words: string) => void
   onCancel: () => void
   onSent: (landed: string) => void
 }) {
-  const [words, setWords] = useState("")
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState("")
   const refresh = useRefreshAll()
@@ -203,12 +217,12 @@ function CommentBox({
       />
       <textarea
         name="said"
-        aria-label={`Tell ${page.Agent} about ${target.name} line ${target.line.Kind === "removed" ? target.line.Old : target.line.New}`}
+        aria-label={`Tell ${page.Agent} about ${target.name} ${lineWords(target.line)}`}
         placeholder={`Tell ${page.Agent} about this line`}
         autoFocus
         rows={3}
         value={words}
-        onChange={(event) => setWords(event.target.value)}
+        onChange={(event) => onWords(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") onCancel()
         }}

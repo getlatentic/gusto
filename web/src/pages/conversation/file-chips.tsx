@@ -94,6 +94,12 @@ export function FileChips({
           </CollapsibleContent>
         </Collapsible>
       )}
+      {files.Unlisted > 0 && (
+        <p className="m-0 text-xs text-subtle">
+          {files.Unlisted} more {plural(files.Unlisted, "file")} changed, named
+          in the changes
+        </p>
+      )}
       {(files.Removed ?? []).map((gone) => (
         <p key={gone.Path} className="m-0 text-xs text-subtle">
           <span className="font-mono wrap-anywhere">{gone.Path}</span>{" "}

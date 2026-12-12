@@ -79,7 +79,7 @@ func Diff(dir task.Dir, before Start) error {
 	defer os.RemoveAll(objectsOf(dir))
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
-	after, partial, err := treeOf(ctx, dir, before.Head)
+	after, scan, err := treeOf(ctx, dir, before.Head)
 	if err != nil {
 		return err
 	}
@@ -95,8 +95,8 @@ func Diff(dir task.Dir, before Start) error {
 		return err
 	}
 	// Telling the turn's changes apart reads the folder's ignore files, which git would wait on in a folder left out.
-	if !partial {
-		writeOwnPatch(dir, before, after, whole.Size())
+	if len(scan.unreadable) == 0 {
+		writeOwnPatch(dir, before, after, whole.Size(), scan)
 	}
 	return nil
 }
@@ -143,40 +143,40 @@ func workingFolderOf(dir task.Dir) string {
 }
 
 // treeOf writes the working tree, ignored files left out, as a tree object. The runner's repository names objects as the working
-// folder's repository, on head, does, so the two can be read together. partial says a folder git would wait on was left out.
-func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, partial bool, err error) {
+// folder's repository, on head, does, so the two can be read together. scan is what was found in the folder before git was let in.
+func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan folderScan, err error) {
 	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err != nil {
 		format := "--object-format=sha1"
 		if len(head) == 64 {
 			format = "--object-format=sha256"
 		}
 		if _, err := gitOut(ctx, nil, nil, "init", "--quiet", "--bare", format, objectsOf(dir)); err != nil {
-			return "", false, err
+			return "", folderScan{}, err
 		}
 	}
 	env := ownRepository(dir)
-	scan, err := scanFolder(ctx, workingFolderOf(dir))
+	scan, err = scanFolder(ctx, workingFolderOf(dir))
 	if err != nil {
-		return "", false, err
+		return "", folderScan{}, err
 	}
 	for _, folder := range scan.unreadable {
 		slog.Warn("a folder git would wait on is left out of the snapshot", "task", dir.Path(), "path", folder)
 	}
 	nested, gone, err := nestedRepos(ctx, dir, env, scan)
 	if err != nil {
-		return "", false, err
+		return "", folderScan{}, err
 	}
 	if err := unstage(ctx, dir, env, gone); err != nil {
-		return "", false, err
+		return "", folderScan{}, err
 	}
 	if err := addAllBut(ctx, dir, env, nested, scan.unreadable); err != nil {
-		return "", false, err
+		return "", folderScan{}, err
 	}
 	if err := stageNested(ctx, dir, env, nested, objectLen(head)); err != nil {
-		return "", false, err
+		return "", folderScan{}, err
 	}
 	tree, err = gitLine(ctx, env, "write-tree")
-	return tree, len(scan.unreadable) > 0, err
+	return tree, scan, err
 }
 
 func git(at string, args ...string) error {

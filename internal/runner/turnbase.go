@@ -95,9 +95,9 @@ func parentOf(head string) []string {
 	return []string{"-p", head}
 }
 
-// mostMergeBases is the most merge bases a brought tip may have with what is merged so far; git merges more than one into a base of
-// its own first, reading each.
-const mostMergeBases = 8
+// mostMergeBases is the most merge bases a brought tip may have with what is merged so far. Git merges more than one into a base of
+// its own first, reading commits further back that the size checks do not see, so a turn with more is not told apart.
+const mostMergeBases = 1
 
 // mergeable is the commit to merge for a brought tip, once every file git would read whole to merge it is known to fit: the tip, or,
 // when the turn ended on it, its tree as a child of the start's commit, so it merges as a change from where the turn began.
@@ -223,8 +223,10 @@ func deletedPaths(ctx context.Context, g turnGit, from, to string) ([]string, er
 	return entryPaths(entries), err
 }
 
-// ignoredOf is each of the paths the working folder's ignore files match as the turn ends.
+// ignoredOf is each of the paths the working folder's ignore files match as the turn ends. A path in a folder git is kept out of is
+// taken as not ignored, so git reads no file there.
 func ignoredOf(ctx context.Context, g turnGit, paths []string) (map[string]bool, error) {
+	paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !g.readable(path) })
 	if len(paths) == 0 {
 		return nil, nil
 	}

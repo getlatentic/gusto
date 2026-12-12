@@ -16,6 +16,8 @@ export interface TurnFiles {
   Shown: FileChip[] | null
   More: FileChip[] | null
   Removed: FileChip[] | null
+  // Unlisted is how many more files the reply changed than it has chips for; its changes name them.
+  Unlisted: number
 }
 
 // TurnView is one turn of a conversation, or one note or notice of a room, in its place among the others.
@@ -87,6 +89,9 @@ export interface TurnView {
 export interface TurnChangesLink {
   // LeftOut is how many files the whole difference changes that the turn's own changes leave out, as brought.
   LeftOut: number
+  // AlsoBrought is how many files the whole difference shows differently from the turn's own changes, as also changed by what was
+  // brought.
+  AlsoBrought: number
   Href: string
   Files: number
   Added: number

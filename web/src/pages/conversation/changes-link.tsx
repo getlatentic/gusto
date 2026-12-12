@@ -43,6 +43,13 @@ export function ChangesLink({
           brought
         </span>
       )}
+      {changes.AlsoBrought > 0 && (
+        <span>
+          <span className="sr-only">, </span>
+          {changes.AlsoBrought} {plural(changes.AlsoBrought, "file")} also
+          changed by what was brought
+        </span>
+      )}
     </a>
   )
 }

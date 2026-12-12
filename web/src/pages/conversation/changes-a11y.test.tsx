@@ -59,7 +59,14 @@ describe("the changes, read aloud,", () => {
   it("the changes link reads its counts apart", () => {
     render(
       <ChangesLink
-        changes={{ Href: href, Files: 0, Added: 0, Removed: 0, LeftOut: 1 }}
+        changes={{
+          Href: href,
+          Files: 0,
+          Added: 0,
+          Removed: 0,
+          LeftOut: 1,
+          AlsoBrought: 0,
+        }}
         said="pull"
         onOpen={() => false}
       />

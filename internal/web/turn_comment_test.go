@@ -61,7 +61,7 @@ func TestACommentToAnAgentPastItsAllowanceIsRefused(t *testing.T) {
 	ledger.Begin("earlier", spend.Terms{Allowance: spend.AllowanceOf(id, agent.ID)})
 	ledger.Count("earlier", spend.Call{Path: "/v1/chat/completions", Model: "m", AtUnix: time.Now().Unix(), Status: 200, USD: &dollar})
 	turns := site.server.instances.Latest(id).Turns
-	sent := site.as(t, alice).ask(t, "POST", thread+"/changes/"+turns[len(turns)-1]+"/comment", commentForm("a.md", "x", "again"))
+	sent := site.as(t, alice).ask(t, "POST", thread+"/changes/"+turns[len(turns)-1]+"/comment", commentForm("notes/@Atlas.md", "x", "again"))
 	if where := sent.Header().Get("Location"); !strings.Contains(where, "refused") || !strings.Contains(where, "allowance") {
 		t.Errorf("a comment past the allowance landed at %s", where)
 	}
@@ -132,9 +132,22 @@ func TestTheChangesPageNamesTheAgentAsItIsNow(t *testing.T) {
 	}
 	var page changesJSON
 	site.as(t, alice).data(t, changes, &page)
-	site.as(t, alice).ask(t, "POST", changes+"/comment", commentForm("a.md", "x", "please fix"))
+	site.as(t, alice).ask(t, "POST", changes+"/comment", commentForm("notes/@Atlas.md", "x", "please fix"))
 	heard := work.waitTurns(t, site, 2)
-	if page.Agent != "Scribe" || !strings.Contains(heard[1].Brief, "says to you:\n@Scribe About a.md") {
+	if page.Agent != "Scribe" || !strings.Contains(heard[1].Brief, "says to you:\n@Scribe About notes/@Atlas.md") {
 		t.Errorf("the page names %q and the comment asked %q", page.Agent, heard[1].Brief)
+	}
+}
+
+// A comment on a file the turn did not change is refused, so a page made to send one cannot make the message name any file.
+func TestACommentOnAFileTheTurnDidNotChangeIsRefused(t *testing.T) {
+	work := &roomWork{}
+	site, _, _, changes := scoutsChanges(t, work)
+	sent := site.as(t, alice).ask(t, "POST", changes+"/comment", commentForm("elsewhere.md", "x", "please fix"))
+	if where := sent.Header().Get("Location"); !strings.Contains(where, "refused") {
+		t.Errorf("a comment on another file landed at %s", where)
+	}
+	if len(work.turns()) != 1 {
+		t.Errorf("the agent was asked: %+v", work.turns())
 	}
 }

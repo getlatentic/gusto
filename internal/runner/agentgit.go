@@ -19,6 +19,8 @@ import (
 type agentRepo struct {
 	gitDir string
 	root   *os.Root
+	// common is where a linked worktree's repository keeps the refs its worktrees share, or nil when that is root itself.
+	common *os.Root
 }
 
 // Most bytes read from a ref file, and from packed-refs, FETCH_HEAD or shallow.
@@ -44,7 +46,20 @@ func openAgentRepo(workingFolder string) (agentRepo, bool) {
 	return agentRepo{gitDir: gitDir, root: root}, true
 }
 
-func (a agentRepo) close() { a.root.Close() }
+func (a agentRepo) close() {
+	a.root.Close()
+	if a.common != nil {
+		a.common.Close()
+	}
+}
+
+// shared is where the repository keeps the refs all its worktrees share.
+func (a agentRepo) shared() agentRepo {
+	if a.common == nil {
+		return a
+	}
+	return agentRepo{gitDir: a.common.Name(), root: a.common}
+}
 
 // readPlain reads a regular file of the repository, up to most bytes. A FIFO or a device is opened without waiting and not read.
 func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
@@ -63,6 +78,9 @@ func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
 
 // head is the commit HEAD names, directly or through the branch it points at, or nothing.
 func (a agentRepo) head() string {
+	if table, ok := a.shared().reftable(); ok {
+		return table.head
+	}
 	text, ok := a.readPlain("HEAD", mostRef)
 	if !ok {
 		return ""
@@ -82,7 +100,10 @@ func (a agentRepo) resolve(held string) string {
 	if text, ok := a.readPlain(ref, mostRef); ok {
 		return objectName(strings.TrimSpace(string(text)))
 	}
-	for _, packed := range a.packedRefs() {
+	if text, ok := a.shared().readPlain(ref, mostRef); ok && a.common != nil {
+		return objectName(strings.TrimSpace(string(text)))
+	}
+	for _, packed := range a.shared().packedRefs() {
 		if packed.name == ref {
 			return packed.object
 		}
@@ -113,6 +134,9 @@ const mostRefs = 10_000
 
 // tips is the commit each of the repository's refs names, loose and packed, or nothing when there are more than mostRefs.
 func (a agentRepo) tips() []string {
+	if table, ok := a.reftable(); ok {
+		return table.objects("refs/")
+	}
 	objects := a.looseRefs("refs")
 	for _, packed := range a.packedRefs() {
 		objects = append(objects, packed.object)
@@ -146,6 +170,9 @@ func (a agentRepo) looseRefs(folder string) []string {
 // fetched is every commit a fetch left a name for: the remote-tracking branches, loose and packed, and FETCH_HEAD.
 func (a agentRepo) fetched() []string {
 	objects := a.looseRefs("refs/remotes")
+	if table, ok := a.reftable(); ok {
+		objects = table.objects("refs/remotes/")
+	}
 	for _, packed := range a.packedRefs() {
 		if strings.HasPrefix(packed.name, "refs/remotes/") {
 			objects = append(objects, packed.object)
