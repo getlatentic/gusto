@@ -17,7 +17,7 @@ Comparisons start one task per agent. A person limit of one makes a comparison r
 
 ## A task over its limit
 
-The task stays queued. It starts when one of the tasks that hold it ends: that person's, that team's, or, under the organization's quota, any of the organization's. Otherwise the order is first come, first served.
+The task stays queued while anything in the table below holds it, and its page names the first thing that does. When a running task ends or a limit is raised, the queue starts the earliest queued tasks that nothing holds. The order is first come, first served, except that Steer, or Send now on a queued message, puts a message before the others waiting in its own conversation.
 
 The task's page and its Activity line say what holds it, and where it stands in the queue. The Activity page's *waiting* filter is the queue.
 
