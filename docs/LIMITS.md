@@ -17,7 +17,7 @@ Comparisons start one task per agent. A person limit of one makes a comparison r
 
 ## A task over its limit
 
-The task stays queued while something holds it. Its page shows one reason, checked in this order: its agent is busy, the person limit, the team limit, the organization's quota, every runner busy. The queue starts the earliest queued tasks that nothing holds. Steer, or Send now on a queued message, puts a message before the others waiting in its own conversation, and passes nothing else.
+The task stays queued while something holds it. Its page shows one reason, checked in this order: its agent is busy, the person limit, the team limit, the organization's quota, every runner busy. The queue starts the earliest queued tasks that nothing holds. Steer, or Send now on a queued message, puts a message first among those waiting in its own conversation: it takes the earliest of their places in line, and they move back. No other task moves back.
 
 The task's page and its Activity line say what holds it, and where it stands in the queue. The Activity page's *waiting* filter is the queue.
 
