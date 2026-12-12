@@ -88,7 +88,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	if err != nil {
 		return err
 	}
-	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan)}
+	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, after: end.after})
 	if err != nil {
 		return err
@@ -111,7 +111,7 @@ func broughtTips(ctx context.Context, dir task.Dir, repo agentRepo, before Start
 		return nil, nil, err
 	}
 	env := withVars(ownObjects(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
-	fetched, err := fetchedOrPulled(ctx, env, repo, before.At)
+	fetched, err := fetchedOrPulled(ctx, env, repo, before.At, objects)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -127,8 +127,8 @@ func broughtTips(ctx context.Context, dir task.Dir, repo agentRepo, before Start
 }
 
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.
-func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time) ([]string, error) {
-	movedOnto, merges := repo.pulledSince(began)
+func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time, objects string) ([]string, error) {
+	movedOnto, merges := repo.pulledSince(began, objects)
 	fetched := append(repo.fetched(), movedOnto...)
 	if len(merges) == 0 {
 		return fetched, nil

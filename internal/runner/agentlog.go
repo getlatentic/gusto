@@ -10,8 +10,12 @@ import (
 // start of a rebasing pull, moved onto; and each merge commit a pull or merge made, whose parents after the first are what it took
 // in. A fetch writes FETCH_HEAD afresh, so a pull is read here too, or a second pull would hide the first. Like every sign of what
 // was brought, it is what the agent's repository says.
-func (a agentRepo) pulledSince(at time.Time) (movedOnto, merges []string) {
+// A repository that keeps its refs in a reftable keeps the log there too; it is listed borrowing the object directory objects.
+func (a agentRepo) pulledSince(at time.Time, objects string) (movedOnto, merges []string) {
 	text, ok := a.readPlain("logs/HEAD", mostRefsFile)
+	if !ok {
+		text, ok = a.reftableLog(objects)
+	}
 	if !ok {
 		return nil, nil
 	}

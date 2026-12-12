@@ -117,29 +117,97 @@ func slicesContainsFold(names []string, name string) bool {
 	return false
 }
 
-// dotGitKind is what a folder's .git makes it: a nested repository, one git would wait on to tell whether it is a repository (its
-// HEAD neither a plain file nor a link, or a .git file naming a folder outside), or a plain folder whose .git git passes over.
+// dotGitKind is what a folder's .git makes it: a nested repository the runner stages itself; one git is to be kept out of, as git
+// would wait on it or follow it outside the working folder; or a plain folder whose .git git passes over.
 func dotGitKind(root *os.Root, folder string) folderKind {
 	if holdsRepositoryAt(root, folder) {
 		return keptNested
 	}
+	gitDir, kind := gitDirNamed(root, folder)
+	if kind != keptNested {
+		return kind
+	}
+	return gitDirKind(root, gitDir)
+}
+
+// gitDirNamed is the folder a .git is or names, with keptNested to say there is one to look at; else what the .git makes its folder.
+func gitDirNamed(root *os.Root, folder string) (string, folderKind) {
 	gitDir := filepath.Join(filepath.FromSlash(folder), ".git")
 	info, err := root.Lstat(gitDir)
-	if err == nil && info.Mode().IsRegular() {
-		target, named := gitdirTarget(root, gitDir)
-		switch {
-		case named && target == "":
-			return keptUnreadable
-		case !named:
-			return plainFolder
-		}
-		gitDir = target
+	switch {
+	case err != nil:
+		return "", plainFolder
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "", keptUnreadable
+	case info.IsDir():
+		return gitDir, keptNested
+	case !info.Mode().IsRegular():
+		return "", plainFolder
 	}
-	head, err := root.Lstat(filepath.Join(gitDir, "HEAD"))
-	if err == nil && !head.Mode().IsRegular() && head.Mode()&fs.ModeSymlink == 0 {
+	target, named := gitdirTarget(root, gitDir)
+	switch {
+	case !named:
+		return "", plainFolder
+	case target == "":
+		return "", keptUnreadable
+	}
+	return target, keptNested
+}
+
+// gitDirKind is what a folder that may be a repository, and is not one the runner can stage, makes the folder holding it: one to
+// keep git out of when anything git would read to tell is a link, leads outside, or is not a plain file; else a plain folder.
+func gitDirKind(root *os.Root, gitDir string) folderKind {
+	info, err := root.Lstat(gitDir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return plainFolder
+	case err != nil, info.Mode()&fs.ModeSymlink != 0:
+		return keptUnreadable
+	case !info.IsDir():
+		return plainFolder
+	}
+	for _, name := range []string{"HEAD", "commondir", "objects", "refs"} {
+		if !safeInRepository(root, filepath.Join(gitDir, name)) {
+			return keptUnreadable
+		}
+	}
+	if !safeCommonDir(root, gitDir) {
 		return keptUnreadable
 	}
 	return plainFolder
+}
+
+// safeCommonDir says whether the folder a repository's commondir names, if it has one, is inside root with its objects and refs
+// plain folders there.
+func safeCommonDir(root *os.Root, gitDir string) bool {
+	if _, err := root.Lstat(filepath.Join(gitDir, "commondir")); err != nil {
+		return true
+	}
+	kept, err := root.OpenRoot(gitDir)
+	if err != nil {
+		return false
+	}
+	defer kept.Close()
+	common := commonDir(root, agentRepo{root: kept}, gitDir)
+	if common == "" {
+		return false
+	}
+	for _, name := range []string{"", "objects", "refs"} {
+		if !safeInRepository(root, filepath.Join(common, name)) {
+			return false
+		}
+	}
+	return true
+}
+
+// safeInRepository says whether git may look at a file of a repository: it is not there, or it is a plain file or folder, not a
+// link, inside root.
+func safeInRepository(root *os.Root, name string) bool {
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	return err == nil && (info.Mode().IsRegular() || info.IsDir())
 }
 
 // holdsRepositoryAt says whether a folder holds a repository git would stage as one, and not a .git it would pass over.

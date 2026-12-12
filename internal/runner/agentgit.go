@@ -21,6 +21,8 @@ type agentRepo struct {
 	root   *os.Root
 	// common is where a linked worktree's repository keeps the refs its worktrees share, or nil when that is root itself.
 	common *os.Root
+	// tables keeps the refs of a reftable once listed, for root and for common, as listing copies the tables.
+	tables, commonTables *tableMemo
 }
 
 // Most bytes read from a ref file, and from packed-refs, FETCH_HEAD or shallow.
@@ -43,7 +45,7 @@ func openAgentRepo(workingFolder string) (agentRepo, bool) {
 	if err != nil {
 		return agentRepo{}, false
 	}
-	return agentRepo{gitDir: gitDir, root: root}, true
+	return agentRepo{gitDir: gitDir, root: root, tables: &tableMemo{}}, true
 }
 
 func (a agentRepo) close() {
@@ -58,7 +60,7 @@ func (a agentRepo) shared() agentRepo {
 	if a.common == nil {
 		return a
 	}
-	return agentRepo{gitDir: a.common.Name(), root: a.common}
+	return agentRepo{gitDir: a.common.Name(), root: a.common, tables: a.commonTables}
 }
 
 // readPlain reads a regular file of the repository, up to most bytes. A FIFO or a device is opened without waiting and not read.
@@ -78,8 +80,8 @@ func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
 
 // head is the commit HEAD names, directly or through the branch it points at, or nothing.
 func (a agentRepo) head() string {
-	if table, ok := a.shared().reftable(); ok {
-		return table.head
+	if head, ok := a.tableHead(); ok {
+		return head
 	}
 	text, ok := a.readPlain("HEAD", mostRef)
 	if !ok {
@@ -129,54 +131,67 @@ func (a agentRepo) packedRefs() []namedRef {
 	return refs
 }
 
-// mostRefs is how many refs a repository may have for the runner to note them; past it, only what a fetch named counts as brought.
+// mostRefs is how many refs of a repository the runner notes; past it, tags are passed over first, as a big repository has many.
 const mostRefs = 10_000
 
-// tips is the commit each of the repository's refs names, loose and packed, or nothing when there are more than mostRefs.
+// tips is the commit each of the repository's refs names, loose and packed: at most mostRefs, branches and others before tags.
 func (a agentRepo) tips() []string {
 	if table, ok := a.reftable(); ok {
-		return table.objects("refs/")
+		return firstRefs(table.refs, "refs/")
 	}
-	objects := a.looseRefs("refs")
-	for _, packed := range a.packedRefs() {
-		objects = append(objects, packed.object)
-	}
-	if len(objects) > mostRefs {
-		return nil
-	}
-	return objects
+	refs := a.looseRefs("refs")
+	refs = append(refs, a.packedRefs()...)
+	return firstRefs(refs, "refs/")
 }
 
-// looseRefs is the commit each ref file under the folder names, links not followed.
-func (a agentRepo) looseRefs(folder string) []string {
-	var objects []string
+// firstRefs is the commit each ref under prefix names, at most mostRefs of them, refs that are not tags first.
+func firstRefs(refs []namedRef, prefix string) []string {
+	var objects, tags []string
+	for _, ref := range refs {
+		switch {
+		case !strings.HasPrefix(ref.name, prefix):
+		case strings.HasPrefix(ref.name, "refs/tags/"):
+			tags = append(tags, ref.object)
+		default:
+			objects = append(objects, ref.object)
+		}
+	}
+	objects = append(objects, tags...)
+	return objects[:min(len(objects), mostRefs)]
+}
+
+// looseRefs is each ref file under the folder, links not followed: at most mostRefs of them beside the tags, and mostRefs tags.
+func (a agentRepo) looseRefs(folder string) []namedRef {
+	var refs []namedRef
+	tags := 0
 	_ = fs.WalkDir(a.root.FS(), folder, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return nil
 		}
-		if len(objects) > mostRefs {
-			return fs.SkipAll
+		tag := strings.HasPrefix(name, "refs/tags/")
+		if tag && tags >= mostRefs || !tag && len(refs)-tags >= mostRefs {
+			return nil
 		}
 		if text, ok := a.readPlain(name, mostRef); ok {
 			if object := objectName(strings.TrimSpace(string(text))); object != "" {
-				objects = append(objects, object)
+				refs = append(refs, namedRef{name: name, object: object})
+				if tag {
+					tags++
+				}
 			}
 		}
 		return nil
 	})
-	return objects
+	return refs
 }
 
 // fetched is every commit a fetch left a name for: the remote-tracking branches, loose and packed, and FETCH_HEAD.
 func (a agentRepo) fetched() []string {
-	objects := a.looseRefs("refs/remotes")
+	var objects []string
 	if table, ok := a.reftable(); ok {
-		objects = table.objects("refs/remotes/")
-	}
-	for _, packed := range a.packedRefs() {
-		if strings.HasPrefix(packed.name, "refs/remotes/") {
-			objects = append(objects, packed.object)
-		}
+		objects = firstRefs(table.refs, "refs/remotes/")
+	} else {
+		objects = firstRefs(append(a.looseRefs("refs/remotes"), a.packedRefs()...), "refs/remotes/")
 	}
 	if text, ok := a.readPlain("FETCH_HEAD", mostRefsFile); ok {
 		for _, line := range strings.Split(string(text), "\n") {

@@ -49,17 +49,39 @@ func startTree(ctx context.Context, g turnGit, before Start) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ignored, err := ignoredOf(ctx, g, entryPaths(entries))
-	if err != nil || len(ignored) == 0 {
+	kept, err := keptOut(ctx, g, entries)
+	if err != nil || len(kept) == 0 {
 		return before.Tree, err
 	}
 	var info bytes.Buffer
-	for _, entry := range entries {
-		if ignored[entry.path] {
-			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.mode, entry.object, entry.path)
-		}
+	for _, entry := range kept {
+		fmt.Fprintf(&info, "%s %s\t%s\x00", entry.mode, entry.object, entry.path)
 	}
 	return treeWith(ctx, g, before.Tree, &info, "update-index", "-z", "--index-info")
+}
+
+// keptOut is each of the files the agent's repository had committed and the runner's tree lacks that nobody deleted: the folder
+// ignores it, a sparse checkout leaves it out, or it is a submodule never checked out, whose folder holds no repository to stage.
+func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, error) {
+	ignored, err := ignoredOf(ctx, g, entryPaths(missing))
+	if err != nil {
+		return nil, err
+	}
+	paths := map[string]bool{}
+	for _, entry := range missing {
+		paths[entry.path] = true
+	}
+	sparse, err := skipWorktree(ctx, g, g.repo, paths)
+	if err != nil {
+		return nil, err
+	}
+	var kept []rawEntry
+	for _, entry := range missing {
+		if ignored[entry.path] || sparse[entry.path] || entry.mode == "160000" {
+			kept = append(kept, entry)
+		}
+	}
+	return kept, nil
 }
 
 // withBrought merges each brought commit into the start, three ways, as git merges: an earlier turn's edit stays, and so does a
@@ -230,7 +252,8 @@ func ignoredOf(ctx context.Context, g turnGit, paths []string) (map[string]bool,
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	input := strings.Join(paths, "\x00") + "\x00"
+	// check-ignore reads each path as a pathspec, where a leading colon is magic; "./" makes it a plain path, and git says it back so.
+	input := "./" + strings.Join(paths, "\x00./") + "\x00"
 	env := withVars(g.env, "GIT_WORK_TREE="+workingFolderOf(g.dir))
 	output, err := gitOut(ctx, env, strings.NewReader(input), "-C", g.dir.WorkingFolder(), "check-ignore", "--no-index", "-z", "--stdin")
 	var exit *exec.ExitError
@@ -243,7 +266,7 @@ func ignoredOf(ctx context.Context, g turnGit, paths []string) (map[string]bool,
 	}
 	ignored := map[string]bool{}
 	for _, path := range splitNul(output) {
-		ignored[path] = true
+		ignored[strings.TrimPrefix(path, "./")] = true
 	}
 	return ignored, nil
 }

@@ -53,7 +53,7 @@ func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderSca
 
 // stagedGitlinks is each path the runner's index holds a gitlink for: the nested repositories as last staged.
 func stagedGitlinks(ctx context.Context, dir task.Dir, env []string) (map[string]bool, error) {
-	records := &nulRecords{keep: func(record string) bool { return strings.HasPrefix(record, "160000 ") }}
+	records := keeping(func(record string) bool { return strings.HasPrefix(record, "160000 ") })
 	if err := gitTo(ctx, records, env, nil, "-C", dir.WorkingFolder(), "ls-files", "-z", "--stage"); err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func repositoryIn(root *os.Root, folder string) (agentRepo, bool) {
 	if err != nil {
 		return agentRepo{}, false
 	}
-	repo := agentRepo{gitDir: filepath.Join(root.Name(), gitDir), root: kept}
+	repo := agentRepo{gitDir: filepath.Join(root.Name(), gitDir), root: kept, tables: &tableMemo{}, commonTables: &tableMemo{}}
 	if common := commonDir(root, repo, gitDir); common != "" {
 		repo.common, _ = root.OpenRoot(common)
 	}
@@ -247,23 +247,18 @@ func localTo(folder, target string) string {
 
 // nulRecords keeps each NUL-ended record written to it that keep says to, and holds no other.
 type nulRecords struct {
-	keep    func(string) bool
-	partial []byte
-	kept    []string
+	nulSplitter
+	keep func(string) bool
+	kept []string
 }
 
-func (n *nulRecords) Write(p []byte) (int, error) {
-	data := append(n.partial, p...)
-	for {
-		end := bytes.IndexByte(data, 0)
-		if end < 0 {
-			break
+func keeping(keep func(string) bool) *nulRecords {
+	records := &nulRecords{keep: keep}
+	records.take = func(record string) error {
+		if records.keep(record) {
+			records.kept = append(records.kept, record)
 		}
-		if record := string(data[:end]); n.keep(record) {
-			n.kept = append(n.kept, record)
-		}
-		data = data[end+1:]
+		return nil
 	}
-	n.partial = append([]byte(nil), data...)
-	return len(p), nil
+	return records
 }

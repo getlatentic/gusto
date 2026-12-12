@@ -26,6 +26,8 @@ type turnGit struct {
 	mostEntries int
 	// skip is each folder git is not to read an ignore file in: a nested repository, or a folder the scan could not read.
 	skip map[string]bool
+	// repo is the agent's repository, read as files.
+	repo agentRepo
 }
 
 // skipped is the folders the scan kept git out of.
@@ -74,7 +76,7 @@ func indexEntries(dir task.Dir) (int, error) {
 
 // changes is each path that differs between two trees, read as git writes them and refused past mostEntries.
 func (g turnGit) changes(ctx context.Context, from, to string, filter ...string) ([]rawEntry, error) {
-	records := &rawRecords{most: g.mostEntries}
+	records := newRawRecords(g.mostEntries)
 	args := append(append([]string{"diff-tree", "-r", "-z", "--no-renames"}, filter...), from, to)
 	err := gitTo(ctx, records, g.env, nil, args...)
 	if records.over {
@@ -104,27 +106,17 @@ func (g turnGit) filesFit(ctx context.Context, from, to string) error {
 // rawRecords reads `git diff-tree -r -z` output as it is written: a ":mode mode object object status" field, then the path, each
 // ended by NUL. Past most entries it takes no more, and git, its output refused, stops.
 type rawRecords struct {
+	nulSplitter
 	most    int
 	over    bool
-	partial []byte
 	meta    string
 	entries []rawEntry
 }
 
-func (r *rawRecords) Write(p []byte) (int, error) {
-	data := append(r.partial, p...)
-	for {
-		end := bytes.IndexByte(data, 0)
-		if end < 0 {
-			break
-		}
-		if err := r.field(string(data[:end])); err != nil {
-			return 0, err
-		}
-		data = data[end+1:]
-	}
-	r.partial = append([]byte(nil), data...)
-	return len(p), nil
+func newRawRecords(most int) *rawRecords {
+	records := &rawRecords{most: most}
+	records.take = records.field
+	return records
 }
 
 func (r *rawRecords) field(field string) error {
