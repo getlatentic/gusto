@@ -189,6 +189,41 @@ describe("a conversation with one agent", () => {
     expect(within(reply).queryByRole("button", { name: "Stop" })).toBeNull()
   })
 
+  it("draws the reply in the turn being written, not under a turn stopped before it began", async () => {
+    draw(
+      conversationOf((page) => {
+        page.Waiting = true
+        page.Latest = "t2"
+        page.Turns = [
+          turnOf("t2", { Done: false, ReplyHTML: "" }),
+          turnOf("t3", { Done: true, ReplyHTML: "", Said: "stopped first" }),
+        ]
+      })
+    )
+    const replies = await screen.findAllByTestId("reply")
+    expect(
+      within(replies[0]).getByRole("region", { name: "The reply so far" })
+    ).toBeTruthy()
+    expect(
+      screen.getAllByRole("region", { name: "The reply so far" })
+    ).toHaveLength(1)
+  })
+
+  it("words Steer as going first when nothing replies yet", async () => {
+    draw(
+      conversationOf((page) => {
+        page.Waiting = true
+        page.Latest = "t2"
+        page.Holding = "waiting for another conversation"
+      })
+    )
+    const box = await screen.findByTestId("message-box")
+    fireEvent.change(box, { target: { value: "this first" } })
+    expect(screen.getByRole("button", { name: "Steer" }).title).toMatch(
+      /nothing is replying here yet/i
+    )
+  })
+
   it("says so when something asked of a queued message was not done", async () => {
     draw(
       conversationOf((page) => {

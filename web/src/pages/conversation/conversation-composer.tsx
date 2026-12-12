@@ -175,7 +175,9 @@ export function ConversationComposer({
             {!room && page.Several && (
               <ModelChoice page={page} onChanged={refresh} />
             )}
-            {replying && text.trim() !== "" && <Steer disabled={sending} />}
+            {replying && text.trim() !== "" && (
+              <Steer disabled={sending} waiting={page.Holding !== ""} />
+            )}
           </>
         }
       />
@@ -274,7 +276,8 @@ function ModelChoice({
 
 // Steer sends the message now instead of after the reply: no agent here takes a message in the middle of a reply, so the reply
 // is stopped and the message starts at once in the same session, which keeps what the reply did.
-function Steer({ disabled }: { disabled: boolean }) {
+// waiting is that nothing replies here yet: the message then goes first, and nothing is stopped.
+function Steer({ disabled, waiting }: { disabled: boolean; waiting: boolean }) {
   return (
     <Button
       type="submit"
@@ -285,7 +288,11 @@ function Steer({ disabled }: { disabled: boolean }) {
       className="rounded-full"
       data-testid="steer"
       disabled={disabled}
-      title="Stop the reply and send this now. The agent keeps what it did."
+      title={
+        waiting
+          ? "Send this first, before what waits. Nothing is replying here yet."
+          : "Stop the reply and send this now. The agent keeps what it did."
+      }
     >
       Steer
     </Button>

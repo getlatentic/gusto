@@ -12,6 +12,10 @@ export async function sendForm(
 ): Promise<string> {
   const multipart = form.enctype === "multipart/form-data"
   const fields = new FormData(form, submitter)
+  // A browser whose FormData does not take the button (Safari before 16.4) leaves it out, and Steer would be sent as Queue.
+  const name = submitter?.getAttribute("name")
+  if (name && !fields.has(name))
+    fields.append(name, submitter?.getAttribute("value") ?? "")
   if (files.length) {
     fields.delete("file")
     for (const file of files) fields.append("file", file)

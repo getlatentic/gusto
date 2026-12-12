@@ -21,6 +21,8 @@ type liveItem struct {
 // liveTurn is what a turn that is running has done so far, for the page to show while it waits: all of it, as it came, with the words
 // between the steps where they were said.
 type liveTurn struct {
+	// Turn is the turn this is, which a page drawn before another took its place reads to know it must look again.
+	Turn  string     `json:"turn"`
 	Items []liveItem `json:"items"`
 	Steps int        `json:"steps"`
 	// Cut is whether the start of a very long turn is left out.
@@ -49,7 +51,7 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	live := timelineOf(record.Dir(s.index.Root()))
-	live.Holding = s.waiting(record.ID)
+	live.Turn, live.Holding = record.ID, s.waiting(record.ID)
 	answerJSON(w, http.StatusOK, live)
 }
 

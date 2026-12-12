@@ -15,6 +15,8 @@ interface LiveItem {
 }
 
 interface LiveTurn {
+  // turn is the turn the live state is of; another than the page's means the page is out of date.
+  turn: string
   items: LiveItem[] | null
   steps: number
   cut?: boolean
@@ -64,7 +66,14 @@ export function RunningReply({
     return () => window.clearInterval(tick)
   }, [])
   useEnded(page.Latest, refreshAll)
-  const items = live?.items ?? []
+  // Another turn took the page's place, as one sent now from elsewhere does: the page is fetched again, and shows nothing of
+  // the other turn as its own meanwhile.
+  const moved = live !== undefined && live.turn !== page.Latest
+  const refetch = useEffectEvent(refreshAll)
+  useEffect(() => {
+    if (moved) refetch()
+  }, [moved, live?.turn])
+  const items = moved ? [] : (live?.items ?? [])
   const done = useRef<HTMLElement>(null)
   useArrivals(
     done,

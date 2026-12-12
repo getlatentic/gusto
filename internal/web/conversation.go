@@ -306,6 +306,12 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, threadPath(thread)+"#"+record.ID, http.StatusSeeOther)
 }
 
+// runsBefore says a turn is the one running in the thread of a turn taken up now, and the one the person saw running when
+// they named it.
+func runsBefore(record, queued tasks.Record, shown string) bool {
+	return record.ID != queued.ID && record.Thread == queued.Thread && record.State == tasks.Running && (shown == "" || record.ID == shown)
+}
+
 // steer takes a turn just queued up now, and says what the person should know when that was not done: the turn is queued
 // either way.
 func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) string {
@@ -322,18 +328,23 @@ func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) s
 
 // interrupt stops what is running in the thread of a turn just queued, for that turn to be taken up now: the agent is asked to
 // cancel, keeps what it did in its session, and the queued turn runs as soon as the stopped one has ended. With shown, only
-// that turn is stopped. It says so when a running turn could not be stopped; one that ended on its own needs no stopping.
+// that turn is stopped, and one that ended on its own needs no stopping. It says what the person should know when no reply
+// was stopped for them: one they may not stop, one that cannot be stopped, or none running here yet.
 func (s *Server) interrupt(r *http.Request, queued tasks.Record, by, shown string) string {
 	for _, record := range s.index.Unfinished(queued.Lane()) {
-		if record.ID == queued.ID || record.Thread != queued.Thread || record.State != tasks.Running || !s.mayUseRecord(r, record) {
+		if !runsBefore(record, queued, shown) {
 			continue
 		}
-		if shown != "" && record.ID != shown {
-			continue
+		if !s.mayUseRecord(r, record) {
+			return "the reply is someone else's, so it was not stopped; your message runs first when it ends"
 		}
 		if after, _, status := s.stopRecord(record, by); status != http.StatusOK && !after.State.Done() {
-			return "the reply could not be stopped, so your message runs when it ends"
+			return "the reply could not be stopped, so your message runs first when it ends"
 		}
+		return ""
+	}
+	if waiting, found := s.index.Get(shown); found && waiting.State == tasks.Queued {
+		return "nothing is replying here yet, so nothing was stopped; your message runs first when the agent is free"
 	}
 	return ""
 }

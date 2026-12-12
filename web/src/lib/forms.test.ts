@@ -39,6 +39,31 @@ describe("sending a form without leaving the page", () => {
     expect(await sendForm(sent, [], sent.querySelector("button"))).toBe("/t")
   })
 
+  it("sends the button where FormData leaves it out, as an older browser's does", async () => {
+    const Native = FormData
+    vi.stubGlobal(
+      "FormData",
+      class extends Native {
+        constructor(form?: HTMLFormElement) {
+          super(form)
+        }
+      }
+    )
+    const answered = vi.fn(async (_: string, init: RequestInit) => {
+      expect(String(init.body)).toBe("said=hi&now=1")
+      return Object.defineProperty(new Response("page"), "url", {
+        value: `${location.origin}/t`,
+      })
+    })
+    vi.stubGlobal("fetch", answered)
+    const sent = form(
+      '<form method="post" action="/t/say"><input name="said" value="hi"><button name="now" value="1">Steer</button></form>'
+    )
+    await sendForm(sent, [], sent.querySelector("button"))
+    expect(answered).toHaveBeenCalledOnce()
+    vi.stubGlobal("FormData", Native)
+  })
+
   it("says why the server refused outright", async () => {
     vi.stubGlobal(
       "fetch",

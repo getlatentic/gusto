@@ -80,7 +80,8 @@ func (s *Server) currentTurn(thread instance.Thread) (tasks.Record, bool) {
 	return records[len(records)-1], true
 }
 
-// queuedTurn is the waiting message a request names, in the conversation it names, when the person asking may change it.
+// queuedTurn is the waiting message a request names, in the conversation it names. Whoever may use the conversation may send
+// it now or take it back; only its sender may change its words.
 func (s *Server) queuedTurn(w http.ResponseWriter, r *http.Request) (instance.Thread, tasks.Record, bool) {
 	held, found := s.sharedOr404(w, r)
 	if !found {
@@ -88,7 +89,7 @@ func (s *Server) queuedTurn(w http.ResponseWriter, r *http.Request) (instance.Th
 	}
 	thread, found := s.instances.Thread(held.ID, r.PathValue("thread"))
 	record, known := s.index.Get(r.PathValue("turn"))
-	if !found || held.Room || !known || record.Instance != held.ID || record.Thread != thread.ID || !s.mayUseRecord(r, record) {
+	if !found || held.Room || !known || record.Instance != held.ID || record.Thread != thread.ID {
 		http.NotFound(w, r)
 		return instance.Thread{}, tasks.Record{}, false
 	}
@@ -150,22 +151,23 @@ func (s *Server) takeUpNow(r *http.Request, record tasks.Record, by, shown strin
 	if err != nil {
 		return "", err
 	}
-	if err := s.instances.Arrange(record.Instance, thread.ID, s.waitingInOrder(record.Instance, thread.ID)); err != nil {
+	order := append([]string{record.ID}, s.waitingInOrder(record.Instance, thread.ID, record.ID)...)
+	if err := s.instances.Arrange(record.Instance, thread.ID, order); err != nil {
 		return "", err
 	}
 	return s.interrupt(r, ahead, by, shown), nil
 }
 
-// waitingInOrder is a thread's turns that have not started, in the order the queue takes them, read as the thread and the
-// queue stand now.
-func (s *Server) waitingInOrder(id, threadID string) []string {
+// waitingInOrder is a thread's turns that have not started, but for one, in the order the queue takes them, read as the
+// thread and the queue stand now.
+func (s *Server) waitingInOrder(id, threadID, but string) []string {
 	thread, found := s.instances.Thread(id, threadID)
 	if !found {
 		return nil
 	}
 	var waiting []tasks.Record
 	for _, turn := range thread.Turns {
-		if record, known := s.index.Get(turn); known && record.State == tasks.Queued {
+		if record, known := s.index.Get(turn); known && record.State == tasks.Queued && turn != but {
 			waiting = append(waiting, record)
 		}
 	}

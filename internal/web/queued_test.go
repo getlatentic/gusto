@@ -363,3 +363,91 @@ func TestSendingNowAMessageNoLongerWaitingSaysSo(t *testing.T) {
 		turnDone(t, here, id)
 	}
 }
+
+// The owner of a conversation may use it, so may send now or remove a message an admin queued in it.
+func TestTheOwnerMayRemoveAMessageAnAdminQueued(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	_, thread := started2(t, here, alice)
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"long work"}})
+	<-started
+	here.signIn(t)
+	if got := here.ask(t, "POST", thread+"/say", url.Values{"said": {"an admin's message"}}); got.Code != http.StatusSeeOther {
+		t.Fatalf("admin say answered %d", got.Code)
+	}
+	page := ada.conversation(t, thread)
+	if len(page.Queued) != 1 {
+		t.Fatalf("queued %v", queuedSaids(page))
+	}
+	running, theirs := page.Latest, page.Queued[0].ID
+	got := ada.ask(t, "POST", thread+"/queued/"+theirs+"/remove", nil)
+	if got.Code != http.StatusSeeOther {
+		t.Errorf("the owner removing an admin's message in their own conversation answered %d", got.Code)
+	}
+	for _, id := range []string{running, theirs} {
+		here.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {thread}})
+		turnDone(t, here, id)
+	}
+}
+
+// Steering while a reply runs that the person may not stop says so.
+func TestSteeringOverAReplyThePersonMayNotStopSaysSo(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	_, thread := started2(t, here, alice)
+	here.signIn(t)
+	here.ask(t, "POST", thread+"/say", url.Values{"said": {"admin's long work"}})
+	<-started
+	running := ada.conversation(t, thread).Latest
+	got := ada.ask(t, "POST", thread+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {running}})
+	where, _ := url.QueryUnescape(got.Header().Get("Location"))
+	record, _ := here.index.Get(running)
+	if record.State == tasks.Running && record.StoppedBy == "" && !strings.Contains(where, "refused") {
+		t.Errorf("the steer stopped nothing and said nothing: went to %q", where)
+	}
+	page := ada.conversation(t, thread)
+	for _, id := range append([]string{running}, func() (ids []string) {
+		for _, q := range page.Queued {
+			ids = append(ids, q.ID)
+		}
+		if page.Latest != running {
+			ids = append(ids, page.Latest)
+		}
+		return
+	}()...) {
+		here.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {thread}})
+		turnDone(t, here, id)
+	}
+}
+
+// A steer in a conversation whose current turn waits for another conversation of the same agent stops nothing, runs nothing
+// now, and should say so.
+func TestSteeringWithNothingReplyingSaysSo(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"long work in the first"}})
+	<-started
+	running := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q in the second"}})
+	page := ada.conversation(t, second)
+	if !page.Waiting {
+		t.Fatalf("the second conversation does not show a reply being written")
+	}
+	q := page.Latest
+	got := ada.ask(t, "POST", second+"/say", url.Values{"said": {"steer in the second"}, "now": {"1"}, "running": {q}})
+	where2, _ := url.QueryUnescape(got.Header().Get("Location"))
+	after := ada.conversation(t, second)
+	t.Logf("went to %q; latest now %s (was %s); waiting %q", where2, after.Latest, q, queuedSaids(after))
+	if !strings.Contains(where2, "refused") {
+		t.Errorf("steer ran nothing now and said nothing")
+	}
+	for _, id := range []string{running, after.Latest, q} {
+		ada.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {first}})
+		turnDone(t, here, id)
+	}
+}
