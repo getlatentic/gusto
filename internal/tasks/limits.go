@@ -75,10 +75,13 @@ type running struct {
 	byTeam   map[string]int
 }
 
-func (i *Index) running() running {
+func (i *Index) running() running { return i.runningBut("") }
+
+// runningBut is what is running now apart from the turn of a lane, counted for the limits; "" leaves nothing out.
+func (i *Index) runningBut(lane string) running {
 	now := running{lanes: map[string]bool{}, byPerson: map[string]int{}, byTeam: map[string]int{}}
 	for _, record := range i.records {
-		if record.State != Running {
+		if record.State != Running || (lane != "" && record.Lane() == lane) {
 			continue
 		}
 		now.total++
@@ -110,6 +113,35 @@ func (i *Index) hold(record Record, now running) (Wait, bool) {
 		return Wait{Reason: PoolFull, Running: now.total, Limit: i.limits.Slots}, true
 	}
 	return Wait{Reason: Starting}, false
+}
+
+// NextOnceFree is the task the queue takes next in a task's lane once the turn running there has ended: the first of the lane's
+// queued tasks, by place in line, that no limit holds. It answers false when every one is held.
+func (i *Index) NextOnceFree(id string) (Record, bool) {
+	i.guard.Lock()
+	defer i.guard.Unlock()
+	record, found := i.records[id]
+	if !found || record.Lane() == "" {
+		return Record{}, false
+	}
+	now := i.runningBut(record.Lane())
+	var next *Record
+	for _, other := range i.records {
+		if other.State != Queued || other.Lane() != record.Lane() {
+			continue
+		}
+		if _, held := i.hold(other, now); held {
+			continue
+		}
+		if next == nil || TakenBefore(other, *next) {
+			taken := other
+			next = &taken
+		}
+	}
+	if next == nil {
+		return Record{}, false
+	}
+	return *next, true
 }
 
 // WaitOf says where a queued task stands. It answers false for a task that is

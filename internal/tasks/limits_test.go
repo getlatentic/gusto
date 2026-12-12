@@ -231,3 +231,39 @@ func TestTheQueueNeverRunsAPersonsTasksAtOnce(t *testing.T) {
 		t.Error("bo waited behind amy's jobs with workers free")
 	}
 }
+
+// turnBy queues a turn of a conversation, asked for by who, and returns it.
+func turnBy(t *testing.T, index *Index, who, instance, thread, brief string) Record {
+	t.Helper()
+	record := Record{ID: reserved(t, index, brief), State: Queued, Brief: brief, Harness: "fixture", Asked: who, Instance: instance, Thread: thread, Queued: Now()}
+	if err := os.MkdirAll(record.Dir(index.Root()).Path(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := index.Add(record); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+// Once the agent's reply ends, the next it takes is the first of its queued turns that no limit holds: bo's turn in another
+// conversation is earlier in line, but bo is at his limit, so amy's is next.
+func TestNextOnceFreePassesATurnALimitHolds(t *testing.T) {
+	index := at(t)
+	by(t, index, "bo", "", "bo elsewhere")
+	if got := claimed(t, index); got != "bo elsewhere" {
+		t.Fatalf("took %q", got)
+	}
+	turnBy(t, index, "amy", "chat", "1", "amy replying")
+	if got := claimed(t, index); got != "amy replying" {
+		t.Fatalf("took %q", got)
+	}
+	bo := turnBy(t, index, "bo", "chat", "2", "bo waiting")
+	amy := turnBy(t, index, "amy", "chat", "1", "amy steered")
+	if next, _ := index.NextOnceFree(amy.ID); next.ID != bo.ID {
+		t.Fatalf("with no limits, next is %q; want bo's, earlier in line", next.Brief)
+	}
+	index.SetLimits(Limits{Person: 1})
+	if next, _ := index.NextOnceFree(amy.ID); next.ID != amy.ID {
+		t.Fatalf("next is %q; want amy's, as bo is at his limit", next.Brief)
+	}
+}

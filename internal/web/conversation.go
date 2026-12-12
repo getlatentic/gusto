@@ -347,10 +347,8 @@ const nextHere = "your message is next in this conversation"
 
 // firstElsewhere says when the agent will answer a message of another of its conversations before a turn taken up now.
 func (s *Server) firstElsewhere(queued tasks.Record) string {
-	for _, other := range s.index.Unfinished(queued.Lane()) {
-		if other.State == tasks.Queued && other.Thread != queued.Thread && tasks.TakenBefore(other, queued) {
-			return "the reply was stopped, but this agent answers a message of another conversation first; " + nextHere
-		}
+	if next, found := s.index.NextOnceFree(queued.ID); found && next.Thread != queued.Thread {
+		return "the reply was stopped, but this agent answers a message of another conversation first; " + nextHere
 	}
 	return ""
 }

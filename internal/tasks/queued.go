@@ -62,7 +62,7 @@ func (i *Index) Ahead(id string) (Record, error) {
 		i.records[each.ID] = each
 		i.mirrored(each)
 	}
-	return places[0], nil
+	return moved[0], nil
 }
 
 // placesOf is the places in line that tasks hold, earliest first, one for each task: a place two of them share is handed out

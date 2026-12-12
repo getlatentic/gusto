@@ -57,3 +57,57 @@ it("drops a note once the next message is sent without one", async () => {
   await new Promise((r) => setTimeout(r, 100))
   expect(screen.queryByRole("alert")?.textContent ?? "").not.toBe(note)
 })
+
+it("drops a removed message from the list after an earlier note", async () => {
+  const both = conversationOf((p) => {
+    p.Waiting = true
+    p.Latest = "t1"
+    p.Queued = [
+      { ID: "m1", Said: "first waiting", Queued: 1, Mine: true },
+      { ID: "m2", Said: "second waiting", Queued: 2, Mine: true },
+    ]
+  })
+  const note =
+    "that message is no longer waiting, so it can no longer be changed"
+  const refusedAt = `${both.Path}?refused=${encodeURIComponent(note)}`
+  const data: Record<string, unknown> = {
+    [both.Path]: both,
+    [refusedAt]: { ...both, Unsent: note },
+    [`${both.Path}/live`]: { turn: "t1", items: [], steps: 0 },
+  }
+  const { asked } = renderPage(
+    both.Path,
+    "/instances/:id/threads/:thread",
+    <ConversationPage />,
+    data
+  )
+  await screen.findByText("second waiting")
+  const read = globalThis.fetch as (path: string) => Promise<Response>
+  let posts = 0
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts++
+        const answer = new Response("", { status: 200 })
+        const url = posts === 1 ? refusedAt : both.Path
+        if (posts === 2) {
+          data[both.Path] = { ...both, Queued: [both.Queued![0]] }
+          data[refusedAt] = { ...both, Unsent: note, Queued: [both.Queued![0]] }
+        }
+        Object.defineProperty(answer, "url", {
+          value: `${location.origin}${url}`,
+        })
+        return answer
+      }
+      asked.push(path)
+      return read(path)
+    })
+  )
+  fireEvent.click(screen.getAllByRole("button", { name: /Send now/ })[0])
+  expect((await screen.findByRole("alert")).textContent).toBe(note)
+  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1])
+  await waitFor(() => expect(posts).toBe(2))
+  await new Promise((r) => setTimeout(r, 300))
+  expect(screen.queryByText("second waiting")).toBeNull()
+})

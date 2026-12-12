@@ -680,3 +680,35 @@ func TestSendingNowAMessageThatJustStartedIsDone(t *testing.T) {
 	}
 	stopAll(t, here, ada, thread, q)
 }
+
+// t1 runs in the first conversation, qa waits there, qb waits in the second, and the person steers in the first. Ahead gives
+// the steered message qa's place, before qb, so it runs next and nobody goes first.
+func TestSteeringPastTheConversationsOwnQueueIsNotToldAnotherGoesFirst(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"t1"}})
+	<-started
+	t1 := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"qa"}})
+	qa := ada.conversation(t, first).Queued[0].ID
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"qb"}})
+	qb := ada.conversation(t, second).Latest
+	got := ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	turnDone(t, here, t1)
+	var next string
+	select {
+	case path := <-started:
+		next = path[strings.LastIndex(path, "/")+1:]
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing ran")
+	}
+	steer := next
+	if strings.Contains(next, "-qa") || strings.Contains(next, "-qb") || strings.Contains(went, "another conversation first") {
+		t.Errorf("went to %q, and %s ran next (steer %s, qa %s, qb %s); want the steered message next and no note of another conversation", went, next, steer, qa, qb)
+	}
+	stopAll(t, here, ada, first, steer, qa, qb)
+}

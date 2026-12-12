@@ -80,8 +80,8 @@ function QueuedMessage({
       )
       setEditing(false)
       // A note comes back as the page with it in its address, which the page shows; landing without one drops an earlier note.
+      refresh()
       if (landed.includes("?") || search !== "") navigate(landed)
-      else refresh()
     } catch (err) {
       // Most often the message has started or was taken back elsewhere; the page as it is now says which.
       setFailed(
