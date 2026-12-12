@@ -42,7 +42,12 @@ func openAgentRepo(workingFolder string) (agentRepo, bool) {
 	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
 		return agentRepo{}, false
 	}
-	root, err := os.OpenRoot(gitDir)
+	top, err := os.OpenRoot(workingFolder)
+	if err != nil {
+		return agentRepo{}, false
+	}
+	defer top.Close()
+	root, err := openFolder(top, ".git")
 	if err != nil {
 		return agentRepo{}, false
 	}

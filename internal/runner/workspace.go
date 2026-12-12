@@ -173,6 +173,9 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 	for _, folder := range scan.unreadable {
 		slog.Warn("a folder git would wait on is left out of the snapshot", "task", dir.Path(), "path", folder)
 	}
+	for _, file := range scan.unstageable {
+		slog.Warn("a .gitmodules that is a link, which git refuses, is left out of the snapshot", "task", dir.Path(), "path", file)
+	}
 	nested, gone, err := nestedRepos(ctx, dir, env, scan, staged.gitlinks)
 	if err != nil {
 		return "", folderScan{}, err
@@ -180,7 +183,7 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 	if err := unstage(ctx, dir, env, gone); err != nil {
 		return "", folderScan{}, err
 	}
-	if err := addAllBut(ctx, dir, env, nested, scan.unreadable); err != nil {
+	if err := addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable); err != nil {
 		return "", folderScan{}, err
 	}
 	if err := stageNested(ctx, dir, env, nested, objectLen(head)); err != nil {

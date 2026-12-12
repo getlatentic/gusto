@@ -11,8 +11,9 @@ import (
 )
 
 // mostCachedBytes is about how much memory the cache may take; past it, the entry used longest ago is dropped and read again if
-// asked. An entry larger than an eighth of it is not kept, so one huge patch cannot push out every other.
-const mostCachedBytes = 64 << 20
+// asked. An entry larger than a quarter of it, a patch of some 200,000 files, is not kept, so one huge patch cannot push out every
+// other; a turn that changed more is read again on each request.
+const mostCachedBytes = 128 << 20
 
 // perEntryBytes is about what an entry costs besides what it holds: its key, list element and map entry.
 const perEntryBytes = 256
@@ -125,7 +126,7 @@ func (c *patchCache) keep(entry *cachedEntry) {
 	if element, found := c.entries[entry.key]; found {
 		c.drop(element)
 	}
-	if entry.bytes > mostCachedBytes/8 {
+	if entry.bytes > mostCachedBytes/4 {
 		return
 	}
 	c.entries[entry.key] = c.used.PushFront(entry)

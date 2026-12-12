@@ -1,4 +1,4 @@
-import type { PointerEvent } from "react"
+import { useState, type PointerEvent } from "react"
 import { XIcon } from "lucide-react"
 
 import { usePanelWidth } from "@/components/panel-resize"
@@ -39,6 +39,8 @@ export function FilePanel({
   // onSent is where the server sent the person after a comment on a turn's changes, for a note it carries.
   onSent: (landed: string) => void
 }) {
+  // drafts keeps each turn's changes' unsent comment while another tab is shown in their place.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const { width, divider } = usePanelWidth(
     "gusto-files-w",
     filePanel,
@@ -118,7 +120,14 @@ export function FilePanel({
           className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8"
           data-testid="panel-changes"
         >
-          <TurnChanges href={current} onSent={onSent} />
+          <TurnChanges
+            href={current}
+            onSent={onSent}
+            draft={drafts[current] ?? ""}
+            onDraft={(words) =>
+              setDrafts((kept) => ({ ...kept, [current]: words }))
+            }
+          />
         </div>
       ) : (
         <PanelFile key={current} href={current} />

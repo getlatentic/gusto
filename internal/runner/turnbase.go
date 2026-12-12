@@ -49,7 +49,7 @@ func startTree(ctx context.Context, g turnGit, before Start) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	kept, err := keptOut(ctx, g, len(before.Head)/2, entries)
+	kept, err := keptOut(ctx, g, entries)
 	if err != nil || len(kept) == 0 {
 		return before.Tree, err
 	}
@@ -62,7 +62,7 @@ func startTree(ctx context.Context, g turnGit, before Start) (string, error) {
 
 // keptOut is each of the files the agent's repository had committed and the runner's tree lacks that nobody deleted: the folder
 // ignores it, a sparse checkout leaves it out, or it is a submodule never checked out, whose folder holds no repository to stage.
-func keptOut(ctx context.Context, g turnGit, hashLen int, missing []rawEntry) ([]rawEntry, error) {
+func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, error) {
 	ignored, err := ignoredOf(ctx, g, entryPaths(missing))
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func keptOut(ctx context.Context, g turnGit, hashLen int, missing []rawEntry) ([
 	for _, entry := range missing {
 		paths[entry.path] = true
 	}
-	sparse, err := skipWorktree(ctx, g, hashLen, paths)
+	sparse, err := skipWorktree(ctx, g, paths)
 	if err != nil {
 		return nil, err
 	}
@@ -167,9 +167,9 @@ func mergeBases(ctx context.Context, g turnGit, one, other string) ([]string, er
 	return bases, nil
 }
 
-// withoutIgnored takes out of the base each file that the end of the turn lacks because the working folder ignores it, and that the
-// turn did not find there: the runner's trees leave ignored files out, so a file a pull brought into an ignored folder would read as
-// one the turn deleted. A file the turn found and deleted stays deleted, ignored or not.
+// withoutIgnored takes out of the base each file that the end of the turn lacks because the working folder ignores it or a sparse
+// checkout leaves it out, and that the turn did not find there: the runner's trees hold neither, so a file a pull brought into an
+// ignored folder, or outside the checkout, would read as one the turn deleted. A file the turn found and deleted stays deleted.
 func withoutIgnored(ctx context.Context, g turnGit, found, base, after string) (string, error) {
 	gone, err := deletedPaths(ctx, g, base, after)
 	if err != nil || len(gone) == 0 {
@@ -184,12 +184,12 @@ func withoutIgnored(ctx context.Context, g turnGit, found, base, after string) (
 		byTurn[path] = true
 	}
 	gone = slices.DeleteFunc(gone, func(path string) bool { return byTurn[path] })
-	ignored, err := ignoredOf(ctx, g, gone)
-	if err != nil || len(ignored) == 0 {
+	absent, err := absentFromFolder(ctx, g, gone)
+	if err != nil || len(absent) == 0 {
 		return base, err
 	}
 	var paths bytes.Buffer
-	for path := range ignored {
+	for path := range absent {
 		paths.WriteString(path + "\x00")
 	}
 	return treeWith(ctx, g, base, &paths, "update-index", "-z", "--force-remove", "--stdin")
@@ -247,6 +247,39 @@ func deletedPaths(ctx context.Context, g turnGit, from, to string) ([]string, er
 
 // ignoredOf is each of the paths the working folder's ignore files match as the turn ends. A path in a folder git is kept out of is
 // taken as not ignored, so git reads no file there.
+// absentFromFolder is each of the paths the working folder does not hold for a reason other than deleting it: it ignores it, or a
+// sparse checkout leaves it out.
+func absentFromFolder(ctx context.Context, g turnGit, paths []string) (map[string]bool, error) {
+	absent, err := ignoredOf(ctx, g, paths)
+	if err != nil {
+		return nil, err
+	}
+	wanted := map[string]bool{}
+	for _, path := range paths {
+		if !absent[path] {
+			wanted[path] = true
+		}
+	}
+	sparse, err := skipWorktree(ctx, g, wanted)
+	if err != nil {
+		return nil, err
+	}
+	for path, skipped := range sparse {
+		if skipped {
+			absent = withKey(absent, path)
+		}
+	}
+	return absent, nil
+}
+
+func withKey(set map[string]bool, key string) map[string]bool {
+	if set == nil {
+		set = map[string]bool{}
+	}
+	set[key] = true
+	return set
+}
+
 func ignoredOf(ctx context.Context, g turnGit, paths []string) (map[string]bool, error) {
 	paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !g.readable(path) })
 	if len(paths) == 0 {

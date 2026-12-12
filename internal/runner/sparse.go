@@ -21,7 +21,7 @@ var errBadIndex = errors.New("the agent's index is not one git writes")
 // skipWorktree is each of the paths the agent's index marks skip-worktree, as a sparse checkout marks the files it leaves out of
 // the folder, or holds under a folder it keeps as one entry, as a sparse index does. The index is read here, so nothing of the
 // agent's runs and no folder entry is expanded. A repository that has no sparse-checkout file marks none, and is not read.
-func skipWorktree(ctx context.Context, g turnGit, hashLen int, paths map[string]bool) (map[string]bool, error) {
+func skipWorktree(ctx context.Context, g turnGit, paths map[string]bool) (map[string]bool, error) {
 	if len(paths) == 0 || g.repo.root == nil {
 		return nil, nil
 	}
@@ -36,7 +36,7 @@ func skipWorktree(ctx context.Context, g turnGit, hashLen int, paths map[string]
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
 		return nil, errBadIndex
 	}
-	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: hashLen}
+	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: g.hashLen}
 	marked, err := index.skipped(ctx, g.mostEntries, paths)
 	if err != nil {
 		return nil, err

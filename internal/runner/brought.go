@@ -88,7 +88,8 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	if err != nil {
 		return err
 	}
-	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo}
+	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo,
+		hashLen: len(before.Head) / 2}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, after: end.after})
 	if err != nil {
 		return err

@@ -49,12 +49,12 @@ func (p *patchReading) all(lines *bufio.Reader) {
 	for !p.cut {
 		// A file's header is read whole enough to know it for one however little is left to draw, or binary contents would run on
 		// over every file after them.
-		line, more := lineUpTo(lines, max(p.left, int64(len("diff "))))
+		line, length, more := lineUpTo(lines, max(p.left, int64(len("diff "))))
 		if line == nil && !more {
 			return
 		}
 		if p.reader.inBinary && !bytes.HasPrefix(line, []byte("diff ")) {
-			p.passOver(line)
+			p.passOver(length)
 		} else {
 			p.draw(line)
 		}
@@ -64,8 +64,8 @@ func (p *patchReading) all(lines *bufio.Reader) {
 	}
 }
 
-func (p *patchReading) passOver(line []byte) {
-	p.passed += int64(len(line))
+func (p *patchReading) passOver(length int64) {
+	p.passed += length
 	if p.passed > mostPassedOver {
 		p.cut = true
 	}
@@ -86,17 +86,17 @@ func (p *patchReading) draw(line []byte) {
 }
 
 // lineUpTo is the next line, its ending included, with no more than most+1 of its bytes kept: the rest of a longer line is read
-// past. more says whether anything follows it.
-func lineUpTo(lines *bufio.Reader, most int64) ([]byte, bool) {
-	var line []byte
+// past. length is how long the line is, and more says whether anything follows it.
+func lineUpTo(lines *bufio.Reader, most int64) (line []byte, length int64, more bool) {
 	for {
 		part, err := lines.ReadSlice('\n')
 		if keep := most + 1 - int64(len(line)); keep > 0 {
 			line = append(line, part[:min(int64(len(part)), keep)]...)
 		}
+		length += int64(len(part))
 		if err == bufio.ErrBufferFull {
 			continue
 		}
-		return line, err == nil
+		return line, length, err == nil
 	}
 }

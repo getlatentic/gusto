@@ -68,7 +68,7 @@ func TestAgainstWholeIsNotQuadraticInRenames(t *testing.T) {
 }
 
 // What the patch cache keeps is bounded in bytes, not only in patches: a cache of 4096 patches each naming 100,000 files would
-// hold gigabytes. Eight such patches are kept here, and the cache must stay under 64 MB.
+// hold gigabytes. Eight such patches are kept here, and the cache must stay under its budget.
 func TestPatchCacheIsBoundedInBytes(t *testing.T) {
 	const files = 100000
 	var whole strings.Builder
@@ -87,7 +87,7 @@ func TestPatchCacheIsBoundedInBytes(t *testing.T) {
 	}
 	runtime.GC()
 	runtime.ReadMemStats(&after)
-	if held := int64(after.HeapAlloc) - int64(before.HeapAlloc); held > 64<<20 {
+	if held := int64(after.HeapAlloc) - int64(before.HeapAlloc); held > mostCachedBytes {
 		t.Errorf("the cache holds %d MB for 8 patches", held>>20)
 	}
 	runtime.KeepAlive(cache)

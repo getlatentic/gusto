@@ -6,11 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// changed is every file a turn left different, from its whole patch, a pull's files with the rest.
+// changed is every file a turn changed: from its own patch when the runner told what a pull brought apart, else its whole patch.
 func (s *Server) changed(dir task.Dir) []string {
+	if dir.PlainOut(runner.OwnPatch) {
+		return s.patches.summary(dir, runner.OwnPatch).Names
+	}
 	return s.patches.summary(dir, "diff.patch").Names
 }
 

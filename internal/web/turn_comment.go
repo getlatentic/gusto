@@ -35,7 +35,7 @@ type lineComment struct {
 func commentOf(r *http.Request) (lineComment, error) {
 	line, err := strconv.Atoi(r.FormValue("line"))
 	quote := r.FormValue("quote")
-	comment := lineComment{file: r.FormValue("file"), quote: quote[:min(len(quote), 4*mostQuoted)], words: strings.TrimSpace(r.FormValue("said")),
+	comment := lineComment{file: r.FormValue("file"), quote: quote[:min(len(quote), 4*(mostQuoted+1))], words: strings.TrimSpace(r.FormValue("said")),
 		line: line, old: r.FormValue("side") == "old"}
 	switch {
 	case err != nil || line < 1 || comment.file == "" || len(comment.file) > mostFileName:

@@ -9,3 +9,6 @@ func sharedFile(fs.FileInfo) bool { return false }
 
 // openFlags are nothing more on Windows, which has no FIFO a path can name.
 const openFlags = 0
+
+// folderFlags are nothing more on Windows, which has no FIFO a path can name.
+const folderFlags = 0

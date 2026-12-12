@@ -26,8 +26,9 @@ type turnGit struct {
 	mostEntries int
 	// skip is each folder git is not to read an ignore file in: a nested repository, or a folder the scan could not read.
 	skip map[string]bool
-	// repo is the agent's repository, read as files.
-	repo agentRepo
+	// repo is the agent's repository, read as files, and hashLen the bytes of its objects' names.
+	repo    agentRepo
+	hashLen int
 }
 
 // skipped is the folders the scan kept git out of.

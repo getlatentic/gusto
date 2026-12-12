@@ -21,16 +21,23 @@ const openedAll = 8
 
 // TurnChanges is what one turn changed, file by file, with a box on each line to tell the agent about it. A comment is sent
 // to the conversation as a message; onSent is given where the server sent the person, which carries a note when it refused.
+// The draft is what the person has written, kept when they close the box, open another line's, or switch views, until it is
+// sent; a parent that shows other things in its place keeps it, through draft and onDraft, so it outlives this.
 export function TurnChanges({
   href,
   onSent,
+  draft: keptDraft,
+  onDraft,
 }: {
   href: string
   onSent: (landed: string) => void
+  draft?: string
+  onDraft?: (words: string) => void
 }) {
   const [whole, setWhole] = useState<boolean | null>(null)
-  // draft is what the person has written, kept when they close the box, open another line's, or switch views, until it is sent.
-  const [draft, setDraft] = useState("")
+  const [ownDraft, setOwnDraft] = useState("")
+  const draft = keptDraft ?? ownDraft
+  const setDraft = onDraft ?? setOwnDraft
   const loaded = useData<ChangesData>(
     `/app/api${href}${whole ? "?whole=1" : ""}`
   )

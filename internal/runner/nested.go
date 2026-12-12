@@ -80,9 +80,6 @@ func holdsRepository(dir task.Dir, path string) bool {
 		return false
 	}
 	defer root.Close()
-	if info, err := root.Lstat(filepath.FromSlash(path)); err != nil || !info.IsDir() {
-		return false
-	}
 	return holdsRepositoryAt(root, path)
 }
 
@@ -156,31 +153,55 @@ func nestedHead(ctx context.Context, root *os.Root, path string) string {
 // with a HEAD that is a plain file and objects and refs folders, its own or, for a linked worktree, those its commondir names. Each
 // is inside root. It is to be closed.
 func repositoryIn(root *os.Root, folder string) (agentRepo, bool) {
-	gitDir := filepath.Join(filepath.FromSlash(folder), ".git")
-	info, err := root.Lstat(gitDir)
-	switch {
-	case err != nil:
-		return agentRepo{}, false
-	case info.Mode().IsRegular():
-		if gitDir, _ = gitdirTarget(root, gitDir); gitDir == "" {
-			return agentRepo{}, false
-		}
-	case !info.IsDir():
+	if !realFolders(root, folder) {
 		return agentRepo{}, false
 	}
-	kept, err := root.OpenRoot(gitDir)
+	gitDir, ok := gitDirOf(root, folder)
+	if !ok {
+		return agentRepo{}, false
+	}
+	kept, err := openFolder(root, gitDir)
 	if err != nil {
 		return agentRepo{}, false
 	}
 	repo := agentRepo{gitDir: filepath.Join(root.Name(), gitDir), root: kept, tables: &tableMemo{}, commonTables: &tableMemo{}}
-	if common := commonDir(root, repo, gitDir); common != "" {
-		repo.common, _ = root.OpenRoot(common)
+	if _, err := kept.Lstat("commondir"); err == nil {
+		common := commonDir(root, repo, gitDir)
+		if repo.common, err = openFolder(root, common); common == "" || err != nil {
+			repo.close()
+			return agentRepo{}, false
+		}
 	}
 	if !looksLikeRepository(repo) {
 		repo.close()
 		return agentRepo{}, false
 	}
 	return repo, true
+}
+
+// gitDirOf is the folder's .git when it is a folder, or where it says the repository is when it is a file naming a place inside root.
+func gitDirOf(root *os.Root, folder string) (string, bool) {
+	gitDir := filepath.Join(filepath.FromSlash(folder), ".git")
+	info, err := root.Lstat(gitDir)
+	switch {
+	case err != nil:
+		return "", false
+	case info.Mode().IsRegular():
+		gitDir, _ = gitdirTarget(root, gitDir)
+		return gitDir, gitDir != ""
+	}
+	return gitDir, info.IsDir()
+}
+
+// realFolders says whether a slash-separated path and each folder above it inside root is a folder, not a link: a root follows links
+// inside it, and git refuses a path through one.
+func realFolders(root *os.Root, folder string) bool {
+	for at := folder; at != "." && at != "/"; at = pathpkg.Dir(at) {
+		if info, err := root.Lstat(filepath.FromSlash(at)); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // commonDir is where a linked worktree's commondir file says its repository is, as a path inside the working folder, or nothing.

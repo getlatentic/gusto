@@ -15,3 +15,6 @@ func sharedFile(info fs.FileInfo) bool {
 
 // openFlags open a FIFO without waiting for a writer, so the check that it is no regular file comes before any read.
 const openFlags = syscall.O_NONBLOCK
+
+// folderFlags open only a folder, so a FIFO named where a folder should be is refused, not waited on.
+const folderFlags = syscall.O_NONBLOCK | syscall.O_DIRECTORY

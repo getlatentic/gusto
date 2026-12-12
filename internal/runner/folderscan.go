@@ -19,6 +19,8 @@ var gitReads = []string{".gitignore", ".gitattributes", ".gitmodules"}
 type folderScan struct {
 	nested     []string
 	unreadable []string
+	// unstageable is each .gitmodules that is a link, which git refuses to stage and so is left out.
+	unstageable []string
 }
 
 var errUnreadableTop = errors.New("a file git reads at the top of the working folder is not a plain file")
@@ -57,6 +59,7 @@ func (s *folderScanner) into(ctx context.Context, rel string) error {
 		s.found.unreadable = append(s.found.unreadable, rel)
 		return nil
 	}
+	s.noteUnstageable(rel, entries)
 	folders, kept, err := s.sortFolder(rel, entries)
 	if err != nil {
 		return err
@@ -104,6 +107,15 @@ func (s *folderScanner) sortFolder(rel string, entries []fs.DirEntry) ([]string,
 		}
 	}
 	return folders, plainFolder, nil
+}
+
+// noteUnstageable notes each .gitmodules in a folder that is a link, which git refuses to stage.
+func (s *folderScanner) noteUnstageable(rel string, entries []fs.DirEntry) {
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Name(), ".gitmodules") && entry.Type()&fs.ModeSymlink != 0 {
+			s.found.unstageable = append(s.found.unstageable, path.Join(rel, entry.Name()))
+		}
+	}
 }
 
 // nestedMayBe says whether a folder holding a .git may be a repository git keeps out: it is not the working folder's top, nor one
@@ -210,7 +222,7 @@ func safeCommonDir(root *os.Root, gitDir string) bool {
 	if _, err := root.Lstat(filepath.Join(gitDir, "commondir")); err != nil {
 		return true
 	}
-	kept, err := root.OpenRoot(gitDir)
+	kept, err := openFolder(root, gitDir)
 	if err != nil {
 		return false
 	}
