@@ -13,7 +13,25 @@ func (s *Server) waiting(id string) string {
 	if !queued {
 		return ""
 	}
+	if wait.Reason == tasks.AgentBusy && s.busyElsewhere(id) {
+		return fmt.Sprintf("Waiting for this agent to finish a reply in another conversation. Number %d in line.", wait.Position)
+	}
 	return waitWords(wait)
+}
+
+// busyElsewhere says the agent of a queued turn is writing a reply in another of its conversations: one agent writes one
+// reply at a time across them all.
+func (s *Server) busyElsewhere(id string) bool {
+	record, found := s.index.Get(id)
+	if !found {
+		return false
+	}
+	for _, other := range s.index.Unfinished(record.Lane()) {
+		if other.State == tasks.Running && other.Thread != record.Thread {
+			return true
+		}
+	}
+	return false
 }
 
 func waitWords(wait tasks.Wait) string {

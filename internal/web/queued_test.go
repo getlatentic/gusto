@@ -630,8 +630,9 @@ func stopAll(t *testing.T, here *tokened, as *site, back string, ids ...string) 
 	}
 }
 
-// The person saw t1 running and steered; t1 is stopped, but q1 of the second conversation runs before the steered message.
-func TestSteeringSaysWhenAnotherConversationGoesFirst(t *testing.T) {
+// The person saw t1 running and steered; t1 is stopped, but q1 of the second conversation runs before the steered message,
+// and the steered message's waiting line says the agent is replying in another conversation.
+func TestAMessageWaitingBehindAnotherConversationSaysSo(t *testing.T) {
 	started := holding(t)
 	here := withTokens(t)
 	ada := here.as(t, alice)
@@ -642,8 +643,7 @@ func TestSteeringSaysWhenAnotherConversationGoesFirst(t *testing.T) {
 	t1 := ada.conversation(t, first).Latest
 	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q1"}})
 	q1 := ada.conversation(t, second).Latest
-	got := ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
-	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
 	turnDone(t, here, t1)
 	var next string
 	select {
@@ -652,9 +652,10 @@ func TestSteeringSaysWhenAnotherConversationGoesFirst(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("nothing ran")
 	}
-	steer := ada.conversation(t, first).Latest
-	if next != q1 || !strings.Contains(went, "answers a message of another conversation first") {
-		t.Errorf("went to %q, and %s ran next; want q1 of the other conversation next, and the person told", went, next)
+	page := ada.conversation(t, first)
+	steer := page.Latest
+	if next != q1 || !strings.Contains(page.Holding, "another conversation") {
+		t.Errorf("%s ran next and the steered message says %q; want q1 next, and the wait named", next, page.Holding)
 	}
 	stopAll(t, here, ada, first, q1, steer)
 }

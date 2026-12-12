@@ -75,29 +75,22 @@ type running struct {
 	byTeam   map[string]int
 }
 
-func (i *Index) running() running { return i.runningBut("") }
-
-// runningBut is what is running now apart from the turn of a lane, counted for the limits; "" leaves nothing out.
-func (i *Index) runningBut(lane string) running {
+func (i *Index) running() running {
 	now := running{lanes: map[string]bool{}, byPerson: map[string]int{}, byTeam: map[string]int{}}
 	for _, record := range i.records {
-		if record.State == Running && (lane == "" || record.Lane() != lane) {
-			now.add(record)
+		if record.State != Running {
+			continue
 		}
+		now.total++
+		if lane := record.Lane(); lane != "" {
+			now.lanes[lane] = true
+		}
+		if !record.InRoom() {
+			now.byPerson[record.Asked]++
+		}
+		now.byTeam[team.Of(record.Team)]++
 	}
 	return now
-}
-
-// add counts a task that runs.
-func (now *running) add(record Record) {
-	now.total++
-	if lane := record.Lane(); lane != "" {
-		now.lanes[lane] = true
-	}
-	if !record.InRoom() {
-		now.byPerson[record.Asked]++
-	}
-	now.byTeam[team.Of(record.Team)]++
 }
 
 // hold is why the record cannot start now, and whether anything does. A turn waits while another turn of its lane runs; a task
@@ -117,30 +110,6 @@ func (i *Index) hold(record Record, now running) (Wait, bool) {
 		return Wait{Reason: PoolFull, Running: now.total, Limit: i.limits.Slots}, true
 	}
 	return Wait{Reason: Starting}, false
-}
-
-// NextOnceFree is the task the queue takes next in a queued task's lane once the turn running there has ended. It plays the
-// queue forward as Claim takes it: in line, each task no limit holds starts and counts against the limits, which only hold
-// more as tasks start, until one of the lane starts. It answers false for a task that is not queued, and when nothing of the
-// lane would start.
-func (i *Index) NextOnceFree(id string) (Record, bool) {
-	i.guard.Lock()
-	defer i.guard.Unlock()
-	record, found := i.records[id]
-	if !found || record.State != Queued || record.Lane() == "" {
-		return Record{}, false
-	}
-	now := i.runningBut(record.Lane())
-	for _, next := range i.queuedInLine() {
-		if _, held := i.hold(next, now); held {
-			continue
-		}
-		if next.Lane() == record.Lane() {
-			return next, true
-		}
-		now.add(next)
-	}
-	return Record{}, false
 }
 
 // queuedInLine is every queued task, in the order the queue takes them. The lock is held.
