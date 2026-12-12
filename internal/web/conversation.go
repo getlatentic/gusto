@@ -342,15 +342,17 @@ func (s *Server) interrupt(r *http.Request, queued tasks.Record, by, shown strin
 		}
 		return s.stopFor(r, record, by)
 	}
-	waiting, found := s.index.Get(shown)
-	switch {
-	case !found || waiting.State != tasks.Queued:
-		return ""
-	case other:
+	if other {
 		return "another reply started here since you looked, and was not stopped; your message runs first after it"
 	}
-	return "nothing is replying here yet, so nothing was stopped; your message runs first when the agent is free"
+	if waiting, found := s.index.Get(shown); found && waiting.State == tasks.Queued && sameConversation(waiting, queued) {
+		return "nothing is replying here yet, so nothing was stopped; your message runs first when the agent is free"
+	}
+	return ""
 }
+
+// sameConversation says two turns are of one conversation.
+func sameConversation(a, b tasks.Record) bool { return a.Lane() == b.Lane() && a.Thread == b.Thread }
 
 // stopFor stops a reply for a turn taken up now, and says why when it was not stopped.
 func (s *Server) stopFor(r *http.Request, record tasks.Record, by string) string {

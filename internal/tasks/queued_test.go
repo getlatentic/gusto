@@ -191,3 +191,32 @@ func TestATaskPutAheadStaysWithinItsConversation(t *testing.T) {
 		}
 	}
 }
+
+// A crash left two queued tasks of one conversation at the same place in line. Putting the one the queue takes second ahead
+// must make it the next the queue takes.
+func TestAheadPassesATaskItSharesAPlaceWith(t *testing.T) {
+	index := at(t)
+	var lane []Record
+	for _, brief := range []string{"one", "two"} {
+		record, _ := index.Get(queued(t, index, brief).ID)
+		record.Instance = "chat-a"
+		lane = append(lane, record)
+	}
+	lane[1].Seq = lane[0].Seq
+	index.guard.Lock()
+	for _, record := range lane {
+		index.records[record.ID] = record
+	}
+	index.guard.Unlock()
+	second := lane[1]
+	if TakenBefore(lane[1], lane[0]) {
+		second = lane[0]
+	}
+	if _, err := index.Ahead(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	taken, _, _ := index.Claim()
+	if taken.ID != second.ID {
+		t.Fatalf("put %q ahead, the queue took %q first", second.Brief, taken.Brief)
+	}
+}

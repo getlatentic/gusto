@@ -3,6 +3,7 @@ package tasks
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -33,7 +34,9 @@ func (i *Index) Rewrite(id, brief string, files func(Record) error) (Record, err
 
 // Ahead puts a queued task before every other task queued in its conversation, so it is the next of them the queue takes. The
 // conversation's queued tasks trade their places in line among themselves: the task takes the earliest, and those it passed
-// move back one, so no task of another conversation, routine or person is passed, and no two tasks share a place.
+// move back one, so no task of another conversation, routine or person is passed. Two of them sharing a place, which only a
+// crash part way through an earlier Ahead leaves, are told apart again: the last of them take new places at the end of the
+// line.
 func (i *Index) Ahead(id string) (Record, error) {
 	i.guard.Lock()
 	defer i.guard.Unlock()
@@ -45,12 +48,8 @@ func (i *Index) Ahead(id string) (Record, error) {
 	if len(passed) == 0 {
 		return record, nil
 	}
-	// Each takes the place of the one after it, and the task the first place.
 	places := append([]Record{record}, passed...)
-	seqs := make([]int64, len(places))
-	for at, each := range places {
-		seqs[(at+len(places)-1)%len(places)] = each.Seq
-	}
+	seqs := i.placesOf(places)
 	moved := make([]Record, len(places))
 	for at := range places {
 		moved[at] = places[at]
@@ -64,6 +63,25 @@ func (i *Index) Ahead(id string) (Record, error) {
 		i.mirrored(each)
 	}
 	return places[0], nil
+}
+
+// placesOf is the places in line that tasks hold, earliest first, one for each task: a place two of them share is handed out
+// once, and a new place at the end of the line stands in for the other. The lock is held.
+func (i *Index) placesOf(records []Record) []int64 {
+	held := map[int64]bool{}
+	var seqs []int64
+	for _, record := range records {
+		if !held[record.Seq] {
+			held[record.Seq] = true
+			seqs = append(seqs, record.Seq)
+		}
+	}
+	slices.Sort(seqs)
+	for len(seqs) < len(records) {
+		seqs = append(seqs, i.seq)
+		i.seq++
+	}
+	return seqs
 }
 
 // writeAll writes each record's state, and writes back what was there when one cannot be written, so a task's place in line

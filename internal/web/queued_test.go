@@ -506,3 +506,38 @@ func TestSteeringAfterAnotherReplyStartedSaysSo(t *testing.T) {
 		turnDone(t, here, id)
 	}
 }
+
+// The page showed t1 running with q1 waiting. Since then t1 ended and q1 started. A steer naming t1 stops nothing and the
+// message waits behind q1; the person should be told, as when the shown turn was still waiting.
+func TestSteeringAfterTheShownReplyEndedSaysAnotherStarted(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	_, thread := started2(t, here, alice)
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"t1"}})
+	<-started
+	t1 := ada.conversation(t, thread).Latest
+	ada.ask(t, "POST", thread+"/say", url.Values{"said": {"q1"}})
+	page := ada.conversation(t, thread)
+	q1 := page.Queued[0].ID
+	ada.ask(t, "POST", "/jobs/"+t1+"/stop", url.Values{"back": {thread}})
+	turnDone(t, here, t1)
+	<-started
+	got := ada.ask(t, "POST", thread+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {t1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	r, _ := here.index.Get(q1)
+	after := ada.conversation(t, thread)
+	if r.State != tasks.Running || !strings.Contains(went, "another reply started") {
+		t.Errorf("went to %q with q1 %v; want q1 running and the person told another reply started", went, r.State)
+	}
+	ids := []string{q1}
+	for _, q := range after.Queued {
+		ids = append(ids, q.ID)
+	}
+	for _, id := range ids {
+		ada.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {thread}})
+	}
+	for _, id := range ids {
+		turnDone(t, here, id)
+	}
+}
