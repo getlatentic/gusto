@@ -29,7 +29,8 @@ type lineComment struct {
 // commentOf reads a comment's form, and refuses one that names no line or says nothing.
 func commentOf(r *http.Request) (lineComment, error) {
 	line, err := strconv.Atoi(r.FormValue("line"))
-	comment := lineComment{file: r.FormValue("file"), quote: r.FormValue("quote"), words: strings.TrimSpace(r.FormValue("said")),
+	quote := r.FormValue("quote")
+	comment := lineComment{file: r.FormValue("file"), quote: quote[:min(len(quote), 4*mostQuoted)], words: strings.TrimSpace(r.FormValue("said")),
 		line: line, old: r.FormValue("side") == "old"}
 	switch {
 	case err != nil || line < 1 || comment.file == "" || len(comment.file) > mostFileName:
@@ -43,27 +44,18 @@ func commentOf(r *http.Request) (lineComment, error) {
 }
 
 // message is the comment as the agent reads it: the file and the line, the line quoted, then what the person said. The file's
-// name and the line are the agent's own text, so in a room an @ in them that names somebody there is kept from naming them.
-func (c lineComment) message(names []string) string {
+// name and the line are given as they are, so the agent can find them; nobody they mention is asked, since a comment asks only
+// the agent that made the change.
+func (c lineComment) message() string {
 	where := fmt.Sprintf("line %d", c.line)
 	if c.old {
 		where = fmt.Sprintf("the line %d it removed", c.line)
 	}
 	quote := ""
 	if strings.TrimSpace(c.quote) != "" {
-		quote = "\n> " + unmentioned(cutRunes(c.quote, mostQuoted), names)
+		quote = "\n> " + cutRunes(c.quote, mostQuoted)
 	}
-	return fmt.Sprintf("About %s, %s:%s\n\n%s", unmentioned(c.file, names), where, quote, c.words)
-}
-
-// unmentioned is text with a zero-width joiner after the @ of each mention of the names, so the room reads none of them as one.
-func unmentioned(text string, names []string) string {
-	spans := mentionSpans(text, names)
-	for i := len(spans) - 1; i >= 0; i-- {
-		at := spans[i].start + 1
-		text = text[:at] + "‍" + text[at:]
-	}
-	return text
+	return fmt.Sprintf("About %s, %s:%s\n\n%s", c.file, where, quote, c.words)
 }
 
 func cutRunes(text string, most int) string {
@@ -100,7 +92,7 @@ func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
 	if held.Room {
 		sent, err = s.commentInRoom(who, held, thread, record, comment)
 	} else {
-		sent, _, err = s.startTurn(who, held, thread, comment.message(nil), "")
+		sent, _, err = s.startTurn(who, held, thread, comment.message(), "")
 	}
 	if err != nil {
 		s.turnAway(w, r, back, err.Error())
@@ -122,6 +114,6 @@ func (s *Server) commentInRoom(who string, held instance.Instance, thread instan
 	if over := s.overAllowance(held, agent); over != "" {
 		return tasks.Record{}, fmt.Errorf("%s", over)
 	}
-	said := "@" + agent.Name + " " + comment.message(s.roomNames(held))
+	said := "@" + agent.Name + " " + comment.message()
 	return s.startRoomTurn(who, held, thread, said, agent, roomAsk{})
 }

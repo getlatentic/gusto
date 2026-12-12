@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getlatentic/gusto/internal/crew"
 	"github.com/getlatentic/gusto/pkg/spend"
 )
 
@@ -39,7 +40,7 @@ func TestACommentInARoomAsksOnlyTheAgentThatMadeTheChange(t *testing.T) {
 	if len(heard) != 2 || heard[1].Agent != heard[0].Agent {
 		t.Fatalf("the comment asked %+v", heard)
 	}
-	if !strings.Contains(heard[1].Brief, "About notes/@‍Atlas.md, line 1:\n> hello @‍Atlas\n\nplease fix") {
+	if !strings.Contains(heard[1].Brief, "says to you:\n@Scout About notes/@Atlas.md, line 1:\n> hello @Atlas\n\nplease fix") {
 		t.Errorf("Scout was given %q", heard[1].Brief)
 	}
 }
@@ -117,5 +118,23 @@ func TestACommentIsRefusedWithoutWordsOrALineAndForStrangers(t *testing.T) {
 	}
 	if got := here.as(t, bob).ask(t, "POST", path, commentForm("own.txt", "x", "hi")); got.Code != http.StatusNotFound {
 		t.Errorf("bob commented on alice's turn: %d", got.Code)
+	}
+}
+
+// The changes page names the agent by the name the comment then asks it by, after its team renamed it.
+func TestTheChangesPageNamesTheAgentAsItIsNow(t *testing.T) {
+	work := &roomWork{}
+	site, id, _, changes := scoutsChanges(t, work)
+	held, _ := site.server.instances.Get(id)
+	scout, _ := held.AgentCalled("Scout")
+	if _, err := site.server.crew.Change(scout.Member, func(a *crew.Agent) error { a.Name = "Scribe"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var page changesJSON
+	site.as(t, alice).data(t, changes, &page)
+	site.as(t, alice).ask(t, "POST", changes+"/comment", commentForm("a.md", "x", "please fix"))
+	heard := work.waitTurns(t, site, 2)
+	if page.Agent != "Scribe" || !strings.Contains(heard[1].Brief, "says to you:\n@Scribe About a.md") {
+		t.Errorf("the page names %q and the comment asked %q", page.Agent, heard[1].Brief)
 	}
 }

@@ -67,12 +67,14 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	return page, nil
 }
 
-// changesAgent is who a comment on a turn's changes asks: the agent that made them, or nobody when it has left the room.
+// changesAgent is who a comment on a turn's changes asks, by the name it has now: the agent that made them, or nobody when it has
+// left the room, waits to be accepted again, or the room is archived.
 func (s *Server) changesAgent(held instance.Instance, record tasks.Record) string {
 	if !held.Room {
 		return s.agentOf(held).Name
 	}
-	if agent, in := held.AgentByID(record.Agent); in {
+	held = s.liveRoom(held)
+	if agent, in := held.AgentByID(record.Agent); in && !agent.Pending && held.Archived == 0 {
 		return agent.Name
 	}
 	return ""

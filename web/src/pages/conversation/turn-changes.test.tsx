@@ -121,10 +121,32 @@ describe("a turn's changes", () => {
     ).toBeTruthy()
   })
 
+  it("close an open comment box when the view changes", async () => {
+    const wholeHref = `${href}?whole=1`
+    const own = changesOf({ Split: true, Own: true })
+    const everything = changesOf({ Split: true, Own: false })
+    renderPage(
+      "/instances/p1/threads/1",
+      "/instances/:id/threads/:thread",
+      <TurnChanges href={href} onSent={vi.fn()} />,
+      { [href]: own, [wholeHref]: everything }
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Comment on line 2" })
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show everything that changed" })
+    )
+    await screen.findByRole("button", {
+      name: "Show only this reply's changes",
+    })
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
   it("send a comment on a line to the agent, naming the file and line", async () => {
     const { onSent } = draw(changesOf())
     fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Comment on line 2" }))[0]
+      await screen.findByRole("button", { name: "Comment on removed line 2" })
     )
     const sent = answerSay("/instances/p1/threads/1#t2")
     fireEvent.change(
@@ -150,9 +172,9 @@ describe("a turn's changes", () => {
 
   it("close the box on Escape and give focus back to the line", async () => {
     draw(changesOf())
-    const opener = (
-      await screen.findAllByRole("button", { name: "Comment on line 2" })
-    )[1]
+    const opener = await screen.findByRole("button", {
+      name: "Comment on line 2",
+    })
     fireEvent.click(opener)
     fireEvent.keyDown(
       screen.getByRole("textbox", { name: "Tell Ada about this line" }),
@@ -165,7 +187,7 @@ describe("a turn's changes", () => {
   it("say why the server refused a comment, and not that it was sent", async () => {
     const { onSent } = draw(changesOf())
     fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Comment on line 2" }))[1]
+      await screen.findByRole("button", { name: "Comment on line 2" })
     )
     answerSay("/instances/p1/threads/1?refused=the+room+is+archived")
     fireEvent.change(
@@ -204,7 +226,7 @@ describe("a turn's changes", () => {
   it("offer no comment when the agent that made them has left the room", async () => {
     draw(changesOf({ Room: true, Agent: "" }))
     expect(await screen.findByText(/has left the room/)).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /Comment on line/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Comment on/ })).toBeNull()
   })
 
   it("say there is nothing to show for a turn with no record", async () => {

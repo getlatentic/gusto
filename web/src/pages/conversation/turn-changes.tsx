@@ -36,6 +36,7 @@ export function TurnChanges({
   if (!page) return <Loading loaded={loaded}>{() => null}</Loading>
   return (
     <Changes
+      key={page.Own ? "own" : "whole"}
       page={page}
       onSent={onSent}
       onWhole={() => setWhole((was) => !was)}

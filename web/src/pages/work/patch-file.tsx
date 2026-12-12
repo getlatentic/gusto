@@ -134,7 +134,7 @@ function LineRow({
             {line.Kind !== "note" && (
               <button
                 type="button"
-                aria-label={`Comment on line ${where}`}
+                aria-label={`Comment on ${line.Kind === "removed" ? "removed " : ""}line ${where}`}
                 title="Comment on this line"
                 className="grid size-5 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-subtle opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 [&>svg]:size-3.5 [@media(hover:none)]:opacity-100"
                 data-comment={lineKey}
