@@ -112,6 +112,18 @@ func (i *Index) hold(record Record, now running) (Wait, bool) {
 	return Wait{Reason: Starting}, false
 }
 
+// queuedInLine is every queued task, in the order the queue takes them. The lock is held.
+func (i *Index) queuedInLine() []Record {
+	var queued []Record
+	for _, record := range i.records {
+		if record.State == Queued {
+			queued = append(queued, record)
+		}
+	}
+	sort.Slice(queued, func(a, b int) bool { return TakenBefore(queued[a], queued[b]) })
+	return queued
+}
+
 // WaitOf says where a queued task stands. It answers false for a task that is
 // not queued.
 func (i *Index) WaitOf(id string) (Wait, bool) {
@@ -123,7 +135,7 @@ func (i *Index) WaitOf(id string) (Wait, bool) {
 	}
 	wait, _ := i.hold(record, i.running())
 	for _, other := range i.records {
-		if other.State == Queued && other.Seq < record.Seq {
+		if other.State == Queued && TakenBefore(other, record) {
 			wait.Position++
 		}
 	}
@@ -136,13 +148,7 @@ func (i *Index) Waiting() []Waiting {
 	i.guard.Lock()
 	defer i.guard.Unlock()
 	now := i.running()
-	var queued []Record
-	for _, record := range i.records {
-		if record.State == Queued {
-			queued = append(queued, record)
-		}
-	}
-	sort.Slice(queued, func(a, b int) bool { return queued[a].Seq < queued[b].Seq })
+	queued := i.queuedInLine()
 	out := make([]Waiting, len(queued))
 	for n, record := range queued {
 		wait, _ := i.hold(record, now)

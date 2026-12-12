@@ -208,14 +208,16 @@ func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	var said struct {
 		Said string `json:"said"`
-		// Now stops what is running in the thread, so this is taken up as soon as the agent has cancelled it.
-		Now bool `json:"now"`
+		// Now makes this the next turn of the thread and stops the reply being written there. Running, when it is given, is the
+		// reply the caller saw being written, which alone is stopped; "" says they saw none.
+		Now     bool    `json:"now"`
+		Running *string `json:"running"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&said) != nil || strings.TrimSpace(said.Said) == "" {
 		answerJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"said": "..."}: what to say in this thread`})
 		return
 	}
-	record, already, err := s.startTurn(personOf(r), held, thread, strings.TrimSpace(said.Said), key)
+	record, already, note, err := s.sayIn(r, held, thread, strings.TrimSpace(said.Said), key, said.Now, seenOf(said.Running))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, quota.ErrExceeded) {
@@ -224,8 +226,27 @@ func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
 		answerJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	if said.Now && !already {
-		s.interrupt(r, record, personOf(r))
+	answer := map[string]any{"job": record.ID, "state": record.State, "already": already}
+	if note != "" {
+		answer["note"] = note
 	}
-	answerJSON(w, http.StatusAccepted, map[string]any{"job": record.ID, "state": record.State, "already": already})
+	answerJSON(w, http.StatusAccepted, answer)
+}
+
+// seenOf is the reply a caller of the API saw being written, when it names one.
+func seenOf(running *string) seenReply {
+	if running == nil {
+		return seenReply{}
+	}
+	return seenReply{named: true, id: *running}
+}
+
+// sayIn starts a turn for the person asking, and takes it up now when they ask, with a note when that was not done. A retried
+// send is the turn it already made, left as it is.
+func (s *Server) sayIn(r *http.Request, held instance.Instance, thread instance.Thread, said, key string, now bool, seen seenReply) (tasks.Record, bool, string, error) {
+	record, already, err := s.startTurn(personOf(r), held, thread, said, key)
+	if err != nil || already || !now {
+		return record, already, "", err
+	}
+	return record, false, s.steer(r, record, personOf(r), seen), nil
 }

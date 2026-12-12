@@ -36,7 +36,7 @@ func TestAConversationsDataHasEveryFieldThePageReads(t *testing.T) {
 	site.signIn(t)
 	var fields map[string]json.RawMessage
 	site.data(t, startedThread(t, site), &fields)
-	for _, name := range []string{"Instance", "Thread", "Named", "Path", "Me", "Agent", "DirectAgent", "Turns", "Starters", "Several",
+	for _, name := range []string{"Instance", "Thread", "Named", "Path", "Me", "Agent", "DirectAgent", "Turns", "Queued", "Starters", "Several",
 		"Models", "Sharing", "Owns", "Apps", "Starting", "Waiting", "Latest", "Holding", "Hint", "Mentions", "Names", "Stream",
 		"Version", "Headcount", "Settings", "Members", "Guidelines", "MaxGuidelines", "Refused", "AddRefused", "GuidelinesRefused",
 		"Unsent", "AttachMost", "AttachBytes"} {
@@ -44,8 +44,8 @@ func TestAConversationsDataHasEveryFieldThePageReads(t *testing.T) {
 			t.Errorf("the conversation's data has no %s", name)
 		}
 	}
-	if _, found := fields["Title"]; found || len(fields) != 34 {
-		t.Errorf("the conversation's data has %d fields, not the page's 34", len(fields))
+	if _, found := fields["Title"]; found || len(fields) != 35 {
+		t.Errorf("the conversation's data has %d fields, not the page's 35", len(fields))
 	}
 	for _, empty := range []string{"DirectAgent", "Stream", "Members"} {
 		if string(fields[empty]) != "null" {

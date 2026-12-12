@@ -6,6 +6,7 @@ import { Notice, PageBar } from "@/components/page"
 import { pagePath, usePageData } from "@/lib/api"
 import { api } from "@/store/api"
 import { useShell } from "@/lib/shell"
+import { QueuedMessages } from "@/pages/conversation/queued-messages"
 import { AddDialog } from "@/pages/conversation/add-dialog"
 import {
   ConversationComposer,
@@ -146,6 +147,7 @@ function Conversation({ page }: { page: ConversationData }) {
             onStarter={(said) => composer.current?.write(said)}
           />
           <div className="px-6 pt-2 pb-3 max-nav:px-3">
+            <QueuedMessages page={page} />
             <ConversationComposer page={page} live={live} handle={composer} />
           </div>
         </section>

@@ -17,7 +17,7 @@ Comparisons start one task per agent. A person limit of one makes a comparison r
 
 ## A task over its limit
 
-The task stays queued. It starts when one of that person's or team's tasks ends. Otherwise the order is first come, first served.
+The task stays queued while something holds it. Its page shows one reason, checked in this order: its agent is busy, the person limit, the team limit, the organization's quota, every runner busy. The queue starts the earliest queued tasks that nothing holds. Steer, or Send now on a queued message, puts a message first among those waiting in its own conversation: it takes the earliest of their places in line, and they move back. No other task moves back.
 
 The task's page and its Activity line say what holds it, and where it stands in the queue. The Activity page's *waiting* filter is the queue.
 
@@ -25,9 +25,15 @@ The task's page and its Activity line say what holds it, and where it stands in 
 | --- | --- |
 | Amy already has 1 running, the most one person may run at once | the person limit |
 | The team platform already has 2 running, the most a team may run at once | the team limit |
+| This organization may run 1 at a time and has 1 running | the organization's quota ([below](#a-quota-for-the-whole-server)) |
 | Every runner is busy: 2 of 2 | every worker is on a task |
+| Starting now | nothing holds it, and a worker is about to take it |
 | Waiting for this agent to finish its last message | a turn of the same conversation is running |
-| Waiting for Ada to finish the message before this one | a turn of the same agent in a room is running. The room's other agents run beside it ([ROOM-WORK.md](ROOM-WORK.md)) |
+| Waiting for this agent to finish a reply in another conversation | the agent is replying in another of its conversations: one agent writes one reply at a time across them |
+| Waiting for this agent to finish a task | a task given to the agent's instance is running |
+| Waiting for this agent to finish a reply in a conversation | for a task given to an instance: a turn of one of its conversations is running |
+| Waiting for Ada to finish the message before this one (on the room's page) | a turn of the same agent in the same conversation of a room is running. The room's other agents run beside it ([ROOM-WORK.md](ROOM-WORK.md)) |
+| Waiting for Ada to finish a reply in another conversation (on the room's page) | the same agent is replying in another conversation of the room |
 
 ## A quota for the whole server
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -358,5 +359,54 @@ func TestAnInstancesModelIsChangedAndKeptAcrossARestart(t *testing.T) {
 	}
 	if err := store.SetModel("no-such-instance", "a/two"); err == nil {
 		t.Error("an instance that is not there has no model to change")
+	}
+}
+
+// A message taken back leaves its thread, on disk too, and the turns around it keep their order.
+func TestAMessageTakenBackLeavesItsThread(t *testing.T) {
+	root := t.TempDir()
+	store, _ := Open(root)
+	if _, err := store.Start("one", Instance{Harness: "dsh"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []string{"a", "b", "c"} {
+		if err := store.Said("one", "1", turn, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Unsay("one", "1", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Unsay("one", "1", "not-there"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, _ := Open(root)
+	for _, held := range []*Store{store, reopened} {
+		if thread, _ := held.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "c"}) {
+			t.Errorf("the thread holds %v", thread.Turns)
+		}
+	}
+}
+
+// The turns that wait are listed in the order they run, in the places they held, and the others stay put.
+func TestAThreadListsWhatWaitsInTheOrderItRuns(t *testing.T) {
+	store, _ := Open(t.TempDir())
+	if _, err := store.Start("one", Instance{Harness: "dsh"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []string{"a", "b", "c", "d", "e"} {
+		store.Said("one", "1", turn, "")
+	}
+	if err := store.Arrange("one", "1", []string{"e", "b", "d"}); err != nil {
+		t.Fatal(err)
+	}
+	if thread, _ := store.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "e", "c", "b", "d"}) {
+		t.Errorf("the thread holds %v", thread.Turns)
+	}
+	if err := store.Arrange("one", "1", []string{"gone", "e"}); err != nil {
+		t.Fatal(err)
+	}
+	if thread, _ := store.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "e", "c", "b", "d"}) {
+		t.Errorf("a turn the thread does not hold moved it to %v", thread.Turns)
 	}
 }
