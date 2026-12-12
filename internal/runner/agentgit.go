@@ -16,42 +16,47 @@ import (
 // and reads objects only through a repository of its own that borrows the agent's object directory once it has checked that
 // directory holds nothing that leads elsewhere.
 
-// agentRepo is the .git directory of a working folder, when it is a plain directory inside it.
+// agentRepo is the .git directory of a working folder, when it is a plain directory inside it. Every file of it is opened through
+// root, so no link in it leads outside it.
 type agentRepo struct {
 	gitDir string
+	root   *os.Root
 }
 
-// Most bytes read from a ref file, and from packed-refs or FETCH_HEAD.
+// Most bytes read from a ref file, and from packed-refs, FETCH_HEAD or shallow.
 const (
 	mostRef      = 4 << 10
 	mostRefsFile = 64 << 20
 )
 
 // openAgentRepo is the working folder's .git when it is a directory of its own: a gitdir file or a link could lead to somebody
-// else's repository on the host.
+// else's repository on the host. It is to be closed.
 func openAgentRepo(workingFolder string) (agentRepo, bool) {
-	gitDir := filepath.Join(workingFolder, ".git")
-	info, err := os.Lstat(gitDir)
-	if err != nil || !info.IsDir() {
+	gitDir, err := filepath.Abs(filepath.Join(workingFolder, ".git"))
+	if err != nil {
 		return agentRepo{}, false
 	}
-	return agentRepo{gitDir: gitDir}, true
+	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
+		return agentRepo{}, false
+	}
+	root, err := os.OpenRoot(gitDir)
+	if err != nil {
+		return agentRepo{}, false
+	}
+	return agentRepo{gitDir: gitDir, root: root}, true
 }
 
-// readPlain reads a regular file of the repository, up to most bytes. A link, a FIFO or a device is not read.
+func (a agentRepo) close() { a.root.Close() }
+
+// readPlain reads a regular file of the repository, up to most bytes. A FIFO or a device is opened without waiting and not read.
 func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
-	path := filepath.Join(a.gitDir, filepath.FromSlash(name))
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > most {
-		return nil, false
-	}
-	file, err := os.Open(path)
+	file, err := a.root.OpenFile(filepath.FromSlash(name), os.O_RDONLY|openFlags, 0)
 	if err != nil {
 		return nil, false
 	}
 	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > most {
 		return nil, false
 	}
 	text, err := io.ReadAll(io.LimitReader(file, most))
@@ -109,13 +114,11 @@ func (a agentRepo) packedRefs() []namedRef {
 // fetched is every commit a fetch left a name for: the remote-tracking branches, loose and packed, and FETCH_HEAD.
 func (a agentRepo) fetched() []string {
 	var objects []string
-	remotes := filepath.Join(a.gitDir, "refs", "remotes")
-	_ = filepath.WalkDir(remotes, func(path string, entry fs.DirEntry, err error) error {
+	_ = fs.WalkDir(a.root.FS(), "refs/remotes", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return nil
 		}
-		name, _ := filepath.Rel(a.gitDir, path)
-		if text, ok := a.readPlain(filepath.ToSlash(name), mostRef); ok {
+		if text, ok := a.readPlain(name, mostRef); ok {
 			if object := objectName(strings.TrimSpace(string(text))); object != "" {
 				objects = append(objects, object)
 			}

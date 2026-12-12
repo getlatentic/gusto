@@ -64,6 +64,8 @@ type diffReader struct {
 	// counting keeps each file's name and counts and not its lines, for a patch read only to be summed.
 	counting bool
 	inHunk   bool
+	// inBinary is inside the encoded contents `git diff --binary` writes for a binary file, which are not lines to show.
+	inBinary bool
 	old      int
 	new      int
 }
@@ -72,6 +74,7 @@ func (r *diffReader) read(line string) {
 	switch {
 	case strings.HasPrefix(line, "diff "):
 		r.startFile(line)
+	case r.inBinary:
 	case strings.HasPrefix(line, "@@"):
 		r.startHunk(line)
 	case r.inHunk:
@@ -83,7 +86,7 @@ func (r *diffReader) read(line string) {
 
 func (r *diffReader) startFile(header string) {
 	r.files = append(r.files, diffFile{Name: gitName(header)})
-	r.inHunk = false
+	r.inHunk, r.inBinary = false, false
 }
 
 func (r *diffReader) startHunk(header string) {
@@ -136,6 +139,10 @@ func (r *diffReader) metaLine(line string) {
 	case strings.HasPrefix(line, "Binary files "):
 		file.Binary = true
 		file.Meta = append(file.Meta, line)
+	case line == "GIT binary patch":
+		file.Binary = true
+		file.Meta = append(file.Meta, line)
+		r.inBinary = true
 	case strings.HasPrefix(line, "deleted file mode "):
 		file.Deleted = true
 		file.Meta = append(file.Meta, line)

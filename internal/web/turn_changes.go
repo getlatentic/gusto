@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/internal/tasks"
+	"github.com/getlatentic/gusto/pkg/task"
 )
 
 // changesRoute is the page of what one turn of a conversation changed, drawn as a diff a person can comment on line by line.
@@ -34,9 +36,13 @@ func (s *Server) changesAsked(r *http.Request) (tasks.Record, bool) {
 	return s.index.Get(r.PathValue("turn"))
 }
 
+// mostLeftOut is how many of the files left out of a turn's own changes are named; the rest are counted.
+const mostLeftOut = 50
+
 // changesData is one turn's patch file by file, cut where a page should stop, with what a comment on a line needs: the
-// conversation it is sent to, and the agent it asks, which in a room is named in it. Files counts the whole patch, which a cut
-// page lists only the start of. Agent is empty when the room's agent that made the change has left it, and nobody can be asked.
+// conversation it is sent to, and the agent it asks. It is the turn's own changes when the runner told them apart, with the files
+// the whole difference also has named, since what the agent's repository says was brought is the agent's to write; asked for
+// whole, it is the whole difference. Files counts the whole of the patch shown, which a cut page lists only the start of.
 func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	record, found := s.changesAsked(r)
 	if !found {
@@ -44,18 +50,48 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	}
 	held, _ := s.instances.Get(record.Instance)
 	dir := record.Dir(s.index.Root())
-	name := turnPatchName(dir)
-	page := map[string]any{"Turn": record.ID, "Said": record.Brief, "Conversation": "/instances/" + record.Instance + "/threads/" + record.Thread,
-		"Room": held.Room, "Agent": s.agentOf(held).Name, "Done": record.State.Done(),
-		"Own": name == runner.OwnPatch, "Files": len(summarizePatch(dir, name).Names), "Patch": nil}
-	if held.Room {
-		page["Agent"] = ""
-		if agent, in := held.AgentByID(record.Agent); in {
-			page["Agent"] = agent.Name
-		}
+	split := dir.PlainOut(runner.OwnPatch)
+	own := split && r.URL.Query().Get("whole") != "1"
+	name := "diff.patch"
+	if own {
+		name = runner.OwnPatch
 	}
+	shown := summarizePatch(dir, name).Names
+	left := leftOut(dir, shown, own)
+	page := map[string]any{"Turn": record.ID, "Said": record.Brief, "Conversation": "/instances/" + record.Instance + "/threads/" + record.Thread,
+		"Room": held.Room, "Agent": s.changesAgent(held, record), "Done": record.State.Done(), "Split": split, "Own": own,
+		"Files": len(shown), "LeftOut": left[:min(len(left), mostLeftOut)], "LeftOutCount": len(left), "Patch": nil}
 	if patch, found := readPatch(dir, record.ID, name); found {
 		page["Patch"] = patchFilesView{Empty: patch.Empty(), Files: patch.Files, cutView: cutOf(patch.excerpt)}
 	}
 	return page, nil
+}
+
+// changesAgent is who a comment on a turn's changes asks: the agent that made them, or nobody when it has left the room.
+func (s *Server) changesAgent(held instance.Instance, record tasks.Record) string {
+	if !held.Room {
+		return s.agentOf(held).Name
+	}
+	if agent, in := held.AgentByID(record.Agent); in {
+		return agent.Name
+	}
+	return ""
+}
+
+// leftOut is each file the whole difference has that the turn's own changes, shown, do not.
+func leftOut(dir task.Dir, shown []string, own bool) []string {
+	left := []string{}
+	if !own {
+		return left
+	}
+	inOwn := map[string]bool{}
+	for _, name := range shown {
+		inOwn[name] = true
+	}
+	for _, name := range summarizePatch(dir, "diff.patch").Names {
+		if !inOwn[name] {
+			left = append(left, name)
+		}
+	}
+	return left
 }

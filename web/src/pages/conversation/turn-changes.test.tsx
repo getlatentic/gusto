@@ -15,7 +15,10 @@ function changesOf(over: Partial<ChangesData> = {}): ChangesData {
     Room: false,
     Agent: "Ada",
     Done: true,
+    Split: false,
     Own: false,
+    LeftOut: [],
+    LeftOutCount: 0,
     Files: 1,
     Patch: {
       Cut: false,
@@ -89,14 +92,36 @@ describe("a turn's changes", () => {
     ).toBeTruthy()
   })
 
-  it("say a pull's files are left out when the turn pulled", async () => {
-    draw(changesOf({ Own: true }))
+  it("name what a pull brought, and offer everything that changed", async () => {
+    const wholeHref = `${href}?whole=1`
+    const own = changesOf({
+      Split: true,
+      Own: true,
+      LeftOut: ["pulled.txt"],
+      LeftOutCount: 3,
+    })
+    const everything = changesOf({ Split: true, Own: false, Files: 4 })
+    renderPage(
+      "/instances/p1/threads/1",
+      "/instances/:id/threads/:thread",
+      <TurnChanges href={href} onSent={vi.fn()} />,
+      { [href]: own, [wholeHref]: everything }
+    )
     expect(
-      await screen.findByText(/Files a pull or merge brought in are left out/)
+      await screen.findByText(/Left out: pulled.txt and 2 more\./)
+    ).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show everything that changed" })
+    )
+    expect(
+      await screen.findByText(/^4 files changed in this reply\./)
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Show only this reply's changes" })
     ).toBeTruthy()
   })
 
-  it("send a comment on a line to the agent, quoting the file and line", async () => {
+  it("send a comment on a line to the agent, naming the file and line", async () => {
     const { onSent } = draw(changesOf())
     fireEvent.click(
       (await screen.findAllByRole("button", { name: "Comment on line 2" }))[0]
@@ -109,27 +134,32 @@ describe("a turn's changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
     await screen.findByText("Sent to Ada.")
     const [path, init] = posted(sent)
-    expect(String(path)).toMatch(/\/instances\/p1\/threads\/1\/say$/)
-    expect(new URLSearchParams(String(init?.body)).get("said")).toBe(
-      'About hello.go, the line 2 it removed:\n> var s = "hi"\n\nsay hello to the world'
+    expect(String(path)).toMatch(
+      /\/instances\/p1\/threads\/1\/changes\/t1\/comment$/
     )
+    const form = Object.fromEntries(new URLSearchParams(String(init?.body)))
+    expect(form).toEqual({
+      file: "hello.go",
+      quote: 'var s = "hi"',
+      line: "2",
+      side: "old",
+      said: "say hello to the world",
+    })
     expect(onSent).toHaveBeenCalledWith("/instances/p1/threads/1#t2")
   })
 
-  it("name the agent a comment asks in a room", async () => {
-    draw(changesOf({ Room: true }))
-    fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Comment on line 2" }))[1]
-    )
-    const sent = answerSay("/instances/p1/threads/1#t2")
-    fireEvent.change(
+  it("close the box on Escape and give focus back to the line", async () => {
+    draw(changesOf())
+    const opener = (
+      await screen.findAllByRole("button", { name: "Comment on line 2" })
+    )[1]
+    fireEvent.click(opener)
+    fireEvent.keyDown(
       screen.getByRole("textbox", { name: "Tell Ada about this line" }),
-      { target: { value: "nice" } }
+      { key: "Escape" }
     )
-    fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
-    await screen.findByText("Sent to Ada.")
-    const body = posted(sent)[1]?.body as FormData
-    expect(String(body.get("said"))).toMatch(/^@Ada About hello.go, line 2:/)
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(document.activeElement).toBe(opener)
   })
 
   it("say why the server refused a comment, and not that it was sent", async () => {

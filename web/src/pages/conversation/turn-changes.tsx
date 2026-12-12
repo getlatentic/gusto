@@ -3,11 +3,10 @@ import type { FormEvent } from "react"
 
 import { Loading } from "@/components/controls"
 import { Button } from "@/components/ui/button"
-import { lineComment } from "@/domain/line-comment"
 import { dataOf, useData, useRefreshAll } from "@/lib/api"
 import { withBase } from "@/lib/base"
-import { plural } from "@/lib/format"
 import { sendForm } from "@/lib/forms"
+import { Summary } from "@/pages/conversation/changes-summary"
 import type { ChangesData } from "@/pages/conversation/types"
 import { CutNote } from "@/pages/work/cut-note"
 import { PatchFile } from "@/pages/work/patch-file"
@@ -29,10 +28,19 @@ export function TurnChanges({
   href: string
   onSent: (landed: string) => void
 }) {
-  const loaded = useData<ChangesData>(`/app/api${href}`)
+  const [whole, setWhole] = useState(false)
+  const loaded = useData<ChangesData>(
+    `/app/api${href}${whole ? "?whole=1" : ""}`
+  )
   const page = dataOf(loaded)
   if (!page) return <Loading loaded={loaded}>{() => null}</Loading>
-  return <Changes page={page} onSent={onSent} />
+  return (
+    <Changes
+      page={page}
+      onSent={onSent}
+      onWhole={() => setWhole((was) => !was)}
+    />
+  )
 }
 
 interface Target {
@@ -51,16 +59,28 @@ export function refusalIn(landed: string): string {
 function Changes({
   page,
   onSent,
+  onWhole,
 }: {
   page: ChangesData
   onSent: (landed: string) => void
+  onWhole: () => void
 }) {
   const [target, setTarget] = useState<Target | null>(null)
   const [sent, setSent] = useState(false)
   const status = useRef<HTMLParagraphElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const [returnTo, setReturnTo] = useState<Target | null>(null)
   useEffect(() => {
     if (sent) status.current?.focus()
   }, [sent])
+  useEffect(() => {
+    if (!returnTo) return
+    const file = list.current?.children.item(returnTo.file)
+    const button = [...(file?.querySelectorAll("[data-comment]") ?? [])].find(
+      (each) => each.getAttribute("data-comment") === returnTo.key
+    )
+    if (button instanceof HTMLElement) button.focus()
+  }, [returnTo])
   const files = page.Patch?.Files ?? []
   const comments = (at: number, name: string): LineComments | undefined =>
     page.Agent === ""
@@ -75,7 +95,10 @@ function Changes({
             <CommentBox
               page={page}
               target={target}
-              onCancel={() => setTarget(null)}
+              onCancel={() => {
+                setReturnTo(target)
+                setTarget(null)
+              }}
               onSent={(landed) => {
                 setTarget(null)
                 setSent(true)
@@ -86,7 +109,7 @@ function Changes({
         }
   return (
     <div className="grid gap-3" data-testid="turn-changes">
-      <Summary page={page} listed={files.length} />
+      <Summary page={page} listed={files.length} onWhole={onWhole} />
       {sent && (
         <p
           ref={status}
@@ -97,7 +120,7 @@ function Changes({
           Sent to {page.Agent}.
         </p>
       )}
-      <ul className="m-0 grid list-none divide-y p-0">
+      <ul ref={list} className="m-0 grid list-none divide-y p-0">
         {files.map((file, at) => (
           <li key={at} className="py-2">
             <PatchFile
@@ -109,36 +132,6 @@ function Changes({
         ))}
       </ul>
       {page.Patch && <CutNote cut={page.Patch} />}
-    </div>
-  )
-}
-
-// Summary says what the turn was asked and how much it changed, or why there is nothing to show.
-function Summary({ page, listed }: { page: ChangesData; listed: number }) {
-  if (!page.Patch) {
-    return (
-      <p className="m-0 text-muted-foreground">
-        {page.Done
-          ? "Nothing was recorded."
-          : "The reply is still being written."}
-      </p>
-    )
-  }
-  return (
-    <div className="grid gap-1">
-      <blockquote className="m-0 line-clamp-3 border-l-2 pl-3 text-sm text-muted-foreground">
-        {page.Said}
-      </blockquote>
-      <p className="m-0 text-xs text-muted-foreground">
-        {page.Files === 0
-          ? "This reply changed no files."
-          : `${page.Files} ${plural(page.Files, "file")} changed in this reply.`}
-        {listed < page.Files && ` The first ${listed} are shown.`}
-        {page.Own &&
-          " Files a pull or merge brought in are left out, and so are their changes to files it also edited. The agent's repository says which commits were brought in."}
-        {page.Agent === "" &&
-          " The agent that made these changes has left the room, so nobody can be asked about them."}
-      </p>
     </div>
   )
 }
@@ -159,13 +152,6 @@ function CommentBox({
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState("")
   const refresh = useRefreshAll()
-  const said = lineComment(
-    target.name,
-    target.line,
-    words,
-    page.Agent,
-    page.Room
-  )
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (sending || !words.trim()) return
@@ -187,19 +173,35 @@ function CommentBox({
   return (
     <form
       method="post"
-      action={withBase(`${page.Conversation}/say`)}
-      encType={page.Room ? "multipart/form-data" : undefined}
+      action={withBase(`${page.Conversation}/changes/${page.Turn}/comment`)}
       onSubmit={send}
       className="grid gap-2"
     >
-      <input type="hidden" name="said" value={said} />
+      <input type="hidden" name="file" value={target.name} />
+      <input type="hidden" name="quote" value={target.line.Text} />
+      <input
+        type="hidden"
+        name="line"
+        value={
+          target.line.Kind === "removed" ? target.line.Old : target.line.New
+        }
+      />
+      <input
+        type="hidden"
+        name="side"
+        value={target.line.Kind === "removed" ? "old" : "new"}
+      />
       <textarea
+        name="said"
         aria-label={`Tell ${page.Agent} about this line`}
         placeholder={`Tell ${page.Agent} about this line`}
         autoFocus
         rows={3}
         value={words}
         onChange={(event) => setWords(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onCancel()
+        }}
         className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
       {failure && (

@@ -62,18 +62,23 @@ func Fill(spec task.Spec, dir task.Dir) error {
 // hand the agent root in the box during the one step that writes the record.
 func Snapshot(dir task.Dir) (Start, error) {
 	at := time.Now()
-	tree, err := treeOf(dir)
+	head := headOf(dir.WorkingFolder())
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	tree, err := treeOf(ctx, dir, head)
 	if err != nil {
 		return Start{}, err
 	}
-	return Start{Tree: tree, Head: headOf(dir.WorkingFolder()), At: at}, nil
+	return Start{Tree: tree, Head: head, At: at}, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
 // removed or edited, new ones with their contents.
 func Diff(dir task.Dir, before Start) error {
 	defer os.RemoveAll(objectsOf(dir))
-	after, err := treeOf(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	after, err := treeOf(ctx, dir, before.Head)
 	if err != nil {
 		return err
 	}
@@ -81,20 +86,15 @@ func Diff(dir task.Dir, before Start) error {
 	if err := os.Remove(dir.OutFile(OwnPatch)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := writePatch(dir, "diff.patch", ownRepository(dir), before.Tree, after); err != nil {
+	if err := writePatch(ctx, dir, "diff.patch", ownRepository(dir), -1, before.Tree, after); err != nil {
 		return err
 	}
-	writeOwnPatch(dir, before, after)
-	return nil
-}
-
-// writePatch writes the difference between two trees to a file of the record.
-func writePatch(dir task.Dir, name string, env []string, from, to string) error {
-	patch, err := gitOut(env, nil, "diff", from, to)
+	whole, err := os.Stat(dir.OutFile("diff.patch"))
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dir.OutFile(name), patch, 0o644)
+	writeOwnPatch(dir, before, after, whole.Size())
+	return nil
 }
 
 // objectsOf is where a task's trees are kept while it runs, outside the task
@@ -128,18 +128,23 @@ func ownRepository(dir task.Dir) []string {
 	)
 }
 
-// treeOf writes the working tree, ignored files left out, as a tree object.
-func treeOf(dir task.Dir) (string, error) {
+// treeOf writes the working tree, ignored files left out, as a tree object. The runner's repository names objects as the working
+// folder's repository, on head, does, so the two can be read together.
+func treeOf(ctx context.Context, dir task.Dir, head string) (string, error) {
 	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err != nil {
-		if _, err := gitOut(nil, nil, "init", "--quiet", "--bare", objectsOf(dir)); err != nil {
+		format := "--object-format=sha1"
+		if len(head) == 64 {
+			format = "--object-format=sha256"
+		}
+		if _, err := gitOut(ctx, nil, nil, "init", "--quiet", "--bare", format, objectsOf(dir)); err != nil {
 			return "", err
 		}
 	}
 	env := ownRepository(dir)
-	if _, err := gitOut(env, nil, "-C", dir.WorkingFolder(), "add", "-A", "."); err != nil {
+	if _, err := gitOut(ctx, env, nil, "-C", dir.WorkingFolder(), "add", "-A", "."); err != nil {
 		return "", err
 	}
-	return gitLine(env, "write-tree")
+	return gitLine(ctx, env, "write-tree")
 }
 
 func git(at string, args ...string) error {

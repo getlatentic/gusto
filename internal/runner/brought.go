@@ -1,14 +1,11 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,9 +29,12 @@ type Start struct {
 	At   time.Time
 }
 
-// gitDeadline is how long one git command may take. The working folder is the agent's, and nothing it holds may keep a turn from
-// ending.
-const gitDeadline = 10 * time.Minute
+// Most commits the head may have moved onto, and most ends of what was brought, for the turn's own changes to be told apart: past
+// them the turn has only its whole difference.
+const (
+	mostCommits = 100_000
+	mostTips    = 32
+)
 
 // headOf is the commit the working folder's repository has checked out, read without running git in it.
 func headOf(workingFolder string) string {
@@ -42,29 +42,30 @@ func headOf(workingFolder string) string {
 	if !ok {
 		return ""
 	}
+	defer repo.close()
 	return repo.head()
 }
 
 // writeOwnPatch writes OwnPatch when the repository's head moved onto commits brought from elsewhere. Not being able to tell is not
-// a failed turn: diff.patch still says everything, so it is logged.
-func writeOwnPatch(dir task.Dir, before Start, after string) {
-	if before.Head == "" {
-		return
-	}
+// a failed turn: diff.patch, of whole bytes, still says everything, so it is logged.
+func writeOwnPatch(dir task.Dir, before Start, after string, whole int64) {
 	repo, ok := openAgentRepo(dir.WorkingFolder())
 	if !ok {
 		return
 	}
+	defer repo.close()
 	now := repo.head()
 	if now == "" || now == before.Head {
 		return
 	}
-	if err := ownPatch(dir, repo, before, now, after); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	if err := ownPatch(ctx, dir, repo, before, now, after, whole); err != nil {
 		slog.Warn("what a pull brought into a turn could not be told apart", "task", dir.Path(), "error", err)
 	}
 }
 
-func ownPatch(dir task.Dir, repo agentRepo, before Start, now, after string) error {
+func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, now, after string, whole int64) error {
 	objects, own := repo.objects()
 	if !own {
 		return errors.New("the repository's objects are not all its own")
@@ -72,19 +73,22 @@ func ownPatch(dir task.Dir, repo agentRepo, before Start, now, after string) err
 	if err := borrowShallow(dir, repo); err != nil {
 		return err
 	}
-	env := append(ownRepository(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
-	brought, err := broughtCommits(env, before, now, repo.fetched())
+	env := withVars(ownRepository(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
+	brought, err := broughtCommits(ctx, env, before, now, repo.fetched())
 	if err != nil || len(brought) == 0 {
 		return err
 	}
-	base, err := startWithBrought(env, before, brought)
+	tips := tipsOf(brought)
+	if len(tips) > mostTips {
+		return fmt.Errorf("what was brought ends at %d commits, more than %d", len(tips), mostTips)
+	}
+	base, err := turnBase(ctx, dir, env, before, tips, after)
 	if err != nil {
 		return err
 	}
-	if base, err = withoutIgnored(dir, env, base, after); err != nil {
-		return err
-	}
-	return writePatch(dir, OwnPatch, env, base, after)
+	// The turn's own changes are the whole difference less what was brought, so they are not much larger than it; a patch that is
+	// comes from objects made to unpack into more than the folder holds.
+	return writePatch(ctx, dir, OwnPatch, env, 2*whole+1<<20, base, after)
 }
 
 // borrowShallow gives the runner's repository the shallow clone's list of commits whose parents it lacks, so git stops there
@@ -111,12 +115,19 @@ type commit struct {
 
 // broughtCommits is each commit the head moved onto that a fetch left a name for and that was made before the turn began, newest
 // first. A commit the agent made and pushed is fetched too, so the time keeps it the agent's; a commit the agent backdated but kept
-// to itself is not fetched, so it stays the agent's as well.
-func broughtCommits(env []string, before Start, now string, fetched []string) ([]commit, error) {
+// to itself is not fetched, so it stays the agent's as well. Both are what the agent's repository says, which the agent can write;
+// the reader is shown what the whole difference has that this leaves out.
+func broughtCommits(ctx context.Context, env []string, before Start, now string, fetched []string) ([]commit, error) {
 	if len(fetched) == 0 {
 		return nil, nil
 	}
-	reached, err := gitOut(env, strings.NewReader(strings.Join(fetched, "\n")+"\n^"+before.Head+"\n"), "rev-list", "--stdin")
+	var notBefore []string
+	if before.Head != "" {
+		notBefore = []string{"^" + before.Head}
+	}
+	limit := "--max-count=" + strconv.Itoa(mostCommits+1)
+	reached, err := gitOut(ctx, env, strings.NewReader(strings.Join(append(fetched, notBefore...), "\n")+"\n"),
+		"rev-list", limit, "--ignore-missing", "--stdin")
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +135,16 @@ func broughtCommits(env []string, before Start, now string, fetched []string) ([
 	for _, name := range strings.Fields(string(reached)) {
 		fromFetch[name] = true
 	}
-	output, err := gitOut(env, nil, "rev-list", "--topo-order", "--timestamp", "--parents", now, "^"+before.Head)
+	output, err := gitOut(ctx, env, nil, append([]string{"rev-list", limit, "--topo-order", "--timestamp", "--parents", now}, notBefore...)...)
 	if err != nil {
 		return nil, err
 	}
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(fromFetch) > mostCommits || len(lines) > mostCommits {
+		return nil, fmt.Errorf("the head moved onto more than %d commits", mostCommits)
+	}
 	var brought []commit
-	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+	for _, line := range lines {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || !fromFetch[fields[1]] {
 			continue
@@ -156,70 +171,4 @@ func tipsOf(brought []commit) []string {
 		}
 	}
 	return tips
-}
-
-// startWithBrought is the working folder as the turn found it with what was brought merged in, three ways, as git merges: an
-// earlier turn's edit stays, and so does a file the turn did not touch. A merge that conflicts is not guessed at.
-func startWithBrought(env []string, before Start, brought []commit) (string, error) {
-	env = append(env, "GIT_AUTHOR_NAME=gusto", "GIT_AUTHOR_EMAIL=runner@gusto.invalid", "GIT_COMMITTER_NAME=gusto",
-		"GIT_COMMITTER_EMAIL=runner@gusto.invalid", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000")
-	start, err := gitLine(env, "commit-tree", before.Tree, "-p", before.Head, "-m", "start")
-	if err != nil {
-		return "", err
-	}
-	tree := before.Tree
-	for _, tip := range tipsOf(brought) {
-		if tree, err = gitLine(env, "merge-tree", "--write-tree", "--no-messages", start, tip); err != nil {
-			return "", fmt.Errorf("merging in %s: %w", tip, err)
-		}
-		if start, err = gitLine(env, "commit-tree", tree, "-p", start, "-p", tip, "-m", "brought"); err != nil {
-			return "", err
-		}
-	}
-	return tree, nil
-}
-
-// withoutIgnored takes out of the base each file it has that the end of the turn lacks because the working folder ignores it: the
-// runner's trees leave ignored files out, so a file a pull brought into an ignored folder would read as one the turn deleted.
-func withoutIgnored(dir task.Dir, env []string, base, after string) (string, error) {
-	gone, err := gitOut(env, nil, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", base, after)
-	if err != nil || len(gone) == 0 {
-		return base, err
-	}
-	ignored, err := gitOut(env, bytes.NewReader(gone), "-C", dir.WorkingFolder(), "check-ignore", "--no-index", "-z", "--stdin")
-	if err != nil || len(ignored) == 0 {
-		// check-ignore says it found nothing by failing with no output.
-		return base, nil
-	}
-	env = append(env, "GIT_INDEX_FILE="+filepath.Join(objectsOf(dir), "base-index"))
-	if _, err := gitOut(env, nil, "read-tree", base); err != nil {
-		return "", err
-	}
-	if _, err := gitOut(env, bytes.NewReader(ignored), "update-index", "-z", "--force-remove", "--stdin"); err != nil {
-		return "", err
-	}
-	return gitLine(env, "write-tree")
-}
-
-// gitOut runs git with env, for at most gitDeadline, and returns what it printed, and what it said on failure.
-func gitOut(env []string, input io.Reader, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
-	defer cancel()
-	command := exec.CommandContext(ctx, "git", args...)
-	command.Env = env
-	command.Stdin = input
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return output, nil
-}
-
-// gitLine is the first line git printed.
-func gitLine(env []string, args ...string) (string, error) {
-	output, err := gitOut(env, nil, args...)
-	line, _, _ := strings.Cut(string(output), "\n")
-	return strings.TrimSpace(line), err
 }

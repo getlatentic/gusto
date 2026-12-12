@@ -12,3 +12,6 @@ func sharedFile(info fs.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	return !ok || stat.Nlink > 1
 }
+
+// openFlags open a FIFO without waiting for a writer, so the check that it is no regular file comes before any read.
+const openFlags = syscall.O_NONBLOCK

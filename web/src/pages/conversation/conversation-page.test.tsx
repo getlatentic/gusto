@@ -414,7 +414,10 @@ describe("a reply that changed files", () => {
         Room: false,
         Agent: "Ada",
         Done: true,
+        Split: false,
         Own: false,
+        LeftOut: [],
+        LeftOutCount: 0,
         Files: 0,
         Patch: {
           Cut: false,

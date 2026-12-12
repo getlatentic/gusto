@@ -18,8 +18,9 @@ const ownPatch = "diff --git a/own.txt b/own.txt\nnew file mode 100644\n--- /dev
 
 type changesJSON struct {
 	Turn, Said, Conversation, Agent string
-	Room, Done, Own                 bool
-	Files                           int
+	Room, Done, Own, Split          bool
+	Files, LeftOutCount             int
+	LeftOut                         []string
 	Patch                           *struct{ Files []diffFile }
 }
 
@@ -69,7 +70,7 @@ func TestTheChangesPageShowsWhatTheTurnWroteItself(t *testing.T) {
 	if page.Patch == nil || len(page.Patch.Files) != 1 || page.Patch.Files[0].Name != "own.txt" {
 		t.Fatalf("the page shows %+v", page.Patch)
 	}
-	if !page.Own || page.Files != 1 || page.Conversation != thread || page.Said != "pull and add a file" || !page.Done || page.Room {
+	if !page.Own || !page.Split || page.Files != 1 || page.LeftOutCount != 1 || len(page.LeftOut) != 1 || page.LeftOut[0] != "pulled.txt" || page.Conversation != thread || page.Said != "pull and add a file" || !page.Done || page.Room {
 		t.Errorf("the page says %+v", page)
 	}
 }
@@ -86,5 +87,16 @@ func TestAnotherPersonsTurnChangesAreNotFound(t *testing.T) {
 	}
 	if got := here.as(t, alice).ask(t, "GET", thread+"/changes/"+strings.Repeat("0", len(id)), nil); got.Code != http.StatusNotFound {
 		t.Errorf("a turn that is not there answered %d", got.Code)
+	}
+}
+
+// Asked for whole, the changes page is the whole difference, with nothing left out, so a reader can see what the agent's repository
+// says a pull brought.
+func TestTheChangesPageShowsTheWholeDifferenceWhenAsked(t *testing.T) {
+	here, thread, id := aTurnThatPulled(t)
+	var page changesJSON
+	here.as(t, alice).data(t, thread+"/changes/"+id+"?whole=1", &page)
+	if page.Own || !page.Split || page.Files != 2 || page.LeftOutCount != 0 || page.Patch == nil || len(page.Patch.Files) != 2 {
+		t.Errorf("the whole difference is %+v", page)
 	}
 }
