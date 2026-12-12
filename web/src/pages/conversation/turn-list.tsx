@@ -43,7 +43,8 @@ export function TurnList({
   const words = typingWords(typing)
   const running = !page.Instance.Room && page.Waiting
   // The reply being written is drawn in its own turn, under the agent's name, when that turn is on the page.
-  const replying = running && last && !last.Done ? last.ID : ""
+  const replying =
+    running && turns.some((turn) => turn.ID === page.Latest) ? page.Latest : ""
   return (
     <div
       ref={region}

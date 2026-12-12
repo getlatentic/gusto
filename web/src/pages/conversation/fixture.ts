@@ -70,6 +70,7 @@ export function conversationOf(
     },
     DirectAgent: null,
     Turns: [turnOf("t1")],
+    Queued: null,
     Starters: null,
     Several: false,
     Models: null,

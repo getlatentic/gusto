@@ -217,7 +217,7 @@ func (i *Index) Claim() (Record, bool, error) {
 		if _, held := i.hold(record, now); held {
 			continue
 		}
-		if oldest == nil || record.Seq < oldest.Seq {
+		if oldest == nil || TakenBefore(record, *oldest) {
 			taken := record
 			oldest = &taken
 		}
@@ -242,6 +242,13 @@ func (i *Index) Claim() (Record, bool, error) {
 	return *oldest, true, nil
 }
 
+// TakenBefore says the queue takes a before b, which is how everything that orders queued tasks orders them. Two tasks never
+// share a place in line, but a crash part way through putting one ahead can leave them so, and they are still told apart the
+// same way each time.
+func TakenBefore(a, b Record) bool {
+	return a.Seq < b.Seq || (a.Seq == b.Seq && a.ID < b.ID)
+}
+
 // ErrNotStoppable is the answer to stopping a task that is already over.
 var ErrNotStoppable = fmt.Errorf("that task is already over")
 
@@ -264,21 +271,31 @@ func (i *Index) Stop(id, by string) (record Record, wasRunning bool, err error) 
 	if i.committed[id] {
 		return record, false, errKept
 	}
-	wasRunning = record.State == Running
-	record.StoppedBy = by
-	if !wasRunning {
-		record.State, record.Exit, record.Ended = Interrupted, -1, Now()
+	if record.State != Running {
+		record, err = i.endQueued(record, by)
+		return record, false, err
 	}
+	record.StoppedBy = by
 	if err := write(record.Dir(i.root), record); err != nil {
 		return Record{}, false, err
 	}
 	i.records[id] = record
 	i.mirrored(record)
-	if !wasRunning {
-		i.finished[Interrupted]++
-		i.lastFinished = record.Ended
+	return record, true, nil
+}
+
+// endQueued ends a task that never started, interrupted by who stopped it. The lock is held.
+func (i *Index) endQueued(record Record, by string) (Record, error) {
+	record.StoppedBy = by
+	record.State, record.Exit, record.Ended = Interrupted, -1, Now()
+	if err := write(record.Dir(i.root), record); err != nil {
+		return Record{}, err
 	}
-	return record, wasRunning, nil
+	i.records[record.ID] = record
+	i.mirrored(record)
+	i.finished[Interrupted]++
+	i.lastFinished = record.Ended
+	return record, nil
 }
 
 // Finish records how a task ended, then tells whoever asked to know.

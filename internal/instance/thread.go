@@ -199,6 +199,52 @@ func (s *Store) Said(id, thread, task, remembered string) error {
 	return err
 }
 
+// Unsay takes a turn off a thread, as a message taken back before it was answered. Taking one that is not there does
+// nothing.
+func (s *Store) Unsay(id, thread, task string) error {
+	s.guard.Lock()
+	defer s.guard.Unlock()
+	_, err := s.amend(id, thread, func(held *Thread) bool {
+		at := slices.Index(held.Turns, task)
+		if at < 0 {
+			return false
+		}
+		held.Turns = slices.Delete(held.Turns, at, at+1)
+		return true
+	})
+	return err
+}
+
+// Arrange lists a thread's turns that wait in the order they will run: the turns named in order keep the places in the
+// thread they hold between them, filled in that order, and every other turn stays where it is. A turn put ahead is then
+// listed where it runs, and listing again from the queue as it stands puts right an order a crossing step left wrong.
+func (s *Store) Arrange(id, thread string, order []string) error {
+	s.guard.Lock()
+	defer s.guard.Unlock()
+	_, err := s.amend(id, thread, func(held *Thread) bool {
+		holds := make(map[string]bool, len(held.Turns))
+		for _, turn := range held.Turns {
+			holds[turn] = true
+		}
+		named := make(map[string]bool, len(order))
+		order := slices.DeleteFunc(slices.Clone(order), func(turn string) bool { return !holds[turn] })
+		for _, turn := range order {
+			named[turn] = true
+		}
+		next, changed := 0, false
+		for at, turn := range held.Turns {
+			if !named[turn] || next >= len(order) {
+				continue
+			}
+			changed = changed || held.Turns[at] != order[next]
+			held.Turns[at] = order[next]
+			next++
+		}
+		return changed
+	})
+	return err
+}
+
 // Name gives a thread a title when it has none. Somebody who named a thread
 // keeps their name; one opened without is named by what was first said in it,
 // which is how a list of conversations is told apart.
