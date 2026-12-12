@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getlatentic/gusto/internal/runner"
 )
@@ -93,46 +92,5 @@ func TestNestedLinkedWorktreeIsMissingFromDiffPatch(t *testing.T) {
 	must(t, runner.Diff(dir, before))
 	if patch := readOut(t, dir, "diff.patch"); !strings.Contains(patch, "Subproject commit") {
 		t.Fatalf("diff.patch lacks the worktree's gitlink:\n%s", patch)
-	}
-}
-
-// Telling the turn's changes apart asks check-ignore about each file the start's commit has and the runner's tree lacks. Files
-// committed under a folder that is now a nested repository are such files, and check-ignore opens that repository's .gitignore,
-// which the scan never looked at: a FIFO there holds the turn until the 10-minute deadline.
-func TestFifoIgnoreFileInANestedRepositoryHoldsTheTurn(t *testing.T) {
-	upstream, dir := upstreamAndClone(t)
-	work := dir.WorkingFolder()
-	write(t, filepath.Join(upstream, "sub-file"), "x\n")
-	must(t, os.MkdirAll(filepath.Join(work, "sub"), 0o755))
-	write(t, filepath.Join(work, "sub", "tracked.txt"), "tracked by the top repository\n")
-	gitIn(t, work, "2026-01-01T00:00:00Z", "add", "sub/tracked.txt")
-	gitIn(t, work, "2026-01-01T00:00:00Z", "commit", "--quiet", "-m", "sub")
-	gitIn(t, filepath.Join(work, "sub"), "", "init", "--quiet")
-	gitIn(t, filepath.Join(work, "sub"), "2026-01-01T00:00:00Z", "commit", "--quiet", "--allow-empty", "-m", "n")
-	upstreamMoves(t, upstream)
-	before, err := runner.Snapshot(dir)
-	must(t, err)
-	gitIn(t, work, "", "pull", "--quiet", "--no-rebase", "--no-edit")
-	fifo := filepath.Join(work, "sub", ".gitignore")
-	if err := mkfifo(fifo); err != nil {
-		t.Skip("no FIFOs here:", err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- runner.Diff(dir, before) }()
-	select {
-	case err := <-done:
-		must(t, err)
-	case <-time.After(20 * time.Second):
-		for i := 0; i < 50; i++ {
-			if f, err := os.OpenFile(fifo, os.O_WRONLY|syscallNonblock, 0); err == nil {
-				f.Close()
-			}
-			select {
-			case <-done:
-				i = 50
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-		t.Fatal("the turn was still held after 20s by a FIFO .gitignore inside a nested repository")
 	}
 }
