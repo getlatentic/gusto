@@ -43,36 +43,34 @@ func summarizePatch(dir task.Dir, name string) patchSummary {
 	}
 	defer file.Close()
 	reader := diffReader{counting: true}
-	hashes := map[string]hash.Hash{}
-	var sum hash.Hash
+	var sections []hash.Hash
 	eachLine(bufio.NewReaderSize(file, 64<<10), func(start []byte) io.Writer {
-		files := len(reader.files)
 		reader.read(string(start))
-		if len(reader.files) > files {
-			sum = sectionHash(hashes, reader.files[len(reader.files)-1].Name)
+		for len(sections) < len(reader.files) {
+			sections = append(sections, sha256.New())
 		}
-		if sum == nil {
+		if len(sections) == 0 {
 			return nil
 		}
-		return sum
+		return sections[len(sections)-1]
 	})
-	return summaryOf(reader.files, hashes)
+	return summaryOf(reader.files, sections)
 }
 
-// sectionHash is the hash a path's part of the patch is written into; a path git lists twice, as a link that became a file, has both
-// parts in one.
-func sectionHash(hashes map[string]hash.Hash, name string) hash.Hash {
-	if hashes[name] == nil {
-		hashes[name] = sha256.New()
-	}
-	return hashes[name]
-}
-
-// summaryOf sums up a patch's sections. A path is named once, and is deleted only when its last section deletes it.
-func summaryOf(files []diffFile, hashes map[string]hash.Hash) patchSummary {
+// summaryOf sums up a patch's sections, sections holding a hash of each one's bytes. A path is named once, by the name its section
+// ends with, and is deleted only when its last section deletes it. A path git lists twice, as a link that became a file, is hashed
+// as both its sections in order.
+func summaryOf(files []diffFile, sections []hash.Hash) patchSummary {
 	summary := patchSummary{sums: map[string][sha256.Size]byte{}}
 	deleted := map[string]bool{}
-	for _, each := range files {
+	hashes := map[string]hash.Hash{}
+	for at, each := range files {
+		if hashes[each.Name] == nil {
+			hashes[each.Name] = sha256.New()
+		}
+		if at < len(sections) {
+			hashes[each.Name].Write(sections[at].Sum(nil))
+		}
 		if _, seen := deleted[each.Name]; !seen {
 			summary.Names = append(summary.Names, each.Name)
 		}
@@ -88,9 +86,7 @@ func summaryOf(files []diffFile, hashes map[string]hash.Hash) patchSummary {
 			summary.Deleted = append(summary.Deleted, name)
 		}
 		var sum [sha256.Size]byte
-		if hashes[name] != nil {
-			copy(sum[:], hashes[name].Sum(nil))
-		}
+		copy(sum[:], hashes[name].Sum(nil))
 		summary.sums[name] = sum
 	}
 	return summary
@@ -146,7 +142,8 @@ func againstWhole(own, whole patchSummary) (left, mixed []string) {
 		}
 	}
 	for _, name := range whole.Sources {
-		if !mentioned[name] && !slices.Contains(left, name) {
+		if !mentioned[name] {
+			mentioned[name] = true
 			left = append(left, name)
 		}
 	}

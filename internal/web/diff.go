@@ -145,6 +145,9 @@ func (r *diffReader) metaLine(line string) {
 		file.Binary = true
 		file.Meta = append(file.Meta, line)
 		r.inBinary = true
+	case strings.HasPrefix(line, "rename to "):
+		file.Name = stripSide(unquote(strings.TrimPrefix(line, "rename to ")))
+		file.Meta = append(file.Meta, line)
 	case strings.HasPrefix(line, "rename from "):
 		file.From = stripSide(unquote(strings.TrimPrefix(line, "rename from ")))
 		file.Meta = append(file.Meta, line)

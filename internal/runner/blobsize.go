@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,21 +11,8 @@ import (
 // file larger than this leaves the turn with only its whole difference.
 func mostFile(whole int64) int64 { return 2*whole + 64<<20 }
 
-// filesFit refuses when a file that differs between from and to, on either side, is larger than most bytes, before git reads it
-// whole to merge or compare it.
-func filesFit(ctx context.Context, env []string, most int64, from, to string) error {
-	raw, err := gitOut(ctx, env, nil, "diff-tree", "-r", "-z", "--no-renames", from, to)
-	if err != nil {
-		return err
-	}
-	objects := blobsOf(rawEntries(raw))
-	if objects == "" {
-		return nil
-	}
-	sizes, err := gitOut(ctx, env, strings.NewReader(objects), "cat-file", "--batch-check=%(objectsize)")
-	if err != nil {
-		return err
-	}
+// sizesFit refuses when a size cat-file wrote, one a line, is larger than most bytes.
+func sizesFit(sizes []byte, most int64) error {
 	for _, line := range strings.Fields(string(sizes)) {
 		if size, err := strconv.ParseInt(line, 10, 64); err == nil && size > most {
 			return fmt.Errorf("a file of %d bytes is larger than the %d the runner reads whole", size, most)

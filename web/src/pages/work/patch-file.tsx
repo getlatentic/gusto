@@ -7,6 +7,8 @@ import type { DiffFile, DiffLine } from "@/pages/work/types"
 
 // LineComments lets a reader comment on a line of the patch: open is the key of the line whose box is open, and box the box.
 export interface LineComments {
+  // file is the name of the file the lines are in, which each line's button names.
+  file: string
   open: string
   box: ReactNode
   onComment: (line: DiffLine, key: string) => void
@@ -134,7 +136,7 @@ function LineRow({
             {line.Kind !== "note" && (
               <button
                 type="button"
-                aria-label={`Comment on ${line.Kind === "removed" ? "removed " : ""}line ${where}`}
+                aria-label={`Comment on ${comments.file} ${line.Kind === "removed" ? "removed " : ""}line ${where}`}
                 title="Comment on this line"
                 className="grid size-5 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-subtle opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 [&>svg]:size-3.5 [@media(hover:none)]:opacity-100"
                 data-comment={lineKey}

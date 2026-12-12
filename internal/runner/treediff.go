@@ -1,0 +1,122 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/getlatentic/gusto/pkg/task"
+)
+
+// turnGit is how the runner reads the trees it tells a turn's changes apart with: in its own repository, the agent's objects
+// borrowed, and within limits, because a few small objects the agent wrote can make a tree of a billion paths or a file of
+// gigabytes.
+type turnGit struct {
+	dir task.Dir
+	env []string
+	// mostFile is the largest file git may read whole.
+	mostFile int64
+	// mostEntries is the most paths one comparison of two trees may list.
+	mostEntries int
+}
+
+var errTooManyEntries = errors.New("the trees differ in more paths than the runner reads")
+
+// mostEntriesFor is the most paths a comparison may list for a turn whose working folder ended with files files: the trees the runner
+// compares are the folder's, as the turn found and left it, and what was brought, which a pull also checks out into the folder.
+func mostEntriesFor(files int) int { return 2*files + 100_000 }
+
+// indexEntries is how many files the runner's index holds, as its header says: the working folder as last staged.
+func indexEntries(dir task.Dir) (int, error) {
+	file, err := os.Open(filepath.Join(objectsOf(dir), "index"))
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	header := make([]byte, 12)
+	if _, err := file.Read(header); err != nil {
+		return 0, err
+	}
+	if !bytes.Equal(header[:4], []byte("DIRC")) {
+		return 0, errors.New("the runner's index has no header")
+	}
+	return int(binary.BigEndian.Uint32(header[8:12])), nil
+}
+
+// changes is each path that differs between two trees, read as git writes them and refused past mostEntries.
+func (g turnGit) changes(ctx context.Context, from, to string, filter ...string) ([]rawEntry, error) {
+	records := &rawRecords{most: g.mostEntries}
+	args := append(append([]string{"diff-tree", "-r", "-z", "--no-renames"}, filter...), from, to)
+	err := gitTo(ctx, records, g.env, nil, args...)
+	if records.over {
+		return nil, errTooManyEntries
+	}
+	return records.entries, err
+}
+
+// filesFit refuses when a file that differs between from and to, on either side, is larger than mostFile, before git reads it whole
+// to merge or compare it.
+func (g turnGit) filesFit(ctx context.Context, from, to string) error {
+	entries, err := g.changes(ctx, from, to)
+	if err != nil {
+		return err
+	}
+	objects := blobsOf(entries)
+	if objects == "" {
+		return nil
+	}
+	sizes, err := gitOut(ctx, g.env, strings.NewReader(objects), "cat-file", "--batch-check=%(objectsize)")
+	if err != nil {
+		return err
+	}
+	return sizesFit(sizes, g.mostFile)
+}
+
+// rawRecords reads `git diff-tree -r -z` output as it is written: a ":mode mode object object status" field, then the path, each
+// ended by NUL. Past most entries it takes no more, and git, its output refused, stops.
+type rawRecords struct {
+	most    int
+	over    bool
+	partial []byte
+	meta    string
+	entries []rawEntry
+}
+
+func (r *rawRecords) Write(p []byte) (int, error) {
+	data := append(r.partial, p...)
+	for {
+		end := bytes.IndexByte(data, 0)
+		if end < 0 {
+			break
+		}
+		if err := r.field(string(data[:end])); err != nil {
+			return 0, err
+		}
+		data = data[end+1:]
+	}
+	r.partial = append([]byte(nil), data...)
+	return len(p), nil
+}
+
+func (r *rawRecords) field(field string) error {
+	if r.meta == "" {
+		r.meta = field
+		return nil
+	}
+	meta := strings.Fields(strings.TrimPrefix(r.meta, ":"))
+	r.meta = ""
+	if len(meta) != 5 {
+		return nil
+	}
+	if len(r.entries) >= r.most {
+		r.over = true
+		return fmt.Errorf("more than %d paths", r.most)
+	}
+	r.entries = append(r.entries, rawEntry{mode: meta[0], object: meta[2], newMode: meta[1], newObject: meta[3], path: field})
+	return nil
+}

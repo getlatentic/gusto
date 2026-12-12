@@ -170,7 +170,7 @@ describe("a turn's changes", () => {
       { [href]: own, [wholeHref]: everything }
     )
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on line 2" })
+      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
     )
     fireEvent.click(
       screen.getByRole("button", { name: "Show everything that changed" })
@@ -184,11 +184,13 @@ describe("a turn's changes", () => {
   it("send a comment on a line to the agent, naming the file and line", async () => {
     const { onSent } = draw(changesOf())
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on removed line 2" })
+      await screen.findByRole("button", {
+        name: "Comment on hello.go removed line 2",
+      })
     )
     const sent = answerSay("/instances/p1/threads/1#t2")
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Tell Ada about this line" }),
+      screen.getByRole("textbox", { name: "Tell Ada about hello.go line 2" }),
       { target: { value: "say hello to the world" } }
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
@@ -211,11 +213,11 @@ describe("a turn's changes", () => {
   it("close the box on Escape and give focus back to the line", async () => {
     draw(changesOf())
     const opener = await screen.findByRole("button", {
-      name: "Comment on line 2",
+      name: "Comment on hello.go line 2",
     })
     fireEvent.click(opener)
     fireEvent.keyDown(
-      screen.getByRole("textbox", { name: "Tell Ada about this line" }),
+      screen.getByRole("textbox", { name: "Tell Ada about hello.go line 2" }),
       { key: "Escape" }
     )
     expect(screen.queryByRole("textbox")).toBeNull()
@@ -225,11 +227,11 @@ describe("a turn's changes", () => {
   it("say why the server refused a comment, and not that it was sent", async () => {
     const { onSent } = draw(changesOf())
     fireEvent.click(
-      await screen.findByRole("button", { name: "Comment on line 2" })
+      await screen.findByRole("button", { name: "Comment on hello.go line 2" })
     )
     answerSay("/instances/p1/threads/1?refused=the+room+is+archived")
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Tell Ada about this line" }),
+      screen.getByRole("textbox", { name: "Tell Ada about hello.go line 2" }),
       { target: { value: "nice" } }
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
@@ -247,7 +249,11 @@ describe("a turn's changes", () => {
     data.Files = 2
     draw(data)
     fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Comment on line 1" }))[0]
+      (
+        await screen.findAllByRole("button", {
+          name: "Comment on hello.go line 1",
+        })
+      )[0]
     )
     expect(screen.getAllByRole("textbox")).toHaveLength(1)
   })

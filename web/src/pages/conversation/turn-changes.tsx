@@ -90,6 +90,7 @@ function Changes({
     page.Unasked
       ? undefined
       : {
+          file: name,
           open: target?.file === at ? target.key : "",
           onComment: (line, key) => {
             setSent(false)
@@ -202,7 +203,7 @@ function CommentBox({
       />
       <textarea
         name="said"
-        aria-label={`Tell ${page.Agent} about this line`}
+        aria-label={`Tell ${page.Agent} about ${target.name} line ${target.line.Kind === "removed" ? target.line.Old : target.line.New}`}
         placeholder={`Tell ${page.Agent} about this line`}
         autoFocus
         rows={3}

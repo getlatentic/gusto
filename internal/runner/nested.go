@@ -20,33 +20,60 @@ import (
 // mostGitdirFile is the largest .git file, naming where a nested repository is kept, the runner reads.
 const mostGitdirFile = 4 << 10
 
-// nestedRepos is each repository nested in the working folder now, untracked or staged at the start: ls-files names an untracked
-// one with a trailing slash, and a staged one by a gitlink's mode. Only the names it keeps are held, however many files it lists.
-// gone is each gitlink staged at the start whose folder holds no repository now: deleted, or made a plain folder.
-func nestedRepos(ctx context.Context, dir task.Dir, env []string) (nested, gone []string, err error) {
-	untracked := &nulRecords{keep: func(record string) bool { return strings.HasSuffix(record, "/") }}
-	if err := gitTo(ctx, untracked, env, nil, "-C", dir.WorkingFolder(), "ls-files", "-z", "-o", "--exclude-standard"); err != nil {
+// nestedRepos is each repository nested in the working folder now that git would stage: one the scan found where the folder does
+// not ignore it, or one staged at the start, read from the runner's index. gone is each gitlink staged at the start whose path is
+// not a folder holding a repository now: deleted, made a plain folder, or replaced by a link.
+func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderScan) (nested, gone []string, err error) {
+	staged, err := stagedGitlinks(ctx, dir, env)
+	if err != nil {
 		return nil, nil, err
 	}
-	staged := &nulRecords{keep: func(record string) bool { return strings.HasPrefix(record, "160000 ") }}
-	if err := gitTo(ctx, staged, env, nil, "-C", dir.WorkingFolder(), "ls-files", "-z", "--stage"); err != nil {
+	ignored, err := ignoredOf(ctx, turnGit{dir: dir, env: env}, scan.nested)
+	if err != nil {
 		return nil, nil, err
 	}
-	for _, path := range untracked.kept {
-		nested = append(nested, strings.TrimSuffix(path, "/"))
-	}
-	for _, entry := range staged.kept {
-		_, path, found := strings.Cut(entry, "\t")
-		if !found {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(dir.WorkingFolder(), filepath.FromSlash(path), ".git")); err == nil {
+	found := map[string]bool{}
+	for _, path := range scan.nested {
+		found[path] = true
+		if staged[path] || !ignored[path] {
 			nested = append(nested, path)
-		} else {
+		}
+	}
+	for path := range staged {
+		switch {
+		case found[path]:
+		case holdsRepository(dir, path):
+			nested = append(nested, path)
+		default:
 			gone = append(gone, path)
 		}
 	}
 	return nested, gone, nil
+}
+
+// stagedGitlinks is each path the runner's index holds a gitlink for: the nested repositories as last staged.
+func stagedGitlinks(ctx context.Context, dir task.Dir, env []string) (map[string]bool, error) {
+	records := &nulRecords{keep: func(record string) bool { return strings.HasPrefix(record, "160000 ") }}
+	if err := gitTo(ctx, records, env, nil, "-C", dir.WorkingFolder(), "ls-files", "-z", "--stage"); err != nil {
+		return nil, err
+	}
+	staged := map[string]bool{}
+	for _, entry := range records.kept {
+		if _, path, ok := strings.Cut(entry, "\t"); ok {
+			staged[path] = true
+		}
+	}
+	return staged, nil
+}
+
+// holdsRepository says whether path is a folder, not a link, with a .git in it.
+func holdsRepository(dir task.Dir, path string) bool {
+	folder := filepath.Join(workingFolderOf(dir), filepath.FromSlash(path))
+	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(folder, ".git"))
+	return err == nil
 }
 
 // unstage takes gitlinks out of the runner's index, so `git add` takes what is in their folders now, if anything, as plain files.
@@ -59,12 +86,14 @@ func unstage(ctx context.Context, dir task.Dir, env []string, paths []string) er
 	return err
 }
 
-// addAllBut stages the working folder, every nested repository left out, the pathspecs read from stdin so there may be any number.
-func addAllBut(ctx context.Context, dir task.Dir, env []string, nested []string) error {
+// addAllBut stages the working folder, the paths left out, the pathspecs read from stdin so there may be any number.
+func addAllBut(ctx context.Context, dir task.Dir, env []string, left ...[]string) error {
 	var pathspecs strings.Builder
 	pathspecs.WriteString(".\x00")
-	for _, path := range nested {
-		pathspecs.WriteString(":(exclude,literal)" + path + "\x00")
+	for _, paths := range left {
+		for _, path := range paths {
+			pathspecs.WriteString(":(exclude,literal)" + path + "\x00")
+		}
 	}
 	_, err := gitOut(ctx, env, strings.NewReader(pathspecs.String()), "-C", dir.WorkingFolder(), "add", "-A",
 		"--pathspec-from-file=-", "--pathspec-file-nul")

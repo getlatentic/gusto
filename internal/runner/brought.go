@@ -92,11 +92,16 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, h
 	if len(tips) > mostTips {
 		return fmt.Errorf("what was brought ends at %d commits, more than %d", len(tips), mostTips)
 	}
-	base, err := turnBase(ctx, dir, env, before, turnEnd{now: heads[0], tips: tips, after: after}, mostFile(whole))
+	files, err := indexEntries(dir)
 	if err != nil {
 		return err
 	}
-	if err := filesFit(ctx, env, mostFile(whole), base, after); err != nil {
+	g := turnGit{dir: dir, env: env, mostFile: mostFile(whole), mostEntries: mostEntriesFor(files)}
+	base, err := turnBase(ctx, g, before, turnEnd{now: heads[0], tips: tips, after: after})
+	if err != nil {
+		return err
+	}
+	if err := g.filesFit(ctx, base, after); err != nil {
 		return err
 	}
 	// The turn's own changes are the whole difference less what was brought, so they are not much larger than it; a patch that is

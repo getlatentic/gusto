@@ -385,7 +385,9 @@ describe("a reply that changed files", () => {
     page.Turns = [turnOf("t1", { Changes: changes })]
     draw(page)
     const link = await screen.findByTestId("turn-changes-link")
-    expect(link.textContent).toBe("Changes in 2 files+5−1")
+    expect(link.textContent).toBe(
+      "Changes in 2 files+5 lines added,−1 lines removed"
+    )
     expect(link.getAttribute("href")).toBe(changes.Href)
   })
 
