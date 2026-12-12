@@ -58,6 +58,8 @@ type conversationState struct {
 	stream  *liveStream
 	version string
 	turns   []turn
+	// queued is what waits behind the running turn of a conversation with one agent.
+	queued []queuedView
 	// running is the turn that has not finished, or the first of a room's that has not.
 	running string
 }
@@ -81,10 +83,9 @@ func (s *Server) conversationOf(r *http.Request) (conversationState, bool) {
 	newest, version := s.activityOfRoom(state.held, state.thread)
 	state.version = version
 	state.turns = s.fullTurns(state.held, state.thread)
-	if len(state.turns) > 0 && !state.turns[len(state.turns)-1].State.Done() {
-		state.running = state.turns[len(state.turns)-1].ID
-	}
-	if state.held.Room {
+	if !state.held.Room {
+		state.turns, state.queued, state.running = splitQueued(state.turns)
+	} else {
 		// The room is written only when its newest message moved.
 		_ = s.instances.Saw(held.ID, state.thread.ID, s.askerName(r), newest)
 		state.turns = s.roomTimeline(state.held, state.thread, state.turns)
@@ -140,6 +141,7 @@ func (s *Server) conversationData(r *http.Request) (map[string]any, error) {
 		"Agent":       agentViewOf(answers),
 		"DirectAgent": directAgentOf(held),
 		"Turns":       s.turnViews(state.turns, s.sceneOf(held, thread)),
+		"Queued":      state.queued,
 		"Starters":    s.startersOf(held),
 		"Several":     len(offered) > 1,
 		"Models":      s.modelOptionsOf(offered),
@@ -295,7 +297,10 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("now") == "1" {
-		s.interrupt(r, record, who)
+		if err := s.takeUpNow(r, record, who); err != nil {
+			s.turnAway(w, r, threadPath(thread), err.Error())
+			return
+		}
 	}
 	http.Redirect(w, r, threadPath(thread)+"#"+record.ID, http.StatusSeeOther)
 }

@@ -24,6 +24,21 @@ describe("sending a form without leaving the page", () => {
     expect(where).toBe("/x?refused=no&refused-seal=s")
   })
 
+  it("sends the button it was sent with, to that button's own address", async () => {
+    const answered = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toBe(`${location.origin}/t/queued/7/now`)
+      expect(String(init.body)).toBe("said=hi&how=steer")
+      return Object.defineProperty(new Response("page"), "url", {
+        value: `${location.origin}/t`,
+      })
+    })
+    vi.stubGlobal("fetch", answered)
+    const sent = form(
+      '<form method="post" action="/t/queued/7"><input name="said" value="hi"><button name="how" value="steer" formaction="/t/queued/7/now">Now</button><button name="how" value="other">Other</button></form>'
+    )
+    expect(await sendForm(sent, [], sent.querySelector("button"))).toBe("/t")
+  })
+
   it("says why the server refused outright", async () => {
     vi.stubGlobal(
       "fetch",

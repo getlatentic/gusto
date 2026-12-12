@@ -39,7 +39,7 @@ The token acts as that person, on their own work. The person ends it from `/devi
 | `GET /api/instances/{id}/threads` | a person | An instance's threads |
 | `POST /api/instances/{id}/threads` | a person | Open a thread |
 | `GET /api/instances/{id}/threads/{thread}` | a person | A thread: what was said and what came back |
-| `POST /api/instances/{id}/threads/{thread}/say` | a person | Say something, which starts a turn. An Idempotency-Key makes a retry the same turn |
+| `POST /api/instances/{id}/threads/{thread}/say` | a person | Say something, which starts a turn when the one running there ends. `"now": true` takes it up next, before what waits, and stops the turn running. An Idempotency-Key makes a retry the same turn |
 | `GET /api/jobs` | a person | The person's tasks, newest first, narrowed by `q`, `state` and the other filters, a page at a time (docs/TASKS.md) |
 | `GET /api/jobs/{id}` | a person | One turn: its steps, reply and state |
 | `GET /api/jobs/{id}/follow` | a person | Follow one turn (a stream) |

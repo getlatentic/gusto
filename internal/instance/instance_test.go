@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -358,5 +359,50 @@ func TestAnInstancesModelIsChangedAndKeptAcrossARestart(t *testing.T) {
 	}
 	if err := store.SetModel("no-such-instance", "a/two"); err == nil {
 		t.Error("an instance that is not there has no model to change")
+	}
+}
+
+// A message taken back leaves its thread, on disk too, and the turns around it keep their order.
+func TestAMessageTakenBackLeavesItsThread(t *testing.T) {
+	root := t.TempDir()
+	store, _ := Open(root)
+	if _, err := store.Start("one", Instance{Harness: "dsh"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []string{"a", "b", "c"} {
+		if err := store.Said("one", "1", turn, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Unsay("one", "1", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Unsay("one", "1", "not-there"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, _ := Open(root)
+	for _, held := range []*Store{store, reopened} {
+		if thread, _ := held.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "c"}) {
+			t.Errorf("the thread holds %v", thread.Turns)
+		}
+	}
+}
+
+// A message sent now goes before the ones that waited, so the thread lists its turns in the order they run.
+func TestAMessageSentNowMovesBeforeTheOnesThatWaited(t *testing.T) {
+	store, _ := Open(t.TempDir())
+	if _, err := store.Start("one", Instance{Harness: "dsh"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []string{"a", "b", "c", "d"} {
+		store.Said("one", "1", turn, "")
+	}
+	for _, move := range [][2]string{{"d", "b"}, {"a", "c"}, {"x", "b"}, {"c", "x"}} {
+		if err := store.MoveBefore("one", "1", move[0], move[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if thread, _ := store.Thread("one", "1"); !slices.Equal(thread.Turns, []string{"a", "d", "b", "c"}) {
+		t.Errorf("the thread holds %v", thread.Turns)
 	}
 }

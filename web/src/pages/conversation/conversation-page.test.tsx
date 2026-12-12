@@ -82,7 +82,7 @@ describe("a conversation with one agent", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
   })
 
-  it("stands Stop where Send is while a reply is written, and Send again once something is typed", async () => {
+  it("stands Stop where Send is while a reply is written, and Queue and Steer once something is typed", async () => {
     draw(
       conversationOf((page) => ((page.Waiting = true), (page.Latest = "t2")))
     )
@@ -91,11 +91,58 @@ describe("a conversation with one agent", () => {
     expect(within(form).getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(within(form).queryByTestId("send")).toBeNull()
     fireEvent.change(box, { target: { value: "and keep it short" } })
-    expect(
-      within(form).getByRole("button", { name: "Send now, stopping the reply" })
-    ).toBeTruthy()
-    expect(new FormData(form).get("now")).toBe("1")
+    const queue = within(form).getByRole("button", {
+      name: "Queue, to send when the reply ends",
+    })
+    const steer = within(form).getByRole("button", { name: "Steer" })
+    expect(new FormData(form, queue).get("now")).toBeNull()
+    expect(new FormData(form, steer).get("now")).toBe("1")
+    expect(steer.title).toMatch(/stop the reply/i)
     expect(within(form).queryByRole("button", { name: "Stop" })).toBeNull()
+  })
+
+  it("lists what waits for the reply above the box, each to change, send now or remove", async () => {
+    draw(
+      conversationOf((page) => {
+        page.Waiting = true
+        page.Latest = "t2"
+        page.Queued = [
+          { ID: "t3", Said: "then the tests", Queued: 1 },
+          { ID: "t4", Said: "and the docs", Queued: 2 },
+        ]
+      })
+    )
+    const queued = await screen.findByRole("list", {
+      name: "Messages waiting for the reply to end",
+    })
+    const items = within(queued).getAllByRole("listitem")
+    expect(items.map((item) => item.querySelector("p")?.textContent)).toEqual([
+      "then the tests",
+      "and the docs",
+    ])
+    const first = within(items[0])
+    const form = items[0].querySelector("form")!
+    expect(form.getAttribute("action")).toBe(
+      `${conversationOf().Path}/queued/t3`
+    )
+    expect(
+      first
+        .getByRole("button", { name: "Send now, stopping the reply" })
+        .getAttribute("formaction")
+    ).toBe(`${conversationOf().Path}/queued/t3/now`)
+    expect(
+      first.getByRole("button", { name: "Remove" }).getAttribute("formaction")
+    ).toBe(`${conversationOf().Path}/queued/t3/remove`)
+    fireEvent.click(first.getByRole("button", { name: "Change" }))
+    const field = first.getByRole("textbox", {
+      name: "Change the queued message",
+    })
+    expect((field as HTMLTextAreaElement).value).toBe("then the tests")
+    fireEvent.change(field, { target: { value: "then only the unit tests" } })
+    expect(new FormData(form).get("said")).toBe("then only the unit tests")
+    fireEvent.keyDown(field, { key: "Escape" })
+    expect(first.queryByRole("textbox")).toBeNull()
+    expect(items[0].querySelector("p")?.textContent).toBe("then the tests")
   })
 
   it("says what the turn is doing now, not that it waits, once the live state says it has started", async () => {

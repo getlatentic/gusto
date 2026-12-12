@@ -53,7 +53,7 @@ export function Composer({
   describedBy?: string
   autoFocus?: boolean
   canSend: boolean
-  // sendLabel is what the send button says it does, as Send now does while a reply is being written.
+  // sendLabel is what the send button says it does, as Queue does while a reply is being written.
   sendLabel?: string
   onWrite?: (text: string) => void
   boxRef?: Ref<HTMLTextAreaElement>

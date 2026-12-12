@@ -17,6 +17,7 @@ type conversationJSON struct {
 	Agent             agentView
 	DirectAgent       *directAgentView
 	Turns             []turnView
+	Queued            []queuedView
 	Starters          []string
 	Several           bool
 	Models            []option

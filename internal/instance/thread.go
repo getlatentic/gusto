@@ -199,6 +199,38 @@ func (s *Store) Said(id, thread, task, remembered string) error {
 	return err
 }
 
+// Unsay takes a turn off a thread, as a message taken back before it was answered. Taking one that is not there does
+// nothing.
+func (s *Store) Unsay(id, thread, task string) error {
+	s.guard.Lock()
+	defer s.guard.Unlock()
+	_, err := s.amend(id, thread, func(held *Thread) bool {
+		at := slices.Index(held.Turns, task)
+		if at < 0 {
+			return false
+		}
+		held.Turns = slices.Delete(held.Turns, at, at+1)
+		return true
+	})
+	return err
+}
+
+// MoveBefore puts a turn of a thread just before another, as a message sent now goes before the ones that waited, so
+// a thread lists its turns in the order they run. Either turn not being there leaves the thread as it was.
+func (s *Store) MoveBefore(id, thread, task, before string) error {
+	s.guard.Lock()
+	defer s.guard.Unlock()
+	_, err := s.amend(id, thread, func(held *Thread) bool {
+		from, to := slices.Index(held.Turns, task), slices.Index(held.Turns, before)
+		if from < 0 || to < 0 || from <= to {
+			return false
+		}
+		held.Turns = slices.Insert(slices.Delete(held.Turns, from, from+1), to, task)
+		return true
+	})
+	return err
+}
+
 // Name gives a thread a title when it has none. Somebody who named a thread
 // keeps their name; one opened without is named by what was first said in it,
 // which is how a list of conversations is told apart.

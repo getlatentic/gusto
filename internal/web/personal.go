@@ -215,7 +215,7 @@ func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
 		answerJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"said": "..."}: what to say in this thread`})
 		return
 	}
-	record, already, err := s.startTurn(personOf(r), held, thread, strings.TrimSpace(said.Said), key)
+	record, already, err := s.sayIn(r, held, thread, strings.TrimSpace(said.Said), key, said.Now)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, quota.ErrExceeded) {
@@ -224,8 +224,15 @@ func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
 		answerJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	if said.Now && !already {
-		s.interrupt(r, record, personOf(r))
-	}
 	answerJSON(w, http.StatusAccepted, map[string]any{"job": record.ID, "state": record.State, "already": already})
+}
+
+// sayIn starts a turn for the person asking, and takes it up now when they ask. A retried send is the turn it already made,
+// left as it is.
+func (s *Server) sayIn(r *http.Request, held instance.Instance, thread instance.Thread, said, key string, now bool) (tasks.Record, bool, error) {
+	record, already, err := s.startTurn(personOf(r), held, thread, said, key)
+	if err != nil || already || !now {
+		return record, already, err
+	}
+	return record, false, s.takeUpNow(r, record, personOf(r))
 }

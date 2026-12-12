@@ -43,7 +43,7 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	record, found := s.index.Get(thread.Turns[len(thread.Turns)-1])
+	record, found := s.currentTurn(thread)
 	if !found {
 		http.NotFound(w, r)
 		return
