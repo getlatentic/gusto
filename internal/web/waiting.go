@@ -20,14 +20,14 @@ func (s *Server) waiting(id string) string {
 }
 
 // busyElsewhere says the agent of a queued turn is writing a reply in another of its conversations: one agent writes one
-// reply at a time across them all.
+// reply at a time across them all. A task given to the instance is in no conversation, and is not one.
 func (s *Server) busyElsewhere(id string) bool {
 	record, found := s.index.Get(id)
-	if !found {
+	if !found || record.Thread == "" {
 		return false
 	}
 	for _, other := range s.index.Unfinished(record.Lane()) {
-		if other.State == tasks.Running && other.Thread != record.Thread {
+		if other.State == tasks.Running && other.Thread != "" && other.Thread != record.Thread {
 			return true
 		}
 	}

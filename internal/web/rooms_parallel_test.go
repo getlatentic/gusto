@@ -191,3 +191,27 @@ func TestHandOffsBetweenAgentsRunningAtOnceStopAfterThreeHops(t *testing.T) {
 		}
 	}
 }
+
+// A room's agent writes one reply at a time across the room's conversations. A message to it in one conversation, while it
+// replies in another, says so, not that it waits for the message before it.
+func TestARoomAgentBusyInAnotherConversationSaysSo(t *testing.T) {
+	work := newGatedWork()
+	withWorkers(t, 2, work)
+	site, _, thread := aRoom(t, &roomWork{}, [2]string{"Scout", "fixture"})
+	mine := site.as(t, alice)
+	room := thread[:strings.LastIndex(thread, "/threads/")]
+	other := mine.ask(t, "POST", room+"/threads", url.Values{}).Header().Get("Location")
+	if other == "" || other == thread {
+		t.Fatalf("no second conversation: %q", other)
+	}
+	mine.ask(t, "POST", thread+"/say", url.Values{"said": {"@Scout first"}})
+	work.waitEntered(t, 1)
+	mine.ask(t, "POST", other+"/say", url.Values{"said": {"@Scout here too"}})
+	_, waits := mine.conversation(t, other).working()
+	if len(waits) != 1 || !strings.HasPrefix(waits[0], "Waiting for Scout to finish a reply in another conversation.") {
+		t.Errorf("the message in the other conversation says %v", waits)
+	}
+	work.release()
+	work.waitEntered(t, 1)
+	waitIdle(t, site)
+}
