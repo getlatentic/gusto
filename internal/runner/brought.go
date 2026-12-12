@@ -125,36 +125,57 @@ func broughtCommits(ctx context.Context, env []string, before Start, now string,
 	if before.Head != "" {
 		notBefore = []string{"^" + before.Head}
 	}
-	limit := "--max-count=" + strconv.Itoa(mostCommits+1)
-	reached, err := gitOut(ctx, env, strings.NewReader(strings.Join(append(fetched, notBefore...), "\n")+"\n"),
-		"rev-list", limit, "--ignore-missing", "--stdin")
+	fromFetch, err := reachedFrom(ctx, env, append(fetched, notBefore...))
 	if err != nil {
 		return nil, err
 	}
-	fromFetch := map[string]bool{}
-	for _, name := range strings.Fields(string(reached)) {
-		fromFetch[name] = true
-	}
-	output, err := gitOut(ctx, env, nil, append([]string{"rev-list", limit, "--topo-order", "--timestamp", "--parents", now}, notBefore...)...)
+	output, err := gitOut(ctx, env, nil, append([]string{"rev-list", mostListed(), "--topo-order", "--timestamp", "--parents", now}, notBefore...)...)
 	if err != nil {
 		return nil, err
 	}
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(fromFetch) > mostCommits || len(lines) > mostCommits {
+	if len(lines) > mostCommits {
 		return nil, fmt.Errorf("the head moved onto more than %d commits", mostCommits)
 	}
 	var brought []commit
 	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || !fromFetch[fields[1]] {
-			continue
-		}
-		if made, err := strconv.ParseInt(fields[0], 10, 64); err == nil && made < before.At.Unix() {
-			brought = append(brought, commit{name: fields[1], parents: fields[2:]})
+		if each, ok := broughtIn(line, fromFetch, before.At); ok {
+			brought = append(brought, each)
 		}
 	}
 	return brought, nil
 }
+
+// reachedFrom is every commit the revisions reach, a missing object passed over.
+func reachedFrom(ctx context.Context, env []string, revisions []string) (map[string]bool, error) {
+	reached, err := gitOut(ctx, env, strings.NewReader(strings.Join(revisions, "\n")+"\n"), "rev-list", mostListed(), "--ignore-missing", "--stdin")
+	if err != nil {
+		return nil, err
+	}
+	names := strings.Fields(string(reached))
+	if len(names) > mostCommits {
+		return nil, fmt.Errorf("a fetch brought more than %d commits", mostCommits)
+	}
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set, nil
+}
+
+// broughtIn reads a line of `rev-list --timestamp --parents`, and says whether its commit is brought: fetched, and made before
+// the turn began.
+func broughtIn(line string, fromFetch map[string]bool, began time.Time) (commit, bool) {
+	fields := strings.Fields(line)
+	if len(fields) < 2 || !fromFetch[fields[1]] {
+		return commit{}, false
+	}
+	made, err := strconv.ParseInt(fields[0], 10, 64)
+	return commit{name: fields[1], parents: fields[2:]}, err == nil && made < began.Unix()
+}
+
+// mostListed stops a listing of commits one past the most that are looked at, so a longer one is seen to be.
+func mostListed() string { return "--max-count=" + strconv.Itoa(mostCommits+1) }
 
 // tipsOf is each brought commit no other brought commit has as a parent: the ends of what was brought.
 func tipsOf(brought []commit) []string {

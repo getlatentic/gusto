@@ -73,6 +73,12 @@ func cutRunes(text string, most int) string {
 	return string([]rune(text)[:most]) + "…"
 }
 
+// sayRoutes are the ways a person says something in a conversation: a message, and a comment on a line of a turn's changes.
+func (s *Server) sayRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/say", s.guard(s.say))
+	mux.HandleFunc("POST "+changesRoute+"/comment", s.guard(s.commentOnChanges))
+}
+
 // commentOnChanges sends a comment on a line of a turn's changes to the agent that made them, in the conversation the turn is
 // in: queued like any message while a reply is written. In a room it asks that agent and nobody else, whatever the text says.
 func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
