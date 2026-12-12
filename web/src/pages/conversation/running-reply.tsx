@@ -1,27 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { CheckIcon } from "lucide-react"
 
-import { dataOf, useData, useRefreshAll } from "@/lib/api"
+import { useRefreshAll } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useArrivals } from "@/motion/use-arrivals"
 import type { ConversationData } from "@/pages/conversation/types"
+import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
 import { withBase } from "@/lib/base"
-
-interface LiveItem {
-  kind: "said" | "step"
-  text?: string
-  what?: string
-  detail?: string
-}
-
-interface LiveTurn {
-  // turn is the turn the live state is of; another than the page's means the page is out of date.
-  turn: string
-  items: LiveItem[] | null
-  steps: number
-  cut?: boolean
-  holding?: string
-}
 
 // elapsed is how long something has been going, as a clock reads it.
 function elapsed(seconds: number): string {
@@ -58,9 +43,7 @@ export function RunningReply({
   const refreshAll = useRefreshAll()
   const [started] = useState(() => Date.now())
   const [now, setNow] = useState(started)
-  const live = dataOf(
-    useData<LiveTurn>(`${page.Path}/live`, { pollingInterval: 1_500 })
-  )
+  const live = useLiveTurn(page)
   useEffect(() => {
     const tick = window.setInterval(() => setNow(Date.now()), 1_000)
     return () => window.clearInterval(tick)
@@ -81,8 +64,7 @@ export function RunningReply({
   )
   const steps = items.filter((item) => item.kind === "step")
   const latest = steps[steps.length - 1]
-  // What the page said when it was drawn holds only until the live state comes: a turn that was waiting may have started since.
-  const holding = live ? live.holding : page.Holding
+  const holding = holdingNow(page, live)
   const doing = holding || latest?.what || "Working"
   return (
     <section

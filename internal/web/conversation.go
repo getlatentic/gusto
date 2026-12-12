@@ -331,20 +331,34 @@ func (s *Server) steer(r *http.Request, record tasks.Record, by, shown string) s
 // that turn is stopped, and one that ended on its own needs no stopping. It says what the person should know when no reply
 // was stopped for them: one they may not stop, one that cannot be stopped, or none running here yet.
 func (s *Server) interrupt(r *http.Request, queued tasks.Record, by, shown string) string {
+	other := false
 	for _, record := range s.index.Unfinished(queued.Lane()) {
-		if !runsBefore(record, queued, shown) {
+		if !runsBefore(record, queued, "") {
 			continue
 		}
-		if !s.mayUseRecord(r, record) {
-			return "the reply is someone else's, so it was not stopped; your message runs first when it ends"
+		if shown != "" && record.ID != shown {
+			other = true
+			continue
 		}
-		if after, _, status := s.stopRecord(record, by); status != http.StatusOK && !after.State.Done() {
-			return "the reply could not be stopped, so your message runs first when it ends"
-		}
-		return ""
+		return s.stopFor(r, record, by)
 	}
-	if waiting, found := s.index.Get(shown); found && waiting.State == tasks.Queued {
-		return "nothing is replying here yet, so nothing was stopped; your message runs first when the agent is free"
+	waiting, found := s.index.Get(shown)
+	switch {
+	case !found || waiting.State != tasks.Queued:
+		return ""
+	case other:
+		return "another reply started here since you looked, and was not stopped; your message runs first after it"
+	}
+	return "nothing is replying here yet, so nothing was stopped; your message runs first when the agent is free"
+}
+
+// stopFor stops a reply for a turn taken up now, and says why when it was not stopped.
+func (s *Server) stopFor(r *http.Request, record tasks.Record, by string) string {
+	if !s.mayUseRecord(r, record) {
+		return "the reply is someone else's, so it was not stopped; your message runs first when it ends"
+	}
+	if after, _, status := s.stopRecord(record, by); status != http.StatusOK && !after.State.Done() {
+		return "the reply could not be stopped, so your message runs first when it ends"
 	}
 	return ""
 }

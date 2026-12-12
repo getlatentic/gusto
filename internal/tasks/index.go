@@ -217,7 +217,7 @@ func (i *Index) Claim() (Record, bool, error) {
 		if _, held := i.hold(record, now); held {
 			continue
 		}
-		if oldest == nil || takenBefore(record, *oldest) {
+		if oldest == nil || TakenBefore(record, *oldest) {
 			taken := record
 			oldest = &taken
 		}
@@ -242,9 +242,10 @@ func (i *Index) Claim() (Record, bool, error) {
 	return *oldest, true, nil
 }
 
-// takenBefore says the queue takes a before b. Two tasks never share a place in line, but a crash part way through putting
-// one ahead can leave them so, and the queue still takes one of them the same way each time.
-func takenBefore(a, b Record) bool {
+// TakenBefore says the queue takes a before b, which is how everything that orders queued tasks orders them. Two tasks never
+// share a place in line, but a crash part way through putting one ahead can leave them so, and they are still told apart the
+// same way each time.
+func TakenBefore(a, b Record) bool {
 	return a.Seq < b.Seq || (a.Seq == b.Seq && a.ID < b.ID)
 }
 

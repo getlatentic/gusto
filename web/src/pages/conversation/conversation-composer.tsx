@@ -16,6 +16,7 @@ import { ChoiceSelect } from "@/pages/chat/choice-select"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
+import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
 import { useRefreshAll } from "@/lib/api"
 import { withBase } from "@/lib/base"
 
@@ -176,7 +177,7 @@ export function ConversationComposer({
               <ModelChoice page={page} onChanged={refresh} />
             )}
             {replying && text.trim() !== "" && (
-              <Steer disabled={sending} waiting={page.Holding !== ""} />
+              <Steer page={page} disabled={sending} />
             )}
           </>
         }
@@ -276,8 +277,15 @@ function ModelChoice({
 
 // Steer sends the message now instead of after the reply: no agent here takes a message in the middle of a reply, so the reply
 // is stopped and the message starts at once in the same session, which keeps what the reply did.
-// waiting is that nothing replies here yet: the message then goes first, and nothing is stopped.
-function Steer({ disabled, waiting }: { disabled: boolean; waiting: boolean }) {
+// While nothing replies here yet, the message goes first and nothing is stopped, which its title says as the live state has it.
+function Steer({
+  page,
+  disabled,
+}: {
+  page: ConversationData
+  disabled: boolean
+}) {
+  const waiting = holdingNow(page, useLiveTurn(page)) !== ""
   return (
     <Button
       type="submit"

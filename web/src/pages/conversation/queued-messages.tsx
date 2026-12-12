@@ -8,12 +8,25 @@ import { useRefreshAll } from "@/lib/api"
 import { withBase } from "@/lib/base"
 import { sendForm } from "@/lib/forms"
 import type { ConversationData, QueuedView } from "@/pages/conversation/types"
+import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
 
 // QueuedMessages is what waits, in order, for the reply being written to end. Each can be changed, sent now (which stops the
 // reply, as Steer does), or taken back.
 export function QueuedMessages({ page }: { page: ConversationData }) {
   const queued = page.Queued ?? []
   if (queued.length === 0) return null
+  return <QueuedList page={page} queued={queued} />
+}
+
+function QueuedList({
+  page,
+  queued,
+}: {
+  page: ConversationData
+  queued: QueuedView[]
+}) {
+  // Sending one now stops the reply only while one is being written; a turn that waits for the agent is not stopped.
+  const stops = holdingNow(page, useLiveTurn(page)) === ""
   return (
     <ol
       aria-label="Messages waiting for the reply to end"
@@ -21,7 +34,12 @@ export function QueuedMessages({ page }: { page: ConversationData }) {
       className="m-0 mx-auto mb-2 grid w-full max-w-208 list-none gap-1.5 p-0"
     >
       {queued.map((message) => (
-        <QueuedMessage key={message.ID} page={page} message={message} />
+        <QueuedMessage
+          key={message.ID}
+          page={page}
+          message={message}
+          stops={stops}
+        />
       ))}
     </ol>
   )
@@ -30,9 +48,11 @@ export function QueuedMessages({ page }: { page: ConversationData }) {
 function QueuedMessage({
   page,
   message,
+  stops,
 }: {
   page: ConversationData
   message: QueuedView
+  stops: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(message.Said)
@@ -116,6 +136,7 @@ function QueuedMessage({
             <Actions
               path={path}
               busy={busy}
+              stops={stops}
               onEdit={
                 message.Mine
                   ? () => {
@@ -141,10 +162,12 @@ function QueuedMessage({
 function Actions({
   path,
   busy,
+  stops,
   onEdit,
 }: {
   path: string
   busy: boolean
+  stops: boolean
   // onEdit is given for a message the person looking sent, since only they may change its words.
   onEdit?: () => void
 }) {
@@ -168,8 +191,12 @@ function Actions({
         size="icon-xs"
         formAction={withBase(`${path}/now`)}
         disabled={busy}
-        aria-label="Send now, stopping the reply"
-        title="Send now, stopping the reply"
+        aria-label={stops ? "Send now, stopping the reply" : "Send now, first"}
+        title={
+          stops
+            ? "Send now, stopping the reply"
+            : "Send now, first: nothing is replying here yet"
+        }
       >
         <CornerDownRightIcon />
       </Button>

@@ -40,7 +40,7 @@ func splitQueued(turns []turn, who string) (shown []turn, queued []queuedView, c
 			shown = append(shown, each)
 		}
 	}
-	sort.Slice(waiting, func(a, b int) bool { return waiting[a].Seq < waiting[b].Seq })
+	sort.Slice(waiting, func(a, b int) bool { return tasks.TakenBefore(waiting[a].Record, waiting[b].Record) })
 	for _, each := range waiting {
 		queued = append(queued, queuedView{ID: each.ID, Said: each.Said, Queued: each.Queued, Mine: each.Asked == who})
 	}
@@ -56,7 +56,7 @@ func currentOf(records []tasks.Record) (int, bool) {
 		switch {
 		case record.State == tasks.Running:
 			return at, true
-		case record.State == tasks.Queued && (next < 0 || record.Seq < records[next].Seq):
+		case record.State == tasks.Queued && (next < 0 || tasks.TakenBefore(record, records[next])):
 			next = at
 		}
 	}
@@ -171,7 +171,7 @@ func (s *Server) waitingInOrder(id, threadID, but string) []string {
 			waiting = append(waiting, record)
 		}
 	}
-	sort.Slice(waiting, func(a, b int) bool { return waiting[a].Seq < waiting[b].Seq })
+	sort.Slice(waiting, func(a, b int) bool { return tasks.TakenBefore(waiting[a], waiting[b]) })
 	order := make([]string, len(waiting))
 	for at, record := range waiting {
 		order[at] = record.ID

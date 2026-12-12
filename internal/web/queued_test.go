@@ -451,3 +451,58 @@ func TestSteeringWithNothingReplyingSaysSo(t *testing.T) {
 		turnDone(t, here, id)
 	}
 }
+
+// The page showed q1 waiting; since then q2 of the same conversation was sent now from another tab and started. A steer naming
+// q1 stops nothing, and says another reply started rather than that nothing replies.
+func TestSteeringAfterAnotherReplyStartedSaysSo(t *testing.T) {
+	started := holding(t)
+	here := withTokens(t)
+	ada := here.as(t, alice)
+	where, first := started2(t, here, alice)
+	second := ada.ask(t, "POST", where+"/threads", url.Values{}).Header().Get("Location")
+	ada.ask(t, "POST", first+"/say", url.Values{"said": {"long work in the first"}})
+	<-started
+	running := ada.conversation(t, first).Latest
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q1"}})
+	q1 := ada.conversation(t, second).Latest
+	ada.ask(t, "POST", second+"/say", url.Values{"said": {"q2"}})
+	page := ada.conversation(t, second)
+	if len(page.Queued) != 1 {
+		t.Fatalf("queued %v", queuedSaids(page))
+	}
+	q2 := page.Queued[0].ID
+	ada.ask(t, "POST", second+"/queued/"+q2+"/now", url.Values{"running": {""}})
+	stop := ada.ask(t, "POST", "/jobs/"+running+"/stop", url.Values{"back": {first}})
+	rr, _ := here.index.Get(running)
+	t.Logf("stop answered %d %q; running %s is %v; q1 %s q2 %s", stop.Code, stop.Header().Get("Location"), running, rr.State, q1, q2)
+	turnDone(t, here, running)
+	waitUntil(t, "a turn of the second to start", func() bool {
+		r1, _ := here.index.Get(q1)
+		r2, _ := here.index.Get(q2)
+		t.Logf("q1 %v q2 %v", r1.State, r2.State)
+		return r1.State == tasks.Running || r2.State == tasks.Running
+	})
+	if r, _ := here.index.Get(q2); r.State != tasks.Running {
+		t.Fatalf("q2 is %v", r.State)
+	}
+	if r, _ := here.index.Get(q1); r.State != tasks.Queued {
+		t.Fatalf("q1 is %v", r.State)
+	}
+	got := ada.ask(t, "POST", second+"/say", url.Values{"said": {"steer"}, "now": {"1"}, "running": {q1}})
+	went, _ := url.QueryUnescape(got.Header().Get("Location"))
+	t.Logf("went to %q", went)
+	after := ada.conversation(t, second)
+	if strings.Contains(went, "nothing is replying here yet") {
+		t.Errorf("said nothing replies while %s runs in this conversation", q2)
+	}
+	ids := []string{q2, q1, after.Latest}
+	for _, q := range after.Queued {
+		ids = append(ids, q.ID)
+	}
+	for _, id := range ids {
+		ada.ask(t, "POST", "/jobs/"+id+"/stop", url.Values{"back": {second}})
+	}
+	for _, id := range ids {
+		turnDone(t, here, id)
+	}
+}

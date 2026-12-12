@@ -84,11 +84,11 @@ func (i *Index) writeAll(records, was []Record) error {
 func (i *Index) queuedBefore(record Record) []Record {
 	var before []Record
 	for _, other := range i.records {
-		if other.State == Queued && other.Lane() == record.Lane() && other.Thread == record.Thread && other.Seq < record.Seq && !i.committed[other.ID] {
+		if other.State == Queued && other.Lane() == record.Lane() && other.Thread == record.Thread && TakenBefore(other, record) && !i.committed[other.ID] {
 			before = append(before, other)
 		}
 	}
-	sort.Slice(before, func(a, b int) bool { return before[a].Seq < before[b].Seq })
+	sort.Slice(before, func(a, b int) bool { return TakenBefore(before[a], before[b]) })
 	return before
 }
 

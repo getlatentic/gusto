@@ -163,11 +163,22 @@ describe("a conversation with one agent", () => {
         Version: page.Version,
         Settings: page.Settings.Mark,
       },
-      [`${page.Path}/live`]: { items: [], steps: 0 },
+      [`${page.Path}/live`]: {
+        turn: "t2",
+        items: [{ kind: "said", text: "working on it" }],
+        steps: 0,
+      },
     })
     const reply = await screen.findByTestId("reply")
     expect(await within(reply).findByText("Working")).toBeTruthy()
+    expect(within(reply).getByText("working on it")).toBeTruthy()
     expect(within(reply).queryByText(/Waiting for this agent/)).toBeNull()
+    fireEvent.change(screen.getByTestId("message-box"), {
+      target: { value: "this first" },
+    })
+    expect(screen.getByRole("button", { name: "Steer" }).title).toMatch(
+      /stop the reply/i
+    )
   })
 
   it("says once that a reply is being written, inside the agent's own reply", async () => {
