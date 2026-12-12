@@ -120,7 +120,8 @@ A turn that has not started says so, and says what holds it:
 
 | Message | Cause |
 | --- | --- |
-| Waiting for Ada to finish the message before this one. Number 2 in line. | the same agent is on another message |
+| Waiting for Ada to finish the message before this one. Number 2 in line. | the same agent is on an earlier message of this conversation |
+| Waiting for Ada to finish a reply in another conversation. Number 2 in line. | the same agent is on a message of another conversation of the room |
 | Every runner is busy: 2 of 2. It starts when one is free. Number 3 in line. | `GUSTO_TASK_CONCURRENCY` turns are running |
 | The person or team limit, in [LIMITS.md](LIMITS.md) | a limit |
 
