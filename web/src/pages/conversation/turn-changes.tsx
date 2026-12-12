@@ -29,6 +29,8 @@ export function TurnChanges({
   onSent: (landed: string) => void
 }) {
   const [whole, setWhole] = useState<boolean | null>(null)
+  // draft is what the person has written, kept when they close the box, open another line's, or switch views, until it is sent.
+  const [draft, setDraft] = useState("")
   const loaded = useData<ChangesData>(
     `/app/api${href}${whole ? "?whole=1" : ""}`
   )
@@ -39,6 +41,8 @@ export function TurnChanges({
       key={page.Own ? "own" : "whole"}
       page={page}
       onSent={onSent}
+      draft={draft}
+      onDraft={setDraft}
       focusToggle={whole !== null}
       onWhole={() => setWhole((was) => !was)}
     />
@@ -62,16 +66,18 @@ function Changes({
   page,
   onSent,
   onWhole,
+  draft,
+  onDraft,
   focusToggle,
 }: {
   page: ChangesData
   onSent: (landed: string) => void
   onWhole: () => void
+  draft: string
+  onDraft: (words: string) => void
   focusToggle: boolean
 }) {
   const [target, setTarget] = useState<Target | null>(null)
-  // draft is what the person has written, kept when they close the box or open another line's, until it is sent.
-  const [draft, setDraft] = useState("")
   const [sent, setSent] = useState(false)
   const status = useRef<HTMLParagraphElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -103,13 +109,13 @@ function Changes({
               page={page}
               target={target}
               words={draft}
-              onWords={setDraft}
+              onWords={onDraft}
               onCancel={() => {
                 setReturnTo(target)
                 setTarget(null)
               }}
               onSent={(landed) => {
-                setDraft("")
+                onDraft("")
                 setTarget(null)
                 setSent(true)
                 onSent(landed)

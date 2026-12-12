@@ -121,10 +121,13 @@ func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
 }
 
 // namesFile says whether a turn's patches, its own or the whole difference, change the file.
+// The page has a name as JSON, which carries a byte that is not UTF-8 as U+FFFD, so names are compared as JSON carries them.
 func (s *Server) namesFile(dir task.Dir, file string) bool {
+	file = strings.ToValidUTF8(file, "\uFFFD")
+	same := func(name string) bool { return strings.ToValidUTF8(name, "\uFFFD") == file }
 	for _, name := range []string{runner.OwnPatch, "diff.patch"} {
 		summary := s.patches.summary(dir, name)
-		if slices.Contains(summary.Names, file) || slices.Contains(summary.Sources, file) {
+		if slices.ContainsFunc(summary.Names, same) || slices.ContainsFunc(summary.Sources, same) {
 			return true
 		}
 	}

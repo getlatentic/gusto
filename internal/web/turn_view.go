@@ -1,5 +1,7 @@
 package web
 
+import "slices"
+
 // mostListedNames is how many of a turn's changed files a conversation names; the rest are counted, and named on the changes page.
 const mostListedNames = 100
 
@@ -11,9 +13,10 @@ type turnPatchView struct {
 	Files, Added, Removed, LeftOut, AlsoBrought int
 }
 
+// viewOf is copied out of the summary, so a view kept in the cache holds none of the summary's names past its own.
 func viewOf(shown patchSummary, left, mixed []string) turnPatchView {
 	view := turnPatchView{
-		Changed: shown.Names[:min(len(shown.Names), mostListedNames)], Previews: previewsOf(shown.Names),
+		Changed: slices.Clone(shown.Names[:min(len(shown.Names), mostListedNames)]), Previews: previewsOf(shown.Names),
 		Files: len(shown.Names), Added: shown.Added, Removed: shown.Removed, LeftOut: len(left), AlsoBrought: len(mixed),
 	}
 	listed := map[string]bool{}

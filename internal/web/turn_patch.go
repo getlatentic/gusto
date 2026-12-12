@@ -9,18 +9,8 @@ import (
 	"os"
 	"slices"
 
-	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/pkg/task"
 )
-
-// turnPatchName is the patch a turn's changes are read from: its own, when the runner told apart what a pull brought, and
-// otherwise the whole difference.
-func turnPatchName(dir task.Dir) string {
-	if dir.PlainOut(runner.OwnPatch) {
-		return runner.OwnPatch
-	}
-	return "diff.patch"
-}
 
 // patchSummary is what a turn's patch says at a glance: each path it left different, once, those it deleted, and how many lines it
 // added and removed. Sources is each path a rename took a file from. sums is a hash of each path's part of the patch, its exact

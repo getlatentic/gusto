@@ -21,14 +21,6 @@ type patchView struct {
 	Files []diffFile
 }
 
-func readPatch(dir task.Dir, id, name string) (patchView, bool) {
-	patch, found := readExcerpt(dir, id, name, drawn)
-	if !found {
-		return patchView{}, false
-	}
-	return patchView{excerpt: patch, Files: parseDiff(patch.Text)}, true
-}
-
 // checkView is the check's answer. The verdict comes from the manifest, so a run
 // that never reached its check has a log at most and no verdict to show.
 type checkView struct {
