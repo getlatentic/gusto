@@ -211,9 +211,9 @@ describe("a task's page", () => {
     const [html, logo] = within(patch).getAllByTestId("patch-file")
     fireEvent.click(within(html).getByRole("button"))
     expect(html.querySelector("b, p, script")).toBeNull()
-    const rows = [...html.querySelectorAll("tbody tr")].map((row) =>
-      [...row.cells].map((cell) => cell.textContent)
-    )
+    const rows = [
+      ...html.querySelectorAll<HTMLTableRowElement>("tbody tr"),
+    ].map((row) => [...row.cells].map((cell) => cell.textContent))
     expect(rows).toEqual([
       ["", "", "@@ -1 +1 @@"],
       ["1", "", "removed: <p>old</p>"],
