@@ -13,12 +13,13 @@ import (
 
 // turnEnd is where a turn's repository ended: the commit it has checked out, the ends of what was brought, and the working folder
 // as a tree.
-// picked says the tips are each brought commit, oldest first, each taken in as the change from its first parent. merges is each
+// bases, when given, says the tips are each brought commit, oldest first, each taken in as its change from the parent of the same
+// place in bases. merges is each
 // merge commit the agent made this turn, as it does after resolving a pull that conflicted.
 type turnEnd struct {
 	now    string
 	tips   []string
-	picked bool
+	bases  []string
 	merges []string
 	after  string
 }
@@ -138,7 +139,7 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 	if err != nil {
 		return "", err
 	}
-	if end.picked {
+	if end.bases != nil {
 		return withPicked(ctx, g, merged, start, end)
 	}
 	tree := start
@@ -156,12 +157,12 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 	return tree, nil
 }
 
-// withPicked takes each brought commit into the start as the change it makes to its first parent, as cherry-pick does, so the
-// agent's own commits beneath it stay out of the base.
+// withPicked takes each brought commit into the start as the change it makes to its base, as cherry-pick does, so the agent's own
+// commits beneath it stay out of the base.
 func withPicked(ctx context.Context, g turnGit, merged, start string, end turnEnd) (string, error) {
 	tree := start
-	for _, pick := range end.tips {
-		parent, _ := gitLine(ctx, g.env, "rev-parse", "--verify", "--quiet", pick+"^1")
+	for at, pick := range end.tips {
+		parent := end.bases[at]
 		for _, pair := range [][2]string{{merged, pick}, {parent, pick}, {parent, merged}} {
 			if pair[0] == "" {
 				continue

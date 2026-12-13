@@ -43,10 +43,15 @@ func deletedPaths(ctx context.Context, g turnGit, from, to string) ([]string, er
 	return entryPaths(entries), err
 }
 
-// absentFromFolder is each of the paths the working folder does not hold for a reason other than deleting it: it ignores it, or a
-// sparse checkout leaves it out.
+// absentFromFolder is each of the paths the working folder does not hold for a reason other than deleting it: it ignores it while
+// the agent's index still tracks it, or a sparse checkout leaves it out. An ignored path the agent's index no longer tracks was
+// removed from it, as git rm does, which is the turn's.
 func absentFromFolder(ctx context.Context, g turnGit, paths []string) (map[string]bool, error) {
-	absent, err := ignoredOf(ctx, g, paths)
+	ignored, err := ignoredOf(ctx, g, paths)
+	if err != nil {
+		return nil, err
+	}
+	absent, err := agentTracks(ctx, g, ignored)
 	if err != nil {
 		return nil, err
 	}

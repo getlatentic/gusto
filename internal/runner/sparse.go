@@ -31,20 +31,46 @@ func skipWorktree(ctx context.Context, g turnGit, paths map[string]bool) (map[st
 	if _, err := g.repo.root.Lstat(filepath.Join("info", "sparse-checkout")); err != nil {
 		return nil, nil
 	}
-	file, err := g.repo.root.OpenFile("index", os.O_RDONLY|openFlags, 0)
-	if err != nil {
-		return nil, nil
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
-		return nil, errBadIndex
-	}
-	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: g.hashLen, openShared: g.repo.root.openPlain}
-	marked, err := index.skipped(ctx, g.mostEntries, paths)
-	if err != nil {
+	index, done, err := openAgentIndex(g)
+	if index == nil || err != nil {
 		return nil, err
 	}
-	return marked, nil
+	defer done()
+	return index.skipped(ctx, g.mostEntries, paths)
+}
+
+// openAgentIndex is a reader of the agent's index, and what closes it; none when there is no index to open.
+func openAgentIndex(g turnGit) (*indexReader, func(), error) {
+	file, err := g.repo.root.OpenFile("index", os.O_RDONLY|openFlags, 0)
+	if err != nil {
+		return nil, nil, nil
+	}
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
+		file.Close()
+		return nil, nil, errBadIndex
+	}
+	index := &indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: g.hashLen, openShared: g.repo.root.openPlain}
+	return index, func() { file.Close() }, nil
+}
+
+// agentTracks is each of the paths the agent's index holds an entry for; none when it has no index.
+func agentTracks(ctx context.Context, g turnGit, paths map[string]bool) (map[string]bool, error) {
+	if len(paths) == 0 || g.repo.root.root == nil {
+		return nil, nil
+	}
+	index, done, err := openAgentIndex(g)
+	if index == nil || err != nil {
+		return nil, err
+	}
+	defer done()
+	tracked := map[string]bool{}
+	err = index.eachEntry(ctx, g.mostEntries, func(entry indexEntry) error {
+		if name := string(entry.name); !entry.folder && paths[name] {
+			tracked[name] = true
+		}
+		return nil
+	})
+	return tracked, err
 }
 
 // indexReader reads the entries of a git index, versions 2 to 4, as git writes them: a fixed part of stat data, the mode, the

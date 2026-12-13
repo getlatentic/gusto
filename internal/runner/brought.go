@@ -129,11 +129,11 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	// What a pull checked out is brought even when the head was moved off it again, as a reset that kept the files does.
 	squashed := squashedIn(ctx, g, end.heads[0], repo.headsForMerge(), since.picked)
 	heads := append(append(slices.Clip(end.heads), squashed...), since.checkedOut...)
-	tips, picked, err := broughtTips(ctx, env, before, heads, since)
+	tips, bases, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
 		return err
 	}
-	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, picked: picked, merges: since.merges,
+	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, bases: bases, merges: since.merges,
 		after: end.after})
 	if err != nil {
 		return err
@@ -163,20 +163,20 @@ func borrowObjects(ctx context.Context, dir task.Dir, repo agentRepo, before Sta
 
 // broughtTips is the ends of what the heads took in that was brought, at most mostTips of them. When a brought commit stands on one
 // the agent made, as one pulled on top of the agent's pushed commit does, a tip's history holds the agent's work; then each brought
-// commit is given instead, oldest first, to be taken in as its own change, and picked says so.
-func broughtTips(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]string, bool, error) {
+// commit is given instead, oldest first, to be taken in as its own change, with the parent each is that change from.
+func broughtTips(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]string, []string, error) {
 	brought, own, err := broughtCommits(ctx, env, before, heads, since)
 	if err != nil || len(brought) == 0 {
-		return nil, false, err
+		return nil, nil, err
 	}
-	tips, picked := tipsOf(brought), standsOnOwn(brought, own)
-	if picked {
-		tips = oldestFirst(brought)
+	tips, bases := tipsOf(brought), []string(nil)
+	if standsOnOwn(brought, own) {
+		tips, bases = oldestFirst(brought, own)
 	}
 	if len(tips) > mostTips {
-		return nil, false, fmt.Errorf("what was brought is %d commits to take in, more than %d", len(tips), mostTips)
+		return nil, nil, fmt.Errorf("what was brought is %d commits to take in, more than %d", len(tips), mostTips)
 	}
-	return tips, picked, nil
+	return tips, bases, nil
 }
 
 // standsOnOwn says whether a brought commit has a parent the turn's lines hold that was not brought.
@@ -191,13 +191,22 @@ func standsOnOwn(brought []commit, own map[string]bool) bool {
 	return false
 }
 
-// oldestFirst is the brought commits' names with each after its parents, the commits being newest first in topological order.
-func oldestFirst(brought []commit) []string {
-	names := make([]string, 0, len(brought))
+// oldestFirst is the brought commits' names with each after its parents, the commits being newest first in topological order, and
+// the parent each brings its change from: one the agent made, as an upstream merge of the agent's pushed branch has, so that work
+// stays the agent's; else its first.
+func oldestFirst(brought []commit, own map[string]bool) (names, bases []string) {
 	for at := len(brought) - 1; at >= 0; at-- {
-		names = append(names, brought[at].name)
+		each := brought[at]
+		base := ""
+		if len(each.parents) > 0 {
+			base = each.parents[0]
+		}
+		if mine := slices.IndexFunc(each.parents, func(parent string) bool { return own[parent] }); mine >= 0 {
+			base = each.parents[mine]
+		}
+		names, bases = append(names, each.name), append(bases, base)
 	}
-	return names
+	return names, bases
 }
 
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.

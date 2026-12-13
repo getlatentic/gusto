@@ -25,7 +25,7 @@ export interface CommentSend {
 
 // useCommentSend sends one comment at a time, whichever box it was written in, and says how the last one went. It is held above
 // the boxes and views, so a send that ends after its box was put away still clears what it sent from the draft, or says why it
-// was refused.
+// was refused: through onSent when the view holding it was closed.
 export function useCommentSend(
   draft: string,
   setDraft: (words: string) => void,
@@ -40,6 +40,14 @@ export function useCommentSend(
     latest.current = draft
   }, [draft])
   const busy = useRef(false)
+  // drawn says the box's view is still on the page; a refusal that lands after it was put away is told where onSent takes it.
+  const drawn = useRef(true)
+  useEffect(() => {
+    drawn.current = true
+    return () => {
+      drawn.current = false
+    }
+  }, [])
   const refresh = useRefreshAll()
   const clear = useCallback(() => setRefused(""), [])
   const send = async (form: HTMLFormElement) => {
@@ -54,6 +62,7 @@ export function useCommentSend(
       const why = refusalIn(where)
       if (why) {
         setRefused(`That was not sent: ${why}`)
+        if (!drawn.current) onSent(where, latest.current)
         return
       }
       const left = afterSent(latest.current, words)

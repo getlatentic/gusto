@@ -48,7 +48,7 @@ export function TurnChanges({
       <ViewFailed
         whole={whole}
         message={loaded.message}
-        onWhole={() => setWhole((was) => !was)}
+        onWhole={() => setWhole(!whole)}
       />
     )
   if (!page) return <Loading loaded={loaded}>{() => null}</Loading>
@@ -60,7 +60,8 @@ export function TurnChanges({
       draft={draft}
       onDraft={setDraft}
       focusToggle={whole !== null}
-      onWhole={() => setWhole((was) => !was)}
+      // The view asked for is the other of the one drawn, which stays drawn while that loads.
+      onWhole={() => setWhole(page.Own)}
     />
   )
 }
