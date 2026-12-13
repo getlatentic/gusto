@@ -8,6 +8,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -16,13 +17,13 @@ import (
 // stageFolder stages the working folder but the nested repositories and what the scan leaves out, then the ignore files that hide
 // themselves, and the files the agent tracks that its ignore rules match. Those last two do not fail the snapshot: what cannot be
 // read or staged is logged and left out.
-func stageFolder(ctx context.Context, dir task.Dir, env []string, hashLen int, nested []string, scan folderScan) error {
+func stageFolder(ctx context.Context, dir task.Dir, env []string, hashLen int, nested []string, scan *folderScan) error {
 	if err := dropCaseRenamed(ctx, dir, env); err != nil {
 		if err := loggedUnlessStopped(ctx, dir, "files renamed by case only keep their old names", err); err != nil {
 			return err
 		}
 	}
-	if err := addFolder(ctx, dir, env, nested, scan.unreadable, scan.unstageable); err != nil {
+	if err := addFolder(ctx, dir, env, nested, scan); err != nil {
 		return err
 	}
 	if err := revealHiddenRules(ctx, dir, env, scan.ignoreFiles); err != nil {
@@ -49,11 +50,21 @@ func loggedUnlessStopped(ctx context.Context, dir task.Dir, what string, err err
 	return nil
 }
 
-// addFolder stages the working folder but the paths left out. An attribute can make git refuse a file, as a working-tree-encoding
-// the file is not written in does; then the folder is staged again with no file re-encoded, and logged, so the turn still has a
-// record.
-func addFolder(ctx context.Context, dir task.Dir, env []string, left ...[]string) error {
-	err := addAllBut(ctx, dir, env, left...)
+// addFolder stages the working folder but the nested repositories and the paths the scan left out. A file the runner may not open
+// is left out too, and the scan notes it, so the turn still has a record. An attribute can make git refuse a file, as a
+// working-tree-encoding the file is not written in does; then the folder is staged again with no file re-encoded, and logged.
+func addFolder(ctx context.Context, dir task.Dir, env []string, nested []string, scan *folderScan) error {
+	err := addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
+	for try := 0; err != nil && ctx.Err() == nil && try < mostAddTries; try++ {
+		unopened := unopenedFiles(err)
+		if len(unopened) == 0 {
+			break
+		}
+		slog.Warn("files the runner may not open are left out of the snapshot", "task", dir.Path(), "files", len(unopened),
+			"first", unopened[0])
+		scan.unstageable = append(scan.unstageable, unopened...)
+		err = addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
+	}
 	if err == nil || ctx.Err() != nil {
 		return err
 	}
@@ -65,7 +76,23 @@ func addFolder(ctx context.Context, dir task.Dir, env []string, left ...[]string
 	if err := os.WriteFile(attributes, []byte("* -working-tree-encoding\n"), 0o600); err != nil {
 		return err
 	}
-	return addAllBut(ctx, dir, env, left...)
+	return addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
+}
+
+// mostAddTries is how many times staging is tried again with the files git could not open left out: git names only as many as
+// its error output holds.
+const mostAddTries = 8
+
+// unopenedFile matches git's line for a file of the folder it could not open.
+var unopenedFile = regexp.MustCompile(`error: open\("(.+?)"\): `)
+
+// unopenedFiles is each file git says it could not open in a failed git add.
+func unopenedFiles(err error) []string {
+	var files []string
+	for _, match := range unopenedFile.FindAllStringSubmatch(err.Error(), -1) {
+		files = append(files, match[1])
+	}
+	return files
 }
 
 // mostTrackedBytes is how much of the agent's tracked paths the runner holds to find those its ignore rules match.

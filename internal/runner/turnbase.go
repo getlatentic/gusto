@@ -13,10 +13,12 @@ import (
 
 // turnEnd is where a turn's repository ended: the commit it has checked out, the ends of what was brought, and the working folder
 // as a tree.
+// picked says the tips are each brought commit, oldest first, each taken in as the change from its first parent.
 type turnEnd struct {
-	now   string
-	tips  []string
-	after string
+	now    string
+	tips   []string
+	picked bool
+	after  string
 }
 
 // turnBase is what the turn's own changes are measured from: the working folder as the turn found it, with what was brought
@@ -123,18 +125,21 @@ func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, er
 	return kept, nil
 }
 
-// mergeTree merges tip into merged, three ways. The runner's trees hold files as git cleans them, with the line endings and
+// mergeTree merges tip into merged, three ways, from base when one is given, else from where they meet. The runner's trees hold files as git cleans them, with the line endings and
 // filters the folder's attributes ask for, and commits may hold them otherwise, so the merge renormalizes, reading attributes as
 // the end tree holds them: from objects, not from files in the folder.
-func mergeTree(ctx context.Context, g turnGit, merged, tip, after string) (string, error) {
+func mergeTree(ctx context.Context, g turnGit, merged, tip, after, base string) (string, error) {
 	// Git refuses to renormalize in a repository with no work tree, so it is given an empty one of the runner's.
 	empty := filepath.Join(objectsOf(g.dir), "empty")
 	if err := os.MkdirAll(empty, 0o700); err != nil {
 		return "", err
 	}
 	env := withVars(g.env, "GIT_ATTR_SOURCE="+after, "GIT_WORK_TREE="+empty)
-	return gitLine(ctx, env, "merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", "-X", "renormalize",
-		merged, tip)
+	args := []string{"merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", "-X", "renormalize"}
+	if base != "" {
+		args = append(args, "--merge-base="+base)
+	}
+	return gitLine(ctx, env, append(args, merged, tip)...)
 }
 
 // withBrought merges each brought commit into the start, three ways, as git merges: an earlier turn's edit stays, and so does a
@@ -148,15 +153,43 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 	if err != nil {
 		return "", err
 	}
+	if end.picked {
+		return withPicked(ctx, g, merged, start, end)
+	}
 	tree := start
 	for _, tip := range end.tips {
 		if tip, err = mergeable(ctx, g, head, tip, end.now, merged); err != nil {
 			return "", err
 		}
-		if tree, err = mergeTree(ctx, g, merged, tip, end.after); err != nil {
+		if tree, err = mergeTree(ctx, g, merged, tip, end.after, ""); err != nil {
 			return "", fmt.Errorf("merging in %s: %w", tip, err)
 		}
 		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-p", tip, "-m", "brought"); err != nil {
+			return "", err
+		}
+	}
+	return tree, nil
+}
+
+// withPicked takes each brought commit into the start as the change it makes to its first parent, as cherry-pick does, so the
+// agent's own commits beneath it stay out of the base.
+func withPicked(ctx context.Context, g turnGit, merged, start string, end turnEnd) (string, error) {
+	tree := start
+	for _, pick := range end.tips {
+		parent, _ := gitLine(ctx, g.env, "rev-parse", "--verify", "--quiet", pick+"^1")
+		for _, pair := range [][2]string{{merged, pick}, {parent, pick}, {parent, merged}} {
+			if pair[0] == "" {
+				continue
+			}
+			if err := g.filesFit(ctx, pair[0], pair[1]); err != nil {
+				return "", err
+			}
+		}
+		var err error
+		if tree, err = mergeTree(ctx, g, merged, pick, end.after, parent); err != nil {
+			return "", fmt.Errorf("taking in %s: %w", pick, err)
+		}
+		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-m", "picked"); err != nil {
 			return "", err
 		}
 	}

@@ -114,11 +114,11 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 		hashLen: len(end.heads[0]) / 2}
 	// What a pull checked out is brought even when the head was moved off it again, as a reset that kept the files does.
 	heads := append(append(slices.Clip(end.heads), squashedIn(ctx, g, end.heads[0], repo.fetchHeads())...), since.checkedOut...)
-	tips, err := broughtTips(ctx, env, before, heads, since)
+	tips, picked, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
 		return err
 	}
-	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, after: end.after})
+	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, picked: picked, after: end.after})
 	if err != nil {
 		return err
 	}
@@ -145,17 +145,43 @@ func borrowObjects(ctx context.Context, dir task.Dir, repo agentRepo, before Sta
 	return env, since, err
 }
 
-// broughtTips is the ends of what the heads took in that was brought: at most mostTips of them.
-func broughtTips(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]string, error) {
-	brought, err := broughtCommits(ctx, env, before, heads, since)
+// broughtTips is the ends of what the heads took in that was brought, at most mostTips of them. When a brought commit stands on one
+// the agent made, as one pulled on top of the agent's pushed commit does, a tip's history holds the agent's work; then each brought
+// commit is given instead, oldest first, to be taken in as its own change, and picked says so.
+func broughtTips(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]string, bool, error) {
+	brought, own, err := broughtCommits(ctx, env, before, heads, since)
 	if err != nil || len(brought) == 0 {
-		return nil, err
+		return nil, false, err
 	}
-	tips := tipsOf(brought)
+	tips, picked := tipsOf(brought), standsOnOwn(brought, own)
+	if picked {
+		tips = oldestFirst(brought)
+	}
 	if len(tips) > mostTips {
-		return nil, fmt.Errorf("what was brought ends at %d commits, more than %d", len(tips), mostTips)
+		return nil, false, fmt.Errorf("what was brought is %d commits to take in, more than %d", len(tips), mostTips)
 	}
-	return tips, nil
+	return tips, picked, nil
+}
+
+// standsOnOwn says whether a brought commit has a parent the turn's lines hold that was not brought.
+func standsOnOwn(brought []commit, own map[string]bool) bool {
+	for _, each := range brought {
+		for _, parent := range each.parents {
+			if own[parent] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// oldestFirst is the brought commits' names with each after its parents, the commits being newest first in topological order.
+func oldestFirst(brought []commit) []string {
+	names := make([]string, 0, len(brought))
+	for at := len(brought) - 1; at >= 0; at-- {
+		names = append(names, brought[at].name)
+	}
+	return names
 }
 
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.
@@ -215,37 +241,42 @@ type commit struct {
 // agent made and pushed is fetched too, so the time keeps it the agent's; a commit the agent backdated but kept to itself is not
 // fetched, so it stays the agent's as well. A fetch's names and a commit's time are what the agent's repository says, which the
 // agent can write; the reader is shown what the whole difference has that this leaves out.
-func broughtCommits(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]commit, error) {
+func broughtCommits(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]commit, map[string]bool, error) {
 	var notBefore []string
 	if before.Head != "" {
 		notBefore = []string{"^" + before.Head}
 	}
 	fromStart, err := reachedFrom(ctx, env, before.Refs, notBefore)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	fromFetch, err := reachedFrom(ctx, env, since.fetched, notBefore)
 	if err != nil || len(fromStart)+len(fromFetch) == 0 {
-		return nil, err
+		return nil, nil, err
 	}
 	lines, err := movedOnto(ctx, env, heads, notBefore)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return keptBrought(lines, fromStart, fromFetch, since.made), nil
+	brought, own := keptBrought(lines, fromStart, fromFetch, since.made)
+	return brought, own, nil
 }
 
 // keptBrought is each commit of the lines that was brought: one a ref the turn began with reaches, or one a fetch named that the
-// agent did not make, as its own commits it pushed and fetched back are.
-func keptBrought(lines []string, fromStart, fromFetch, made map[string]bool) []commit {
+// agent did not make, as its own commits it pushed and fetched back are; and the name of each commit of the lines that was not.
+func keptBrought(lines []string, fromStart, fromFetch, made map[string]bool) ([]commit, map[string]bool) {
 	var brought []commit
+	own := map[string]bool{}
 	for _, line := range lines {
 		each, ok := commitIn(line)
-		if ok && (fromStart[each.name] || fromFetch[each.name] && !made[each.name]) {
+		switch {
+		case ok && (fromStart[each.name] || fromFetch[each.name] && !made[each.name]):
 			brought = append(brought, each)
+		case ok:
+			own[each.name] = true
 		}
 	}
-	return brought
+	return brought, own
 }
 
 // movedOnto is a line of `rev-list --timestamp --parents` for each commit the heads reach that the start did not, newest first.

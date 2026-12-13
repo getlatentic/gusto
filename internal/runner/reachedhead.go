@@ -63,11 +63,17 @@ func versionsIn(ctx context.Context, g turnGit, commits, paths []string) (map[st
 	if err != nil {
 		return nil, err
 	}
-	// cat-file answers each line asked in order: the commit's version of the path, or that it is missing.
+	// cat-file answers each line asked in order: the commit's version of the path, or that it is missing, which is the all-zero
+	// object a deleted side has.
 	written := map[string]bool{}
+	none := strings.Repeat("0", len(commits[0]))
 	lines := bufio.NewScanner(bytes.NewReader(output))
 	for at := 0; lines.Scan(); at++ {
-		written[paths[at%len(paths)]+"\x00"+lines.Text()] = true
+		version := lines.Text()
+		if strings.HasSuffix(version, " missing") {
+			version = none
+		}
+		written[paths[at%len(paths)]+"\x00"+version] = true
 	}
 	return written, nil
 }

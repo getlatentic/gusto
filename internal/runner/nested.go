@@ -22,19 +22,32 @@ import (
 const mostGitdirFile = 4 << 10
 
 // nestedRepos is each repository nested in the working folder now that git would stage: one the scan found where the folder does
-// not ignore it, or one staged at the start, read from the runner's index. gone is each gitlink staged at the start whose path is
-// not a folder holding a repository now: deleted, made a plain folder, or replaced by a link.
-func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderScan, staged map[string]bool) (nested, gone []string, err error) {
+// not ignore it, or one staged at the start, read from the runner's index. Each gitlink staged at the start whose path is not a
+// folder holding a repository now, being deleted, made a plain folder, or replaced by a link, is taken out of the index first, as
+// git asks no question about a path inside one.
+func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderScan, staged map[string]bool) ([]string, error) {
+	nested, gone := stillNested(dir, scan, staged)
+	if err := unstage(ctx, dir, env, gone); err != nil {
+		return nil, err
+	}
 	ignored, err := ignoredOf(ctx, turnGit{dir: dir, env: env}, scan.nested)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	found := map[string]bool{}
 	for _, path := range scan.nested {
-		found[path] = true
 		if staged[path] || !ignored[path] {
 			nested = append(nested, path)
 		}
+	}
+	return nested, nil
+}
+
+// stillNested sorts the gitlinks staged at the start the scan did not find: each that is a folder holding a repository now, and
+// each gone.
+func stillNested(dir task.Dir, scan folderScan, staged map[string]bool) (nested, gone []string) {
+	found := map[string]bool{}
+	for _, path := range scan.nested {
+		found[path] = true
 	}
 	for path := range staged {
 		switch {
@@ -45,7 +58,7 @@ func nestedRepos(ctx context.Context, dir task.Dir, env []string, scan folderSca
 			gone = append(gone, path)
 		}
 	}
-	return nested, gone, nil
+	return nested, gone
 }
 
 // stagedIndex is what the runner's index holds as last staged: the path of each gitlink, a nested repository, and each folder any

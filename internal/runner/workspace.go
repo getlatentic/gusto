@@ -102,6 +102,9 @@ func Diff(dir task.Dir, before Start) error {
 	if before.Unrecorded != "" {
 		return writeUnrecorded(dir, before.Unrecorded)
 	}
+	if done, err := diffWithoutFolder(ctx, dir, before); done {
+		return err
+	}
 	after, scan, err := treeOf(ctx, dir, before.Head, before.LeftOut)
 	var top unreadableTop
 	if errors.As(err, &top) {
@@ -291,14 +294,11 @@ func treeOf(ctx context.Context, dir task.Dir, head string, alsoLeftOut []string
 	for _, file := range scan.unstageable {
 		slog.Warn("a path git cannot stage, or not in time, is left out of the snapshot", "task", dir.Path(), "path", file)
 	}
-	nested, gone, err := nestedRepos(ctx, dir, env, scan, staged.gitlinks)
+	nested, err := nestedRepos(ctx, dir, env, scan, staged.gitlinks)
 	if err != nil {
 		return "", folderScan{}, err
 	}
-	if err := unstage(ctx, dir, env, gone); err != nil {
-		return "", folderScan{}, err
-	}
-	if err := stageFolder(ctx, dir, env, objectLen/2, nested, scan); err != nil {
+	if err := stageFolder(ctx, dir, env, objectLen/2, nested, &scan); err != nil {
 		return "", folderScan{}, err
 	}
 	if err := stageNested(ctx, dir, env, nested, objectLen); err != nil {

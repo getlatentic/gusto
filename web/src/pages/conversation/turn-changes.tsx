@@ -35,10 +35,22 @@ export function TurnChanges({
   const [whole, setWhole] = useState<boolean | null>(null)
   const [draft, setDraft] = useState("")
   const sender = useCommentSend(draft, setDraft, onSent)
-  const loaded = useData<ChangesData>(
-    `/app/api${href}${whole ? "?whole=1" : ""}`
-  )
-  const page = dataOf(loaded)
+  const path = `/app/api${href}${whole ? "?whole=1" : ""}`
+  const loaded = useData<ChangesData>(path)
+  // The last page read whole for this view stays shown when reading it again fails, as a refresh after a send can.
+  const [kept, setKept] = useState<{ path: string; page: ChangesData }>()
+  const fresh = loaded.state === "ready" ? loaded.data : undefined
+  if (fresh && (kept?.page !== fresh || kept.path !== path))
+    setKept({ path, page: fresh })
+  const page = fresh ?? (kept?.path === path ? kept.page : dataOf(loaded))
+  if (!page && loaded.state === "failed" && whole !== null)
+    return (
+      <ViewFailed
+        whole={whole}
+        message={loaded.message}
+        onWhole={() => setWhole((was) => !was)}
+      />
+    )
   if (!page) return <Loading loaded={loaded}>{() => null}</Loading>
   return (
     <Changes
@@ -50,6 +62,37 @@ export function TurnChanges({
       focusToggle={whole !== null}
       onWhole={() => setWhole((was) => !was)}
     />
+  )
+}
+
+// ViewFailed says the view switched to could not be read, with the way back to the other.
+function ViewFailed({
+  whole,
+  message,
+  onWhole,
+}: {
+  whole: boolean
+  message: string
+  onWhole: () => void
+}) {
+  return (
+    <div className="grid gap-3" data-testid="turn-changes">
+      <p role="alert" className="m-0 text-sm text-bad">
+        {whole ? "Everything that changed" : "This reply's own changes"} could
+        not be read: {message}
+      </p>
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto w-fit p-0 text-xs"
+        onClick={onWhole}
+      >
+        {whole
+          ? "Show only this reply's changes"
+          : "Show everything that changed"}
+      </Button>
+    </div>
   )
 }
 
@@ -141,16 +184,15 @@ function Changes({
         onWhole={onWhole}
         focusToggle={focusToggle}
       />
-      {sent && (
-        <p
-          ref={status}
-          tabIndex={-1}
-          role="status"
-          className="m-0 text-sm text-muted-foreground outline-none"
-        >
-          Sent to {page.Agent}.
-        </p>
-      )}
+      {/* The region is always there, so a screen reader announces the words when they are put in it. */}
+      <p
+        ref={status}
+        tabIndex={-1}
+        role="status"
+        className="m-0 text-sm text-muted-foreground outline-none empty:sr-only"
+      >
+        {sent && `Sent to ${page.Agent}.`}
+      </p>
       {sender.refused && (
         <p role="alert" className="m-0 text-sm text-bad">
           {sender.refused}
