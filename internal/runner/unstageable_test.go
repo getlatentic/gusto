@@ -15,7 +15,8 @@ import (
 func TestNamesTakenForDotGitAreTheNamesGitRefuses(t *testing.T) {
 	names := []string{".git.", ".git ", ".git. .", ".GIT", ".Git..", "git~1", "GIT~1", "git~1. ", "git~2", ".git:x", "git~1:x",
 		".gi\u200ct", ".git\ufeff", "\u200c.GIT", "x.git", ".gitx", "git~10", "gitx~1", ".git\\x", "git", ".gitmodules.",
-		"GITMOD~1", "gitmod~4", "gitmod~5", "gi7eba~2", ".gitmodules\u200d", ".gitmodule", "gitmodules"}
+		"GITMOD~1", "gitmod~4", "gitmod~5", "gi7eba~2", ".gitmodules\u200d", ".gitmodule", "gitmodules", "foo\\.git", "x\\git~1",
+		"a\\.GIT.\\b", "x\\.gitmodules", "a\\b", "x\\.gitx"}
 	for _, name := range names {
 		for _, link := range []bool{false, true} {
 			if !link && strings.Contains(strings.ToLower(name), "mod") {

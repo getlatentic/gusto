@@ -57,6 +57,9 @@ func (c *patchCache) summary(dir task.Dir, name string) patchSummary {
 		return kept.(patchSummary)
 	}
 	summary := summarizePatch(dir, name)
+	if summary.unread {
+		return summary
+	}
 	c.keep(&cachedEntry{key: key, stamp: stamp, value: summary, bytes: perEntryBytes + len(key) + sizeOf(summary)})
 	return summary
 }
@@ -70,23 +73,29 @@ func (c *patchCache) turnView(dir task.Dir) turnPatchView {
 	if kept, found := c.kept(key, stamp); found {
 		return kept.(turnPatchView)
 	}
-	view := c.readTurnView(dir)
+	view, unread := c.readTurnView(dir)
+	if unread {
+		return view
+	}
 	c.keep(&cachedEntry{key: key, stamp: stamp, value: view, bytes: perEntryBytes + len(key) + view.size()})
 	return view
 }
 
-func (c *patchCache) readTurnView(dir task.Dir) turnPatchView {
+// readTurnView reads the view, and says whether a patch could not be read to its end, so the view is not kept.
+func (c *patchCache) readTurnView(dir task.Dir) (turnPatchView, bool) {
 	var view turnPatchView
+	whole := c.summary(dir, "diff.patch")
+	unread := whole.unread
 	if !dir.PlainOut(runner.OwnPatch) {
-		view = viewOf(c.summary(dir, "diff.patch"), nil, nil)
+		view = viewOf(whole, nil, nil)
 	} else {
 		own := c.summary(dir, runner.OwnPatch)
-		left, mixed := againstWhole(own, c.summary(dir, "diff.patch"))
-		view = viewOf(own, left, mixed)
+		left, mixed := againstWhole(own, whole)
+		view, unread = viewOf(own, left, mixed), unread || own.unread
 	}
 	unstaged := unstagedOf(dir)
 	view.Unrecorded, view.UnrecordedAll = unstaged.Count, unstaged.All
-	return view
+	return view, unread
 }
 
 // stampOf tells one version of a record's file from another: its size and time.

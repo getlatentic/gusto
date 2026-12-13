@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"hash"
 	"io"
 	"os"
@@ -19,6 +20,8 @@ type patchSummary struct {
 	Names, Deleted, Sources []string
 	Added, Removed          int
 	sums                    map[string][sha256.Size]byte
+	// unread says the patch could not be read to its end, so the summary is not kept for the next time.
+	unread bool
 }
 
 // summarizePatch reads a patch of a turn's record a line at a time and keeps no line, so a turn that wrote a huge file costs the page
@@ -29,7 +32,7 @@ func summarizePatch(dir task.Dir, name string) patchSummary {
 	}
 	file, err := os.Open(dir.OutFile(name))
 	if err != nil {
-		return patchSummary{}
+		return patchSummary{unread: true}
 	}
 	defer file.Close()
 	reader := diffReader{counting: true}
@@ -37,7 +40,7 @@ func summarizePatch(dir task.Dir, name string) patchSummary {
 	// more than a name a file.
 	summing := newSummary()
 	section := sha256.New()
-	eachLine(bufio.NewReaderSize(file, 64<<10), func(start []byte) io.Writer {
+	err = eachLine(bufio.NewReaderSize(file, 64<<10), func(start []byte) io.Writer {
 		reader.read(string(start))
 		if len(reader.files) == 2 {
 			summing.add(reader.files[0], section)
@@ -51,7 +54,9 @@ func summarizePatch(dir task.Dir, name string) patchSummary {
 	if len(reader.files) > 0 {
 		summing.add(reader.files[0], section)
 	}
-	return summing.done()
+	summary := summing.done()
+	summary.unread = err != nil
+	return summary
 }
 
 // summaryBuilder sums up a patch's sections as they are read. A path is named once, by the name its section ends with, and is
@@ -102,12 +107,13 @@ func (b *summaryBuilder) done() patchSummary {
 }
 
 // eachLine gives see the start of each line, without its line ending, which is all that says what the line is, and writes the
-// line's exact bytes to what see gives back, a long line in parts, so no line is held whole.
-func eachLine(lines *bufio.Reader, see func(start []byte) io.Writer) {
+// line's exact bytes to what see gives back, a long line in parts, so no line is held whole. It gives back what stopped the reading
+// before the end, if anything did.
+func eachLine(lines *bufio.Reader, see func(start []byte) io.Writer) error {
 	for {
 		part, err := lines.ReadSlice('\n')
 		if len(part) == 0 && err != nil {
-			return
+			return readEnd(err)
 		}
 		out := see(bytes.TrimRight(part, "\r\n"))
 		for {
@@ -120,9 +126,17 @@ func eachLine(lines *bufio.Reader, see func(start []byte) io.Writer) {
 			part, err = lines.ReadSlice('\n')
 		}
 		if err != nil {
-			return
+			return readEnd(err)
 		}
 	}
+}
+
+// readEnd is the error that stopped a read, none when it was the end of the file.
+func readEnd(err error) error {
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 // sameAs says whether the other patch says the same of the path as this one.

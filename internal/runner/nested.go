@@ -236,22 +236,34 @@ func commonDir(root *os.Root, repo agentRepo, gitDir string) string {
 	return target
 }
 
-// looksLikeRepository says whether git would take the folder for a repository: HEAD a plain file naming a ref under refs/ or an
-// object, and objects and refs folders.
+// looksLikeRepository says whether git would take the folder for a repository, as is_git_directory does: a HEAD, and objects and
+// refs it may enter, a folder or a file anyone may execute.
 func looksLikeRepository(repo agentRepo) bool {
-	if info, err := repo.root.Lstat("HEAD"); err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	if text, ok := repo.readPlain("HEAD", mostRef); !ok || !validHead(string(text)) {
+	if !headLooksValid(repo) {
 		return false
 	}
 	shared := repo.shared()
 	for _, folder := range []string{"objects", "refs"} {
-		if info, err := shared.root.Stat(folder); err != nil || !info.IsDir() {
+		if info, err := shared.root.Stat(folder); err != nil || !info.IsDir() && info.Mode()&0o111 == 0 {
 			return false
 		}
 	}
 	return true
+}
+
+// headLooksValid says whether git takes the repository's HEAD for one: a plain file naming a ref under refs/ or an object, or a link
+// to a path under refs/.
+func headLooksValid(repo agentRepo) bool {
+	info, err := repo.root.Lstat("HEAD")
+	switch {
+	case err != nil:
+		return false
+	case info.Mode()&os.ModeSymlink != 0:
+		target, err := repo.root.Readlink("HEAD")
+		return err == nil && strings.HasPrefix(target, "refs/")
+	}
+	text, ok := repo.readPlain("HEAD", mostRef)
+	return ok && validHead(string(text))
 }
 
 // validHead says whether git takes a HEAD file's text for a HEAD: "ref:", spaces, then a name under refs/; or an object's name.

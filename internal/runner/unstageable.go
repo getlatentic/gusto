@@ -11,15 +11,26 @@ import (
 // takenForDotGit says whether git refuses to stage a path through an entry of this name, other than .git itself, which it passes
 // over: core.protectNTFS, on by default everywhere, takes ".git" and "git~1" followed only by dots and spaces, or by a ":" stream,
 // for .git; core.protectHFS, on by default on macOS, takes ".git" with characters HFS+ ignores in it for .git. A link is also refused
-// under the names those rules take for .gitmodules.
+// under the names those rules take for .gitmodules. core.protectNTFS also reads a "\\" as a folder's end, so each part of a name
+// between them is held to the rules, .git included.
 func takenForDotGit(name string, link bool) bool {
 	if strings.EqualFold(name, ".git") {
 		return false
 	}
-	if ntfsNames(name, ".git") || ntfsShortNames(name, "git~1") || (runtime.GOOS == "darwin" && hfsName(name, ".git")) {
-		return true
+	if strings.Contains(name, `\`) {
+		return slices.ContainsFunc(strings.Split(name, `\`), func(part string) bool {
+			return strings.EqualFold(ntfsStem(part), ".git") || takenForDotGit(part, link)
+		})
 	}
-	return link && (ntfsNames(name, ".gitmodules") || ntfsShortNames(name, "gitmod~", "gi7eba~") || hfsName(name, ".gitmodules"))
+	return takenAsDotGit(name) || link && takenAsGitmodules(name)
+}
+
+func takenAsDotGit(name string) bool {
+	return ntfsNames(name, ".git") || ntfsShortNames(name, "git~1") || (runtime.GOOS == "darwin" && hfsName(name, ".git"))
+}
+
+func takenAsGitmodules(name string) bool {
+	return ntfsNames(name, ".gitmodules") || ntfsShortNames(name, "gitmod~", "gi7eba~") || hfsName(name, ".gitmodules")
 }
 
 // ntfsNames says whether NTFS takes a name for this one: it is, ignoring case, followed only by dots and spaces up to its end or a

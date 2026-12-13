@@ -64,3 +64,5 @@ func folderIn(root *os.Root, name string) (repoFolder, error) {
 	}
 	return repoFolder{root: whole, prefix: name}, nil
 }
+
+func (f repoFolder) Readlink(name string) (string, error) { return f.root.Readlink(f.path(name)) }
