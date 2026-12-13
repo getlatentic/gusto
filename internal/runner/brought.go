@@ -118,7 +118,8 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	if err != nil || len(tips) == 0 {
 		return err
 	}
-	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, picked: picked, after: end.after})
+	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, picked: picked, merges: since.merges,
+		after: end.after})
 	if err != nil {
 		return err
 	}
@@ -192,12 +193,14 @@ type sinceStart struct {
 	made    map[string]bool
 	// checkedOut is each commit a pull or merge moved the head onto, or made.
 	checkedOut []string
+	// merges is each merge commit the agent made.
+	merges []string
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
 	log := repo.headLogSince(ctx, before, objects)
-	since := sinceStart{fetched: append(repo.fetched(ctx), log.movedOnto...), made: log.made,
-		checkedOut: append(slices.Clip(log.movedOnto), log.merges...)}
+	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made,
+		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges}
 	if len(log.merges) == 0 {
 		return since, nil
 	}
@@ -238,8 +241,8 @@ type commit struct {
 
 // broughtCommits is each commit the head moved onto that the turn did not make, newest first: one a ref named when the turn began
 // reaches, as an earlier turn's branch merged in; or one a fetch left a name for that was made before the turn began. A commit the
-// agent made and pushed is fetched too, so the time keeps it the agent's; a commit the agent backdated but kept to itself is not
-// fetched, so it stays the agent's as well. A fetch's names and a commit's time are what the agent's repository says, which the
+// agent made and pushed is fetched too, so the HEAD logs, which name each commit the agent made, keep it the agent's; a commit the
+// agent kept to itself is not fetched, so it stays the agent's as well. A fetch's names and a commit's time are what the agent's repository says, which the
 // agent can write; the reader is shown what the whole difference has that this leaves out.
 func broughtCommits(ctx context.Context, env []string, before Start, heads []string, since sinceStart) ([]commit, map[string]bool, error) {
 	var notBefore []string

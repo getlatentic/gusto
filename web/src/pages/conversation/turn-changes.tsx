@@ -86,6 +86,8 @@ function ViewFailed({
         variant="link"
         size="sm"
         className="h-auto w-fit p-0 text-xs"
+        // It replaces the switch that was pressed, so focus moves to it rather than to the page.
+        autoFocus
         onClick={onWhole}
       >
         {whole

@@ -13,11 +13,13 @@ import (
 
 // turnEnd is where a turn's repository ended: the commit it has checked out, the ends of what was brought, and the working folder
 // as a tree.
-// picked says the tips are each brought commit, oldest first, each taken in as the change from its first parent.
+// picked says the tips are each brought commit, oldest first, each taken in as the change from its first parent. merges is each
+// merge commit the agent made this turn, as it does after resolving a pull that conflicted.
 type turnEnd struct {
 	now    string
 	tips   []string
 	picked bool
+	merges []string
 	after  string
 }
 
@@ -125,25 +127,8 @@ func keptOut(ctx context.Context, g turnGit, missing []rawEntry) ([]rawEntry, er
 	return kept, nil
 }
 
-// mergeTree merges tip into merged, three ways, from base when one is given, else from where they meet. The runner's trees hold files as git cleans them, with the line endings and
-// filters the folder's attributes ask for, and commits may hold them otherwise, so the merge renormalizes, reading attributes as
-// the end tree holds them: from objects, not from files in the folder.
-func mergeTree(ctx context.Context, g turnGit, merged, tip, after, base string) (string, error) {
-	// Git refuses to renormalize in a repository with no work tree, so it is given an empty one of the runner's.
-	empty := filepath.Join(objectsOf(g.dir), "empty")
-	if err := os.MkdirAll(empty, 0o700); err != nil {
-		return "", err
-	}
-	env := withVars(g.env, "GIT_ATTR_SOURCE="+after, "GIT_WORK_TREE="+empty)
-	args := []string{"merge-tree", "--write-tree", "--no-messages", "--allow-unrelated-histories", "-X", "renormalize"}
-	if base != "" {
-		args = append(args, "--merge-base="+base)
-	}
-	return gitLine(ctx, env, append(args, merged, tip)...)
-}
-
 // withBrought merges each brought commit into the start, three ways, as git merges: an earlier turn's edit stays, and so does a
-// file the turn did not touch. A merge that conflicts is not guessed at.
+// file the turn did not touch. A file the merge conflicts on is as the agent resolved it.
 // When the head is itself brought, as a rebasing pull onto history upstream rewrote leaves it, it is merged as a change from the
 // start's commit, so what the rewrite dropped is the pull's and not the turn's.
 func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd) (string, error) {
@@ -161,7 +146,7 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 		if tip, err = mergeable(ctx, g, head, tip, end.now, merged); err != nil {
 			return "", err
 		}
-		if tree, err = mergeTree(ctx, g, merged, tip, end.after, ""); err != nil {
+		if tree, err = takeIn(ctx, g, merged, tip, "", end); err != nil {
 			return "", fmt.Errorf("merging in %s: %w", tip, err)
 		}
 		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-p", tip, "-m", "brought"); err != nil {
@@ -186,7 +171,7 @@ func withPicked(ctx context.Context, g turnGit, merged, start string, end turnEn
 			}
 		}
 		var err error
-		if tree, err = mergeTree(ctx, g, merged, pick, end.after, parent); err != nil {
+		if tree, err = takeIn(ctx, g, merged, pick, parent, end); err != nil {
 			return "", fmt.Errorf("taking in %s: %w", pick, err)
 		}
 		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-m", "picked"); err != nil {

@@ -19,6 +19,9 @@ type headLog struct {
 	// made, whose parents after the first are what it took in. A fetch writes FETCH_HEAD afresh, so a pull is read here too, or a
 	// second pull would hide the first.
 	movedOnto, merges []string
+	// pulled is each of movedOnto a pull moved onto, which it fetched; a merge's fast-forward fetched nothing, so what it moved
+	// onto is brought only when a ref the turn began with or a fetch names it, not when the agent made it in a worktree since gone.
+	pulled []string
 	// made is each commit the agent made here: committed, picked, reverted or replayed by a rebase. What a fetch names and the
 	// agent did not make was brought, whenever it was made, as a commit somebody pushed during the turn.
 	made map[string]bool
@@ -144,6 +147,9 @@ func (log *headLog) read(text []byte, at time.Time) {
 			}
 		case pulling(message) && (strings.Contains(message, "Fast-forward") || strings.Contains(message, "(start): checkout")):
 			log.movedOnto = append(log.movedOnto, commit)
+			if strings.HasPrefix(message, "pull") {
+				log.pulled = append(log.pulled, commit)
+			}
 		}
 	}
 }
