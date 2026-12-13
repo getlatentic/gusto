@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -24,7 +23,7 @@ func writeWholePatch(ctx context.Context, dir task.Dir, env []string, before Sta
 		return err
 	}
 	g := turnGit{dir: dir, env: env, mostEntries: mostEntriesFor(before.Files + files)}
-	huge, err := g.oversized(ctx, from, to, mostPatchedFile)
+	huge, err := g.largeChanges(ctx, from, to, mostPatchedFile)
 	if err != nil || len(huge) == 0 {
 		if err == nil {
 			err = writePatch(ctx, dir, "diff.patch", env, -1, from, to)
@@ -120,33 +119,3 @@ func escapedByte(c byte) string {
 }
 
 var cEscapes = map[byte]string{'\a': `\a`, '\b': `\b`, '\t': `\t`, '\n': `\n`, '\v': `\v`, '\f': `\f`, '\r': `\r`, '"': `\"`, '\\': `\\`}
-
-// oversized is each file that differs between from and to and is larger than most on either side.
-func (g turnGit) oversized(ctx context.Context, from, to string, most int64) ([]rawEntry, error) {
-	entries, err := g.changes(ctx, from, to)
-	if err != nil {
-		return nil, err
-	}
-	objects := blobsOf(entries)
-	if objects == "" {
-		return nil, nil
-	}
-	sizes, err := gitOut(ctx, g.env, strings.NewReader(objects), "cat-file", "--batch-check=%(objectname) %(objectsize)")
-	if err != nil {
-		return nil, err
-	}
-	large := map[string]bool{}
-	for _, line := range strings.Split(string(sizes), "\n") {
-		object, size, _ := strings.Cut(line, " ")
-		if n, err := strconv.ParseInt(size, 10, 64); err == nil && n > most {
-			large[object] = true
-		}
-	}
-	var huge []rawEntry
-	for _, entry := range entries {
-		if large[entry.object] || large[entry.newObject] {
-			huge = append(huge, entry)
-		}
-	}
-	return huge, nil
-}

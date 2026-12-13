@@ -7,7 +7,6 @@ import (
 	"errors"
 	"hash"
 	"io"
-	"os"
 	"slices"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -30,7 +29,7 @@ func summarizePatch(dir task.Dir, name string) patchSummary {
 	if !dir.PlainOut(name) {
 		return patchSummary{}
 	}
-	file, err := os.Open(dir.OutFile(name))
+	file, err := dir.OpenOut(name)
 	if err != nil {
 		return patchSummary{unread: true}
 	}

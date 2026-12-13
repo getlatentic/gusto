@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useRefreshAll } from "@/lib/api"
 import { sendForm } from "@/lib/forms"
+import { useAppDispatch } from "@/store"
+import { commentNotes } from "@/store/comment-notes"
 
 // refusalIn is why the server refused a message, which it says in the address it sends the person on to.
 export function refusalIn(landed: string): string {
@@ -25,12 +27,14 @@ export interface CommentSend {
 
 // useCommentSend sends one comment at a time, whichever box it was written in, and says how the last one went. It is held above
 // the boxes and views, so a send that ends after its box was put away still clears what it sent from the draft, or says why it
-// was refused: through onSent when the view holding it was closed.
+// was not sent: on the conversation, when the view holding it was closed or is hidden.
 export function useCommentSend(
   draft: string,
   setDraft: (words: string) => void,
   // onSent is given where the server sent the person, and what is left of the draft: what they typed while it was sending.
-  onSent: (landed: string, left: string) => void
+  onSent: (landed: string, left: string) => void,
+  // place is the conversation the changes are of, and whether their view is the one shown.
+  place: { conversation: string; shown: boolean }
 ): CommentSend {
   const [sending, setSending] = useState(false)
   const [landed, setLanded] = useState(0)
@@ -48,6 +52,18 @@ export function useCommentSend(
       drawn.current = false
     }
   }, [])
+  const shown = useRef(place.shown)
+  useEffect(() => {
+    shown.current = place.shown
+  }, [place.shown])
+  const dispatch = useAppDispatch()
+  const notSent = (words: string) => {
+    setRefused(words)
+    if (!drawn.current || !shown.current)
+      dispatch(
+        commentNotes.actions.told({ conversation: place.conversation, words })
+      )
+  }
   const refresh = useRefreshAll()
   const clear = useCallback(() => setRefused(""), [])
   const send = async (form: HTMLFormElement) => {
@@ -61,8 +77,7 @@ export function useCommentSend(
       refresh()
       const why = refusalIn(where)
       if (why) {
-        setRefused(`That was not sent: ${why}`)
-        if (!drawn.current) onSent(where, latest.current)
+        notSent(`That comment was not sent: ${why}`)
         return
       }
       const left = afterSent(latest.current, words)
@@ -70,8 +85,8 @@ export function useCommentSend(
       setLanded((count) => count + 1)
       onSent(where, left)
     } catch (err) {
-      setRefused(
-        `That was not sent. ${err instanceof Error ? err.message : "Try again."}`
+      notSent(
+        `That comment was not sent. ${err instanceof Error ? err.message : "Try again."}`
       )
     } finally {
       busy.current = false

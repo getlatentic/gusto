@@ -251,7 +251,7 @@ describe("a turn's changes", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: "Send to Ada" }))
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "That was not sent: the room is archived"
+      "That comment was not sent: the room is archived"
     )
     expect(screen.queryByText("Sent to Ada.")).toBeNull()
     expect(onSent).not.toHaveBeenCalled()

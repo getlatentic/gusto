@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -80,8 +81,13 @@ func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > most {
 		return nil, false
 	}
-	text, err := io.ReadAll(io.LimitReader(file, most))
-	return text, err == nil
+	// Read into a buffer of the file's size, so a file at the cap costs its size and not the doubling io.ReadAll grows by.
+	text := make([]byte, info.Size())
+	n, err := io.ReadFull(file, text)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return nil, false
+	}
+	return text[:n], true
 }
 
 // head is the commit HEAD names, directly or through the branch it points at, or nothing.
@@ -128,12 +134,12 @@ func (a agentRepo) packedRefs() []namedRef {
 		return nil
 	}
 	var refs []namedRef
-	for _, line := range strings.Split(string(text), "\n") {
-		object, name, found := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
-		if found && objectName(object) != "" {
-			refs = append(refs, namedRef{name: name, object: object})
+	eachLine(text, func(line []byte) {
+		object, name, found := bytes.Cut(line, []byte(" "))
+		if found && objectName(string(object)) != "" {
+			refs = append(refs, namedRef{name: string(name), object: string(object)})
 		}
-	}
+	})
 	return refs
 }
 
@@ -232,19 +238,19 @@ func (a agentRepo) fetchHeadsMarked() (forMerge, rest []string) {
 		return nil, nil
 	}
 	seen := map[string]bool{}
-	for _, line := range strings.Split(string(text), "\n") {
-		fields := strings.SplitN(line, "\t", 3)
-		object := objectName(fields[0])
+	eachLine(text, func(line []byte) {
+		first, after, _ := bytes.Cut(line, []byte("\t"))
+		object := objectName(string(first))
 		if object == "" || seen[object] {
-			continue
+			return
 		}
 		seen[object] = true
-		if len(fields) > 1 && fields[1] == "not-for-merge" {
+		if mark, _, _ := bytes.Cut(after, []byte("\t")); string(mark) == "not-for-merge" {
 			rest = append(rest, object)
 		} else {
 			forMerge = append(forMerge, object)
 		}
-	}
+	})
 	return forMerge, rest
 }
 

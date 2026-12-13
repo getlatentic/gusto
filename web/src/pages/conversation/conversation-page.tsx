@@ -8,6 +8,7 @@ import { api } from "@/store/api"
 import { useShell } from "@/lib/shell"
 import { QueuedMessages } from "@/pages/conversation/queued-messages"
 import { AddDialog } from "@/pages/conversation/add-dialog"
+import { CommentNote } from "@/pages/conversation/comment-note"
 import {
   ConversationComposer,
   type ComposerHandle,
@@ -155,6 +156,7 @@ function Conversation({ page }: { page: ConversationData }) {
           />
           <div className="px-6 pt-2 pb-3 max-nav:px-3">
             <QueuedMessages page={page} />
+            <CommentNote conversation={page.Path} />
             <ConversationComposer page={page} live={live} handle={composer} />
           </div>
         </section>

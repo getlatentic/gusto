@@ -2,6 +2,7 @@ import { useState } from "react"
 import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
+import { CommentNote } from "@/pages/conversation/comment-note"
 import { FilePanel } from "@/pages/conversation/file-panel"
 import { TurnChanges } from "@/pages/conversation/turn-changes"
 import type { ChangesData, ConversationData } from "@/pages/conversation/types"
@@ -118,20 +119,23 @@ function Panel({ onSent }: { onSent: (landed: string) => void }) {
   ])
   const [current, setCurrent] = useState(href)
   return (
-    <FilePanel
-      page={{} as ConversationData}
-      open={open}
-      current={current}
-      onShow={setCurrent}
-      onClose={(closed) => {
-        const left = open.filter((file) => file.href !== closed)
-        setOpen(left)
-        if (closed === current) setCurrent(left[0]?.href ?? "")
-      }}
-      onCloseAll={vi.fn()}
-      onOpen={vi.fn()}
-      onSent={onSent}
-    />
+    <>
+      <CommentNote conversation="/instances/p1/threads/1" />
+      <FilePanel
+        page={{} as ConversationData}
+        open={open}
+        current={current}
+        onShow={setCurrent}
+        onClose={(closed) => {
+          const left = open.filter((file) => file.href !== closed)
+          setOpen(left)
+          if (closed === current) setCurrent(left[0]?.href ?? "")
+        }}
+        onCloseAll={vi.fn()}
+        onOpen={vi.fn()}
+        onSent={onSent}
+      />
+    </>
   )
 }
 

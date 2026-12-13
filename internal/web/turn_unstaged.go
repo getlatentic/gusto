@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"os"
 
 	"github.com/getlatentic/gusto/internal/runner"
 	"github.com/getlatentic/gusto/pkg/task"
@@ -22,7 +21,7 @@ func unstagedOf(dir task.Dir) (left runner.Unstaged, unread bool) {
 	if !dir.PlainOut(runner.UnstagedList) {
 		return none, false
 	}
-	file, err := os.Open(dir.OutFile(runner.UnstagedList))
+	file, err := dir.OpenOut(runner.UnstagedList)
 	if errors.Is(err, fs.ErrNotExist) {
 		return none, false
 	}

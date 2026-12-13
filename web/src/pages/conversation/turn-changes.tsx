@@ -28,13 +28,19 @@ const openedAll = 8
 export function TurnChanges({
   href,
   onSent,
+  shown = true,
 }: {
   href: string
   onSent: (landed: string, left: string) => void
+  // shown says the view is the one in front, not kept drawn behind another.
+  shown?: boolean
 }) {
   const [whole, setWhole] = useState<boolean | null>(null)
   const [draft, setDraft] = useState("")
-  const sender = useCommentSend(draft, setDraft, onSent)
+  const sender = useCommentSend(draft, setDraft, onSent, {
+    conversation: conversationOf(href),
+    shown,
+  })
   const path = `/app/api${href}${whole ? "?whole=1" : ""}`
   const loaded = useData<ChangesData>(path)
   // The last page read whole for this view stays shown when reading it again fails, as a refresh after a send can.
@@ -97,6 +103,11 @@ function ViewFailed({
       </Button>
     </div>
   )
+}
+
+// conversationOf is the conversation a turn's changes address is under.
+export function conversationOf(href: string): string {
+  return href.split("/changes/")[0]
 }
 
 interface Target {

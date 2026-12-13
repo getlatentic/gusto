@@ -1,7 +1,6 @@
 package web
 
 import (
-	"os"
 	"strings"
 
 	"github.com/getlatentic/gusto/internal/tasks"
@@ -89,7 +88,7 @@ func said(dir task.Dir) string {
 	if !dir.PlainOut("transcript.log") {
 		return ""
 	}
-	text, err := os.ReadFile(dir.OutFile("transcript.log"))
+	text, err := dir.ReadOut("transcript.log")
 	if err != nil {
 		return ""
 	}

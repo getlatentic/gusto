@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -34,7 +33,7 @@ func readExcerpt(dir task.Dir, id, name string, limit int) (excerpt, bool) {
 	if !dir.PlainOut(name) {
 		return excerpt{}, false
 	}
-	file, err := os.Open(dir.OutFile(name))
+	file, err := dir.OpenOut(name)
 	if err != nil {
 		return excerpt{}, false
 	}

@@ -22,7 +22,7 @@ type folderScan struct {
 	// unstageable is each path git would refuse to stage, fail on, or take longer to stage than the runner waits, and so is left
 	// out: a .gitmodules that is a link, a name git takes for .git, a path longer than the system lets one be, a file too large.
 	unstageable []string
-	// ignoreFiles is each .gitignore in the folders scanned, up to mostIgnoreFiles of them.
+	// ignoreFiles is the file git reads as .gitignore in each folder scanned, whatever case it is written in.
 	ignoreFiles []string
 }
 
@@ -148,11 +148,28 @@ func (s *folderScanner) noteUnstageable(rel string, entries []fs.DirEntry) {
 		case entry.Type().IsRegular():
 			if info, err := entry.Info(); err == nil && !s.sizes.add(name, info.Size()) {
 				s.leaveOut(name)
-			} else if entry.Name() == ".gitignore" && len(s.found.ignoreFiles) < mostIgnoreFiles {
+			} else if s.readAsIgnoreFile(rel, entry) {
 				s.found.ignoreFiles = append(s.found.ignoreFiles, name)
 			}
 		}
 	}
+}
+
+// readAsIgnoreFile says whether entry is the file git reads as rel's .gitignore: named so, or, on a file system that ignores case,
+// the same file under another case.
+func (s *folderScanner) readAsIgnoreFile(rel string, entry fs.DirEntry) bool {
+	if entry.Name() == ".gitignore" {
+		return true
+	}
+	if !strings.EqualFold(entry.Name(), ".gitignore") {
+		return false
+	}
+	opened, err := s.root.Lstat(path.Join(rel, ".gitignore"))
+	if err != nil {
+		return false
+	}
+	found, err := entry.Info()
+	return err == nil && os.SameFile(opened, found)
 }
 
 func (s *folderScanner) leaveOut(name string) {

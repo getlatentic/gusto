@@ -122,7 +122,7 @@ export function FilePanel({
           className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8"
           data-testid={href === current ? "panel-changes" : undefined}
         >
-          <TurnChanges href={href} onSent={onSent} />
+          <TurnChanges href={href} onSent={onSent} shown={href === current} />
         </div>
       ))}
       {current === roomFilesTab ? (

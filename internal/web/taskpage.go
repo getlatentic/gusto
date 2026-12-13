@@ -50,7 +50,7 @@ func (r ran) Says() string {
 // ranBy reads what a run did. It is bounded, because a harness that loops
 // can write thousands, and the file itself is one link away.
 func ranBy(dir task.Dir) []ran {
-	file, err := os.Open(dir.OutFile("commands.jsonl"))
+	file, err := dir.OpenOut("commands.jsonl")
 	if err != nil {
 		return nil
 	}

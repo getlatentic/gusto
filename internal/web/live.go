@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -103,7 +102,7 @@ func transcriptOf(dir task.Dir) (string, dropped) {
 	if !dir.PlainOut("transcript.log") {
 		return "", dropped{}
 	}
-	text, err := os.ReadFile(dir.OutFile("transcript.log"))
+	text, err := dir.ReadOut("transcript.log")
 	if err != nil {
 		return "", dropped{}
 	}

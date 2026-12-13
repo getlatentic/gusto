@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path"
@@ -159,6 +160,35 @@ func (d Dir) PlainOut(n string) bool {
 	}
 	info, err := os.Lstat(d.OutFile(n))
 	return err == nil && info.Mode().IsRegular()
+}
+
+// OpenOut opens out/n to read when it is a plain file, checked on the file opened, so what PlainOut said cannot have been swapped
+// since for a pipe that would hold the reader. A link out of out/ is refused.
+func (d Dir) OpenOut(n string) (*os.File, error) {
+	root, err := d.outRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.OpenFile(n, os.O_RDONLY|readFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		return nil, fmt.Errorf("out/%s is not a plain file", n)
+	}
+	return file, nil
+}
+
+// ReadOut reads out/n whole, as OpenOut opens it.
+func (d Dir) ReadOut(n string) ([]byte, error) {
+	file, err := d.OpenOut(n)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
 }
 
 // CreateOut makes out/n afresh for the runner to write. An agent that can write out/ can leave a link, a pipe or a folder at the

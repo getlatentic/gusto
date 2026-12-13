@@ -3,7 +3,6 @@ package web
 import (
 	"bufio"
 	"bytes"
-	"os"
 	"strings"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -16,7 +15,7 @@ func readPatch(dir task.Dir, id, name string) (patchView, bool) {
 	if !dir.PlainOut(name) {
 		return patchView{}, false
 	}
-	file, err := os.Open(dir.OutFile(name))
+	file, err := dir.OpenOut(name)
 	if err != nil {
 		return patchView{}, false
 	}

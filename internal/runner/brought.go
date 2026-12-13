@@ -250,12 +250,7 @@ func borrowShallow(dir task.Dir, repo agentRepo) error {
 	if !ok {
 		return nil
 	}
-	var names []string
-	for _, line := range strings.Fields(string(text)) {
-		if objectName(line) != "" {
-			names = append(names, line)
-		}
-	}
+	names := objectNames(text)
 	return os.WriteFile(filepath.Join(objectsOf(dir), "shallow"), []byte(strings.Join(names, "\n")+"\n"), 0o644)
 }
 

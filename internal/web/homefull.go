@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"os"
 
 	"github.com/getlatentic/gusto/pkg/task"
 )
@@ -17,7 +16,7 @@ type fullHome struct {
 
 // homeFullOf is the turn's note about a full home, or nil when its home was not why it ended.
 func homeFullOf(dir task.Dir) *fullHome {
-	text, err := os.ReadFile(dir.OutFile("home.json"))
+	text, err := dir.ReadOut("home.json")
 	if err != nil {
 		return nil
 	}

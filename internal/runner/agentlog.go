@@ -233,13 +233,7 @@ func (a agentRepo) mergeHeads() []string {
 	if !ok {
 		return nil
 	}
-	var heads []string
-	for _, line := range strings.Fields(string(text)) {
-		if objectName(line) != "" {
-			heads = append(heads, line)
-		}
-	}
-	return heads
+	return objectNames(text)
 }
 
 // squashHeads is each commit a squash merge not yet committed is taking in: git writes them to SQUASH_MSG, and no MERGE_HEAD.
@@ -248,22 +242,24 @@ func (a agentRepo) squashHeads() []string {
 	if !ok {
 		return nil
 	}
-	return squashedCommits(string(text))
+	return squashedCommits(text)
 }
 
 // squashedPreface is how git begins the message of a squash merge, which lists each commit it took in.
 const squashedPreface = "Squashed commit of the following:"
 
 // squashedCommits is each commit a squash merge's message lists, as git writes it: a line "commit" and the commit's name.
-func squashedCommits(message string) []string {
-	if !strings.HasPrefix(strings.TrimSpace(message), squashedPreface) {
+func squashedCommits(message []byte) []string {
+	if !bytes.HasPrefix(bytes.TrimSpace(message), []byte(squashedPreface)) {
 		return nil
 	}
 	var commits []string
-	for _, line := range strings.Split(message, "\n") {
-		if name, found := strings.CutPrefix(line, "commit "); found && objectName(strings.TrimSpace(name)) != "" {
-			commits = append(commits, strings.TrimSpace(name))
+	eachLine(message, func(line []byte) {
+		if name, found := bytes.CutPrefix(line, []byte("commit ")); found {
+			if object := objectName(string(bytes.TrimSpace(name))); object != "" {
+				commits = append(commits, object)
+			}
 		}
-	}
+	})
 	return commits
 }
