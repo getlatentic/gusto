@@ -195,9 +195,9 @@ func TestCommitsWithManyParentsAreNotHeldWhole(t *testing.T) {
 	}
 }
 
-// The runner keeps its trees in a temp folder of its own. One another user made, or can write in, is refused before git runs in
-// it; and a repository left there, by a run that failed before its Diff or by anybody, is replaced, never taken up with its
-// configuration.
+// The runner keeps its trees in a temp folder of its own. One another user made, or can write in, is not used: the runner makes
+// another of a name nobody foresees. A repository left in its own, by a run that failed before its Diff, is replaced, never taken
+// up with its configuration.
 func TestAPlantedRunnerRepositoryIsNotRun(t *testing.T) {
 	for _, mode := range []os.FileMode{0o777, 0o700} {
 		t.Run(mode.String(), func(t *testing.T) {
@@ -215,9 +215,8 @@ func TestAPlantedRunnerRepositoryIsNotRun(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "hook.sh")
 			must(t, os.WriteFile(script, []byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0o755))
 			gitIn(t, planted, "", "config", "core.fsmonitor", script)
-			_, err = runner.Snapshot(dir)
-			if mode == 0o777 && err == nil {
-				t.Error("the snapshot used a temp folder anybody may write in")
+			if _, err := runner.Snapshot(dir); err != nil {
+				t.Errorf("the snapshot failed: %v", err)
 			}
 			if _, err := os.Stat(ran); err == nil {
 				t.Fatal("the snapshot ran a program named by a repository left at the runner's repository's name")

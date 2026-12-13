@@ -2,6 +2,10 @@ package runner
 
 import (
 	"context"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -27,23 +31,90 @@ func (a agentRepo) headLogSince(ctx context.Context, at time.Time, objects strin
 	if !ok {
 		text, ok = a.reftableLog(ctx, objects)
 	}
-	if !ok {
-		return log
+	if ok {
+		log.read(text, at)
 	}
+	for _, name := range a.worktrees() {
+		if text, ok := a.readPlain(path.Join("worktrees", name, "logs", "HEAD"), mostRefsFile); ok {
+			log.read(text, at)
+		}
+	}
+	left := int64(mostRefsFile)
+	for _, name := range a.branchLogs() {
+		if text, ok := a.readPlain(name, left); ok {
+			left -= int64(len(text))
+			log.read(text, at)
+		}
+	}
+	return log
+}
+
+// mostBranchLogs is how many branches' logs the runner reads; together they are read up to mostRefsFile bytes.
+const mostBranchLogs = 256
+
+// branchLogs is the log of each of the repository's branches, as logs/refs/heads/ keeps them: git logs a commit in its branch's
+// log in whichever worktree it was made, and that log outlives the worktree.
+func (a agentRepo) branchLogs() []string {
+	var logs []string
+	folders := []string{"logs/refs/heads"}
+	for len(folders) > 0 && len(logs) < mostBranchLogs {
+		folder := folders[0]
+		folders = folders[1:]
+		for _, entry := range a.listFolder(folder, mostBranchLogs) {
+			name := path.Join(folder, entry.Name())
+			if entry.IsDir() {
+				folders = append(folders, name)
+			} else if entry.Type().IsRegular() && len(logs) < mostBranchLogs {
+				logs = append(logs, name)
+			}
+		}
+	}
+	return logs
+}
+
+// listFolder is at most most entries of a folder of the repository's, or none when it is not a folder.
+func (a agentRepo) listFolder(name string, most int) []fs.DirEntry {
+	folder, err := a.root.OpenFile(filepath.FromSlash(name), os.O_RDONLY|openFlags, 0)
+	if err != nil {
+		return nil
+	}
+	defer folder.Close()
+	entries, _ := folder.ReadDir(most)
+	return entries
+}
+
+// read adds what the entries of a HEAD log written at or after at say.
+func (log *headLog) read(text []byte, at time.Time) {
 	for _, line := range strings.Split(string(text), "\n") {
 		commit, message := logEntry(line, at)
 		switch {
 		case commit == "":
 		case madeByAgent(message):
 			log.made[commit] = true
-			if strings.Contains(message, "Merge made") {
+			// A merge the agent committed itself, after a pull stopped at a conflict or with --no-commit, took in its other
+			// parents as a merge that committed at once did.
+			if strings.Contains(message, "Merge made") || strings.HasPrefix(message, "commit (merge)") {
 				log.merges = append(log.merges, commit)
 			}
 		case pulling(message) && (strings.Contains(message, "Fast-forward") || strings.Contains(message, "(start): checkout")):
 			log.movedOnto = append(log.movedOnto, commit)
 		}
 	}
-	return log
+}
+
+// mostWorktrees is how many of the repository's linked worktrees the runner reads the HEAD logs of.
+const mostWorktrees = 64
+
+// worktrees is the name of each of the repository's linked worktrees, as git keeps them under worktrees/: work the agent
+// committed in one with no branch is logged there, not in the repository's own HEAD log.
+func (a agentRepo) worktrees() []string {
+	var names []string
+	for _, entry := range a.listFolder("worktrees", mostWorktrees) {
+		if entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
 }
 
 // logEntry is the commit a line of the HEAD log moved onto and its message, when it was written at or after at.

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/getlatentic/gusto/internal/repoaccess"
@@ -95,7 +96,7 @@ func Diff(dir task.Dir, before Start) error {
 	if err := dir.RemoveOut(OwnPatch); err != nil {
 		return err
 	}
-	if err := writePatch(ctx, dir, "diff.patch", ownObjects(dir), -1, before.Tree, after); err != nil {
+	if err := writeWholePatch(ctx, dir, ownObjects(dir), before.Tree, after); err != nil {
 		return err
 	}
 	whole, err := os.Stat(dir.OutFile("diff.patch"))
@@ -120,17 +121,52 @@ func objectsOf(dir task.Dir) string {
 	return filepath.Join(runnerTemp(), "trees-"+hex.EncodeToString(sum[:8]))
 }
 
-// runnerTemp is the runner's own folder in the shared temp folder, one for each user that runs it.
+// runnerTemps is the runner's own folder chosen in each temp folder, so a turn's snapshot and diff, run by one process, use one.
+var runnerTemps = struct {
+	sync.Mutex
+	chosen map[string]string
+}{chosen: map[string]string{}}
+
+// runnerTemp is the runner's own folder in the shared temp folder: the one chosen, or, before one is, gusto-runner-<uid>.
 func runnerTemp() string {
+	runnerTemps.Lock()
+	defer runnerTemps.Unlock()
+	if chosen, found := runnerTemps.chosen[os.TempDir()]; found {
+		return chosen
+	}
+	return stableRunnerTemp()
+}
+
+func stableRunnerTemp() string {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("gusto-runner-%d", os.Getuid()))
 }
 
 var errTempNotOwn = errors.New("the runner's temp folder is not its own: another user made it, or can write in it")
 
-// makeRunnerTemp makes the runner's temp folder, readable by nobody else, or checks the one there is so: a folder, not a link,
-// that the runner owns and nobody else may enter. A repository another user planted there would run what its configuration names.
+// makeRunnerTemp chooses the runner's temp folder, readable by nobody else: gusto-runner-<uid> when the runner made it, a folder
+// not a link that it owns and nobody else may enter. A repository another user planted there would run what its configuration
+// names, so when somebody else made that name first, a folder of a name nobody can foresee is made instead and logged.
 func makeRunnerTemp() error {
-	folder := runnerTemp()
+	runnerTemps.Lock()
+	defer runnerTemps.Unlock()
+	if _, found := runnerTemps.chosen[os.TempDir()]; found {
+		return nil
+	}
+	folder := stableRunnerTemp()
+	err := checkRunnerTemp(folder)
+	if errors.Is(err, errTempNotOwn) {
+		slog.Warn("somebody else made the runner's temp folder; the runner uses one of its own", "folder", folder)
+		folder, err = os.MkdirTemp(os.TempDir(), filepath.Base(folder)+"-*")
+	}
+	if err != nil {
+		return err
+	}
+	runnerTemps.chosen[os.TempDir()] = folder
+	return nil
+}
+
+// checkRunnerTemp makes the folder, or checks the one there is a folder, not a link, that the runner owns and nobody else may enter.
+func checkRunnerTemp(folder string) error {
 	if err := os.Mkdir(folder, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}

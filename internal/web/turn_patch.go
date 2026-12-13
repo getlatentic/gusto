@@ -145,6 +145,7 @@ func againstWhole(own, whole patchSummary) (left, mixed []string) {
 	for _, name := range whole.Names {
 		switch {
 		case !mentioned[name]:
+			mentioned[name] = true
 			left = append(left, name)
 		case !own.sameAs(whole, name):
 			mixed = append(mixed, name)

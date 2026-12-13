@@ -9,17 +9,36 @@ import (
 	pathpkg "path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// stageFolder stages the working folder but the nested repositories and what the scan leaves out, and the files the agent tracks
-// that its ignore rules match.
+// stageFolder stages the working folder but the nested repositories and what the scan leaves out, then the files the agent
+// tracks that its ignore rules match. Those last do not fail the snapshot: what cannot be read or staged is logged and left out.
 func stageFolder(ctx context.Context, dir task.Dir, env []string, head string, nested []string, scan folderScan) error {
 	if err := addFolder(ctx, dir, env, nested, scan.unreadable, scan.unstageable); err != nil {
 		return err
 	}
-	return addTrackedIgnored(ctx, dir, env, head, leftOut(nested, scan.unreadable, scan.unstageable))
+	// A repository with no commit yet is in the hash the runner's repository is made in when there is no head.
+	hashLen := objectLen(head) / 2
+	paths, err := trackedPaths(ctx, dir, hashLen, leftOut(nested, scan.unreadable, scan.unstageable))
+	if err != nil {
+		return loggedUnlessStopped(ctx, dir, "the agent's index could not be read to stage what it tracks", err)
+	}
+	if err := addTrackedIgnored(ctx, dir, env, paths); err != nil {
+		return loggedUnlessStopped(ctx, dir, "files the agent tracks that its ignore rules match are left out", err)
+	}
+	return nil
+}
+
+// loggedUnlessStopped logs what failed and goes on, unless the deadline passed.
+func loggedUnlessStopped(ctx context.Context, dir task.Dir, what string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	slog.Warn(what, "task", dir.Path(), "err", err)
+	return nil
 }
 
 // addFolder stages the working folder but the paths left out. An attribute can make git refuse a file, as a working-tree-encoding
@@ -44,49 +63,66 @@ func addFolder(ctx context.Context, dir task.Dir, env []string, left ...[]string
 // mostTrackedBytes is how much of the agent's tracked paths the runner holds to find those its ignore rules match.
 const mostTrackedBytes = 64 << 20
 
-// addTrackedIgnored stages each file the agent's index tracks that the folder's ignore rules match, as a file committed with
-// `git add -f`: git add -A leaves out what is ignored, though the agent's git records changes to it. left is each path, and what
-// is under it, that the snapshot leaves out. Nothing here fails the snapshot: what cannot be read or staged is logged and left out.
-func addTrackedIgnored(ctx context.Context, dir task.Dir, env []string, head string, left map[string]bool) error {
-	// A repository with no commit yet is in the hash the runner's repository is made in when there is no head.
-	hashLen := objectLen(head) / 2
-	paths, err := trackedPaths(ctx, dir, hashLen, left)
-	if err == nil && len(paths) > 0 {
-		paths, err = ignoredPaths(ctx, dir, env, paths)
-	}
-	if err == nil && len(paths) > 0 {
-		err = addForced(ctx, dir, env, paths)
-	}
-	if err != nil && ctx.Err() == nil {
-		slog.Warn("files the agent tracks that its ignore rules match are left out of the snapshot", "task", dir.Path(), "err", err)
+// addTrackedIgnored stages each of the paths the agent's index tracks that the folder's ignore rules match, as a file committed
+// with `git add -f`: git add -A leaves out what is ignored, though the agent's git records changes to it.
+func addTrackedIgnored(ctx context.Context, dir task.Dir, env []string, tracked []string) error {
+	if len(tracked) == 0 {
 		return nil
 	}
-	return ctx.Err()
+	ignored, err := ignoredPaths(ctx, dir, env, tracked)
+	if err != nil || len(ignored) == 0 {
+		return err
+	}
+	return addForced(ctx, dir, env, ignored)
 }
 
 // trackedPaths is each file the agent's index tracks that git could stage: in the folder's own .git, not a nested repository or a
-// folder kept as one entry or a file a sparse checkout leaves out, and under real folders that are not left out.
+// folder kept as one entry or a file a sparse checkout leaves out, and under real folders that are not left out. At most
+// mostTrackedBytes of them are held.
 func trackedPaths(ctx context.Context, dir task.Dir, hashLen int, left map[string]bool) ([]string, error) {
-	repo, ok := openAgentRepo(workingFolderOf(dir))
-	if !ok {
-		return nil, nil
-	}
-	defer repo.close()
-	file, err := repo.root.OpenFile("index", os.O_RDONLY|openFlags, 0)
-	if err != nil {
-		return nil, nil
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
-		return nil, errBadIndex
-	}
 	root, err := os.OpenRoot(workingFolderOf(dir))
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	check := stageCheck{root: root, left: left, real: map[string]bool{}}
+	var paths []string
+	held := 0
+	_, err = eachAgentEntry(ctx, dir, hashLen, func(entry indexEntry) error {
+		if !check.wants(entry) {
+			return nil
+		}
+		if held += len(entry.name); held > mostTrackedBytes {
+			return errors.New("the agent's index tracks more paths than the runner holds")
+		}
+		paths = append(paths, string(entry.name))
+		return nil
+	})
+	return paths, err
+}
+
+// mostTrackedEntries is the most entries of the agent's index the runner reads to stage what it tracks as the agent's git does.
+const mostTrackedEntries = 1 << 22
+
+// eachAgentEntry gives take each entry of the agent's index, as eachEntry reads it, and is when the index was written. An index
+// the runner cannot open has no entries.
+func eachAgentEntry(ctx context.Context, dir task.Dir, hashLen int, take func(indexEntry) error) (time.Time, error) {
+	repo, ok := openAgentRepo(workingFolderOf(dir))
+	if !ok {
+		return time.Time{}, nil
+	}
+	defer repo.close()
+	file, err := repo.root.openPlain("index")
+	if err != nil {
+		return time.Time{}, nil
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
+		return time.Time{}, errBadIndex
+	}
 	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: hashLen, openShared: repo.root.openPlain}
-	return index.stageable(ctx, stageCheck{root: root, left: left, real: map[string]bool{}})
+	return info.ModTime(), index.eachEntry(ctx, mostTrackedEntries, take)
 }
 
 // stageCheck says whether git can stage a path the agent's index names.
@@ -115,26 +151,6 @@ func (c stageCheck) allows(file string) bool {
 		c.real[folder] = realFolders(c.root, folder)
 	}
 	return c.real[folder]
-}
-
-// mostTrackedEntries is the most entries of the agent's index the runner reads to find the files its ignore rules match.
-const mostTrackedEntries = 1 << 22
-
-// stageable reads every entry of the index and keeps the paths of files the check allows, at most mostTrackedBytes of them.
-func (r *indexReader) stageable(ctx context.Context, check stageCheck) ([]string, error) {
-	var paths []string
-	held := 0
-	err := r.eachEntry(ctx, mostTrackedEntries, func(entry indexEntry) error {
-		if !check.wants(entry) {
-			return nil
-		}
-		if held += len(entry.name); held > mostTrackedBytes {
-			return errors.New("the agent's index tracks more paths than the runner holds")
-		}
-		paths = append(paths, string(entry.name))
-		return nil
-	})
-	return paths, err
 }
 
 // ignoredPaths is each of the paths the folder's ignore rules match that the runner's index does not hold, and that is in the folder.

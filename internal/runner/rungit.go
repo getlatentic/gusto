@@ -65,9 +65,15 @@ func gitLine(ctx context.Context, env []string, args ...string) (string, error) 
 	return strings.TrimSpace(line), err
 }
 
-// writePatch writes the difference between two trees to a file of the record, binary files whole so the patch applies, as git
-// writes it and not held in memory. A patch that would grow past most bytes is not kept; less than zero is no limit.
+// writePatch writes out/name: the difference from from to to as `git diff --binary` writes it, at most most bytes of it unless most
+// is negative.
 func writePatch(ctx context.Context, dir task.Dir, name string, env []string, most int64, from, to string) error {
+	return writeDiffs(ctx, dir, name, env, most, nil, []string{"diff", "--binary", from, to})
+}
+
+// writeDiffs writes out/name afresh as start, then what the git commands given print, one after the other, at most most bytes of
+// it unless most is negative. What a failed write left is removed.
+func writeDiffs(ctx context.Context, dir task.Dir, name string, env []string, most int64, start io.Reader, diffs ...[]string) error {
 	file, err := dir.CreateOut(name)
 	if err != nil {
 		return err
@@ -77,7 +83,17 @@ func writePatch(ctx context.Context, dir task.Dir, name string, env []string, mo
 	if most >= 0 {
 		out = capped
 	}
-	err = gitTo(ctx, out, env, nil, "diff", "--binary", from, to)
+	if start != nil {
+		_, err = io.Copy(out, start)
+	}
+	for _, args := range diffs {
+		if err != nil {
+			break
+		}
+		if err = gitTo(ctx, out, env, nil, args...); err != nil {
+			break
+		}
+	}
 	if capped.over {
 		err = errTooLarge
 	}

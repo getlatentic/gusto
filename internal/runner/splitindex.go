@@ -36,8 +36,8 @@ func (r *indexReader) eachEntry(ctx context.Context, most int, take func(indexEn
 	return r.eachShared(ctx, most, link, replacing, take)
 }
 
-// ownEntries gives take each of the index's count entries that has a name, and is the marks of each that has none: in a split
-// index, those that replace a shared index's entries, in order.
+// ownEntries gives take each of the index's count entries that has a name, and is each that has none: in a split index, those
+// that replace a shared index's entries, in order.
 func (r *indexReader) ownEntries(ctx context.Context, count int, take func(indexEntry) error) ([]indexEntry, error) {
 	var replacing []indexEntry
 	for i := range count {
@@ -49,7 +49,8 @@ func (r *indexReader) ownEntries(ctx context.Context, count int, take func(index
 			return nil, err
 		}
 		if len(entry.name) == 0 {
-			replacing = append(replacing, indexEntry{folder: entry.folder, gitlink: entry.gitlink, skips: entry.skips})
+			entry.name = nil
+			replacing = append(replacing, entry)
 		} else if err := take(entry); err != nil {
 			return nil, err
 		}
@@ -96,8 +97,8 @@ func (r *indexReader) splitLink(most int) (*splitIndexLink, error) {
 	return link, nil
 }
 
-// eachShared gives take each entry of the shared index the link names that is not deleted, with the marks of the entry that
-// replaces it, if one does.
+// eachShared gives take each entry of the shared index the link names that is not deleted, as the entry that replaces it has it,
+// if one does.
 func (r *indexReader) eachShared(ctx context.Context, most int, link *splitIndexLink, replacing []indexEntry,
 	take func(indexEntry) error) error {
 	file, err := r.openShared("sharedindex." + hex.EncodeToString(link.shared))
@@ -137,16 +138,17 @@ func (r *indexReader) sharedReader(file *os.File, most int) (*indexReader, int, 
 	return shared, count, nil
 }
 
-// apply gives take the shared index's entry at, unless the link deletes it, with the marks of the next of replacing when the link
-// replaces it.
+// apply gives take the shared index's entry at, unless the link deletes it: by its name, as the next of replacing has it when the
+// link replaces it.
 func (link *splitIndexLink) apply(at int, entry *indexEntry, replacing *[]indexEntry, take func(indexEntry) error) error {
 	if link.replaced.has(at) {
 		if len(*replacing) == 0 {
 			return errBadIndex
 		}
-		next := (*replacing)[0]
+		name := entry.name
+		*entry = (*replacing)[0]
+		entry.name = name
 		*replacing = (*replacing)[1:]
-		entry.folder, entry.gitlink, entry.skips = next.folder, next.gitlink, next.skips
 	}
 	if link.deleted.has(at) {
 		return nil

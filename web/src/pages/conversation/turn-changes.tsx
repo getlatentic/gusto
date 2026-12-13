@@ -86,10 +86,18 @@ function Changes({
   }
   const sent = sender.landed > dismissed
   const status = useRef<HTMLParagraphElement>(null)
+  const view = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const [returnTo, setReturnTo] = useState<Target | null>(null)
   useEffect(() => {
-    if (sent) status.current?.focus()
+    // "Sent" takes the focus only when nothing else has it, as when the box that had it closed; the person typing on, in a box
+    // still open or beside the changes, keeps it.
+    const active = document.activeElement
+    const free = !active || active === document.body
+    const box = active instanceof HTMLTextAreaElement
+    if (sent && (free || (view.current?.contains(active) && !box))) {
+      status.current?.focus()
+    }
   }, [sent, seen])
   useEffect(() => {
     if (!returnTo) return
@@ -126,7 +134,7 @@ function Changes({
           ),
         }
   return (
-    <div className="grid gap-3" data-testid="turn-changes">
+    <div ref={view} className="grid gap-3" data-testid="turn-changes">
       <Summary
         page={page}
         listed={files.length}

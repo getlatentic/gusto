@@ -61,11 +61,19 @@ type indexReader struct {
 }
 
 // indexEntry is what the runner reads of one entry: its path, whether it is a folder kept as one entry or a nested repository's
-// commit, and whether it is marked skip-worktree.
+// commit, whether it is marked skip-worktree, and what git checks to tell the file unchanged since it was staged: its mode, its
+// object, its size and when it was last changed.
 type indexEntry struct {
 	name                   []byte
 	folder, gitlink, skips bool
+	mode                   uint32
+	object                 []byte
+	size                   uint32
+	changed, statusChanged indexTime
 }
+
+// indexTime is a time as an index keeps it, seconds and nanoseconds.
+type indexTime struct{ seconds, nanoseconds uint32 }
 
 // skipped is each of the paths marked skip-worktree, or under a folder entry so marked. It holds nothing for any other entry, so
 // its memory grows with the paths asked about, not with the index.
@@ -123,9 +131,14 @@ func (r *indexReader) entry() (indexEntry, error) {
 		return indexEntry{}, errBadIndex
 	}
 	flags := binary.BigEndian.Uint16(fixed[len(fixed)-2:])
-	var entry indexEntry
-	mode := binary.BigEndian.Uint32(fixed[24:28])
-	entry.folder, entry.gitlink = mode == 0o040000, mode == 0o160000
+	entry := indexEntry{
+		mode:          binary.BigEndian.Uint32(fixed[24:28]),
+		object:        fixed[40 : 40+r.hashLen],
+		size:          binary.BigEndian.Uint32(fixed[36:40]),
+		changed:       indexTime{binary.BigEndian.Uint32(fixed[8:12]), binary.BigEndian.Uint32(fixed[12:16])},
+		statusChanged: indexTime{binary.BigEndian.Uint32(fixed[0:4]), binary.BigEndian.Uint32(fixed[4:8])},
+	}
+	entry.folder, entry.gitlink = entry.mode == 0o040000, entry.mode == 0o160000
 	if flags&0x4000 != 0 {
 		if r.version < 3 {
 			return indexEntry{}, errBadIndex
