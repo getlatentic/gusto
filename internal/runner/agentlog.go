@@ -27,6 +27,9 @@ type headLog struct {
 	// made is each commit the agent made here: committed, picked, reverted or replayed by a rebase. What a fetch names and the
 	// agent did not make was brought, whenever it was made, as a commit somebody pushed during the turn.
 	made map[string]bool
+	// mergedFrom is, for each commit a merge moved onto or made, what the merge was told to take in: a branch's name, or the
+	// commit's own name for FETCH_HEAD.
+	mergedFrom map[string]string
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -35,7 +38,7 @@ type headLog struct {
 // repository that keeps its refs in a reftable keeps the log there too; it is listed borrowing the object directory objects, and
 // read by time.
 func (a agentRepo) headLogSince(ctx context.Context, before Start, objects string) headLog {
-	log := headLog{made: map[string]bool{}}
+	log := headLog{made: map[string]bool{}, mergedFrom: map[string]string{}}
 	if _, err := a.root.Lstat(filepath.FromSlash("logs/HEAD")); err != nil {
 		if text, ok := a.reftableLog(ctx, objects); ok {
 			log.read(text, before.At)
@@ -53,36 +56,6 @@ func (a agentRepo) headLogSince(ctx context.Context, before Start, objects strin
 	return log
 }
 
-// logsCut says whether the HEAD log is shorter than it was when the turn began, or gone, as expiring the reflog leaves it. A
-// repository that keeps its refs in a reftable keeps no plain HEAD log to measure.
-func (a agentRepo) logsCut(ctx context.Context, marks LogMarks) bool {
-	length, marked := marks.Lengths["logs/HEAD"]
-	if _, table := a.reftable(ctx); table || !marked {
-		return false
-	}
-	info, err := a.root.Lstat(filepath.FromSlash("logs/HEAD"))
-	return err != nil || info.Size() < length
-}
-
-// LogMarks is how long each of the agent's plain HEAD and branch logs was when a turn began, by its path in the repository. Every
-// says every log was marked, none passed over for the caps.
-type LogMarks struct {
-	Lengths map[string]int64
-	Every   bool
-}
-
-// logMarks is how long each of the repository's plain logs is now.
-func (a agentRepo) logMarks() LogMarks {
-	logs, every := a.plainLogs()
-	marks := LogMarks{Lengths: map[string]int64{}, Every: every}
-	for _, name := range logs {
-		if info, err := a.root.Lstat(filepath.FromSlash(name)); err == nil && info.Mode().IsRegular() {
-			marks.Lengths[name] = info.Size()
-		}
-	}
-	return marks
-}
-
 // plainLogs is the repository's HEAD log, each linked worktree's, and each branch's, and whether that is every one there is.
 func (a agentRepo) plainLogs() ([]string, bool) {
 	logs := []string{"logs/HEAD"}
@@ -94,13 +67,14 @@ func (a agentRepo) plainLogs() ([]string, bool) {
 	return append(logs, branches...), len(worktrees) < mostWorktrees && len(branches) < mostBranchLogs
 }
 
-// readSince adds what the entries of a log written since the turn began say: those past the length the marks give it, when the
-// log has grown from it; all of them when the log is new; else those whose time is at or after at.
+// readSince adds what the entries of a log written since the turn began say: those past the entry the marks say ended it, wherever
+// that is now; all of them when the log is new; else those whose time is at or after at.
 func (log *headLog) readSince(text []byte, marks LogMarks, name string, at time.Time) {
-	length, marked := marks.Lengths[name]
+	_, marked := marks.Lengths[name]
+	end, found := marks.endIn(text, name)
 	switch {
-	case marked && length <= int64(len(text)) && (length == 0 || text[length-1] == '\n'):
-		log.read(text[length:], time.Time{})
+	case found:
+		log.read(text[end:], time.Time{})
 	case !marked && marks.Every && marks.Lengths != nil:
 		log.read(text, time.Time{})
 	default:
@@ -155,6 +129,7 @@ func (log *headLog) read(text []byte, at time.Time) {
 			log.noteMade(commit, message)
 		case pulling(message) && (strings.Contains(message, "Fast-forward") || strings.Contains(message, "(start): checkout")):
 			log.movedOnto = append(log.movedOnto, commit)
+			log.noteMergedFrom(commit, message)
 			if strings.HasPrefix(message, "pull") {
 				log.pulled = append(log.pulled, commit)
 			}
@@ -171,6 +146,16 @@ func (log *headLog) noteMade(commit, message string) {
 	}
 	if strings.Contains(message, "Merge made") || strings.HasPrefix(message, "commit (merge)") {
 		log.merges = append(log.merges, commit)
+		log.noteMergedFrom(commit, message)
+	}
+}
+
+// noteMergedFrom notes what a "merge <name>: …" entry took in, as git logs a merge: the name it was given.
+func (log *headLog) noteMergedFrom(commit, message string) {
+	if rest, found := strings.CutPrefix(message, "merge "); found {
+		if name, _, found := strings.Cut(rest, ": "); found {
+			log.mergedFrom[commit] = strings.Clone(name)
+		}
 	}
 }
 

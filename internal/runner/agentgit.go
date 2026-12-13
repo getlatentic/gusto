@@ -265,6 +265,29 @@ func (a agentRepo) fetchHeadsMarked() (forMerge, rest []string) {
 	return forMerge, rest
 }
 
+// fetchedSource says whether a merge given name took in what was fetched: a remote-tracking branch, or FETCH_HEAD, which git logs
+// by its commit's name. A merge of a commit by its name counts only while FETCH_HEAD still names it, as the agent may merge its own
+// commit so. A local branch's commits are the agent's own unless a fetch names them.
+func (a agentRepo) fetchedSource(name string, fetchHeads map[string]bool) bool {
+	switch {
+	case name == "FETCH_HEAD" || fetchHeads[name]:
+		return true
+	case strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, "remotes/"):
+		return true
+	}
+	return a.resolve("ref: refs/remotes/"+name) != ""
+}
+
+// fetchHeadSet is each commit FETCH_HEAD names.
+func (a agentRepo) fetchHeadSet() map[string]bool {
+	forMerge, rest := a.fetchHeadsMarked()
+	heads := map[string]bool{}
+	for _, head := range append(forMerge, rest...) {
+		heads[head] = true
+	}
+	return heads
+}
+
 // objectName is a full object name in hex, or nothing for anything else.
 func objectName(text string) string {
 	if len(text) != 40 && len(text) != 64 {

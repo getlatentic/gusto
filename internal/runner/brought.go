@@ -227,10 +227,21 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before S
 	log := repo.headLogSince(ctx, before, objects)
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made,
 		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked}
-	if len(log.merges) == 0 {
+	fetchHeads := repo.fetchHeadSet()
+	for _, onto := range log.movedOnto {
+		if name, named := log.mergedFrom[onto]; named && repo.fetchedSource(name, fetchHeads) {
+			since.fetched = append(since.fetched, onto)
+		}
+	}
+	// A merge of a local branch took in the agent's own commits, which a fetch names if they were brought.
+	merges := slices.DeleteFunc(slices.Clone(log.merges), func(merge string) bool {
+		name, named := log.mergedFrom[merge]
+		return named && !repo.fetchedSource(name, fetchHeads)
+	})
+	if len(merges) == 0 {
 		return since, nil
 	}
-	lines, err := commitLines(ctx, env, strings.NewReader(strings.Join(log.merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
+	lines, err := commitLines(ctx, env, strings.NewReader(strings.Join(merges, "\n")+"\n"), "rev-list", "--no-walk", "--parents",
 		"--ignore-missing", "--stdin")
 	if err != nil {
 		return sinceStart{}, err

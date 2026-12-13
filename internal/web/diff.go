@@ -87,7 +87,7 @@ func (r *diffReader) read(line string) {
 }
 
 func (r *diffReader) startFile(header string) {
-	r.files = append(r.files, diffFile{Name: gitName(header)})
+	r.files = append(r.files, diffFile{Name: keptName(gitName(header), header)})
 	r.inHunk, r.inBinary = false, false
 }
 
@@ -145,9 +145,9 @@ func (r *diffReader) metaLine(line string) {
 		file.Binary = true
 		r.inBinary = true
 	case strings.HasPrefix(line, "rename to "):
-		file.Name = unquote(strings.TrimPrefix(line, "rename to "))
+		file.Name = keptName(unquote(strings.TrimPrefix(line, "rename to ")), line)
 	case strings.HasPrefix(line, "rename from "):
-		file.From = unquote(strings.TrimPrefix(line, "rename from "))
+		file.From = keptName(unquote(strings.TrimPrefix(line, "rename from ")), line)
 	case strings.HasPrefix(line, "deleted file mode "):
 		file.Deleted = true
 	}
@@ -168,11 +168,21 @@ func (r *diffReader) current() *diffFile {
 // rename takes a name from a "---" or "+++" line. "+++" comes second, so the
 // new name wins, and a deleted file, whose "+++" is /dev/null, keeps its old one.
 func (f *diffFile) rename(path string) {
+	line := path
 	path, _, _ = strings.Cut(path, "\t")
 	if path == "/dev/null" {
 		return
 	}
-	f.Name = stripSide(unquote(path))
+	f.Name = keptName(stripSide(unquote(path)), line)
+}
+
+// keptName is a name read from line, as a summary may keep it. A name cut from a line keeps the whole line in memory, and the cache
+// counts perNameBytes beside each name for that; a line longer than that allows is copied out of, so a long line is not kept.
+func keptName(name, line string) string {
+	if len(line) > len(name)+perNameBytes {
+		return strings.Clone(name)
+	}
+	return name
 }
 
 var kinds = map[byte]string{'+': addedLine, '-': removedLine, ' ': contextLine, '\\': noteLine}
