@@ -30,7 +30,7 @@ export function TurnChanges({
   onSent,
 }: {
   href: string
-  onSent: (landed: string) => void
+  onSent: (landed: string, left: string) => void
 }) {
   const [whole, setWhole] = useState<boolean | null>(null)
   const [draft, setDraft] = useState("")

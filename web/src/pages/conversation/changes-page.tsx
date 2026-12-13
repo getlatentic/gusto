@@ -18,7 +18,10 @@ export function ChangesPage() {
       <PageBody className="max-w-5xl">
         <TurnChanges
           href={address}
-          onSent={(landed) => navigate(landed || conversation)}
+          // Words typed while the comment was sending stay here to be sent, rather than lost with the page.
+          onSent={(landed, left) => {
+            if (!left.trim()) navigate(landed || conversation)
+          }}
         />
       </PageBody>
     </>

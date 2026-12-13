@@ -93,9 +93,9 @@ func (c *patchCache) readTurnView(dir task.Dir) (turnPatchView, bool) {
 		left, mixed := againstWhole(own, whole)
 		view, unread = viewOf(own, left, mixed), unread || own.unread
 	}
-	unstaged := unstagedOf(dir)
+	unstaged, unreadList := unstagedOf(dir)
 	view.Unrecorded, view.UnrecordedAll = unstaged.Count, unstaged.All
-	return view, unread
+	return view, unread || unreadList
 }
 
 // stampOf tells one version of a record's file from another: its size and time.

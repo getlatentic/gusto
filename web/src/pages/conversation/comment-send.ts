@@ -29,7 +29,8 @@ export interface CommentSend {
 export function useCommentSend(
   draft: string,
   setDraft: (words: string) => void,
-  onSent: (landed: string) => void
+  // onSent is given where the server sent the person, and what is left of the draft: what they typed while it was sending.
+  onSent: (landed: string, left: string) => void
 ): CommentSend {
   const [sending, setSending] = useState(false)
   const [landed, setLanded] = useState(0)
@@ -55,9 +56,10 @@ export function useCommentSend(
         setRefused(`That was not sent: ${why}`)
         return
       }
-      setDraft(afterSent(latest.current, words))
+      const left = afterSent(latest.current, words)
+      setDraft(left)
       setLanded((count) => count + 1)
-      onSent(where)
+      onSent(where, left)
     } catch (err) {
       setRefused(
         `That was not sent. ${err instanceof Error ? err.message : "Try again."}`

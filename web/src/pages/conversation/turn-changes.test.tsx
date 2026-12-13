@@ -216,7 +216,7 @@ describe("a turn's changes", () => {
       side: "old",
       said: "say hello to the world",
     })
-    expect(onSent).toHaveBeenCalledWith("/instances/p1/threads/1#t2")
+    expect(onSent).toHaveBeenCalledWith("/instances/p1/threads/1#t2", "")
   })
 
   it("close the box on Escape and give focus back to the line", async () => {

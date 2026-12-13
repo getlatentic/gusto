@@ -36,6 +36,8 @@ type Start struct {
 	Unrecorded string
 	// Logs is how long the agent's HEAD and branch logs were at the start.
 	Logs LogMarks
+	// Merging is each commit a merge left uncommitted when the turn began was taking in: an earlier turn's, not this one's.
+	Merging []string
 	// LeftOut is each path the start's snapshot left out, up to mostStartLeftOut of them: the end's leaves them out too, or what
 	// was there all along would read as the turn's new files.
 	LeftOut []string
@@ -51,15 +53,20 @@ const (
 	mostTips    = 32
 )
 
-// headAndRefs is the commit the working folder's repository has checked out, the commit each of its refs names, and how long its
-// logs are, read without running git in it.
-func headAndRefs(ctx context.Context, workingFolder string) (string, []string, LogMarks) {
+// repoStart is what the working folder's repository says as a turn begins: the commit it has checked out, the commit each of its
+// refs names, how long its logs are, and the commits a merge it has not committed is taking in, read without running git in it.
+func repoStart(ctx context.Context, workingFolder string, at time.Time) Start {
 	repo, ok := openAgentRepo(workingFolder)
 	if !ok {
-		return "", nil, LogMarks{}
+		return Start{At: at}
 	}
 	defer repo.close()
-	return repo.head(ctx), repo.tips(ctx), repo.logMarks()
+	return Start{Head: repo.head(ctx), Refs: repo.tips(ctx), At: at, Logs: repo.logMarks(), Merging: repo.merging()}
+}
+
+// merging is each commit a merge not yet committed is taking in, as MERGE_HEAD or a squash merge's message names them.
+func (a agentRepo) merging() []string {
+	return append(a.mergeHeads(), a.squashHeads()...)
 }
 
 // writeOwnPatch writes OwnPatch when the repository's head moved onto commits brought from elsewhere. Not being able to tell is not
@@ -72,8 +79,15 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 	defer repo.close()
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
-	now, merging := repo.head(ctx), append(repo.mergeHeads(), repo.squashHeads()...)
+	now, merging := repo.head(ctx), slices.DeleteFunc(repo.merging(), func(head string) bool {
+		return slices.Contains(before.Merging, head)
+	})
 	if now == "" || now == before.Head && len(merging) == 0 && !repo.pulledSince(ctx, before) {
+		return
+	}
+	// The logs are what tell the agent's own commits from fetched ones; with them cut short there is no telling the turn's apart.
+	if repo.logsCut(ctx, before.Logs) {
+		slog.Warn("the agent's HEAD log was cut short, so what a pull brought is not told apart", "task", dir.Path())
 		return
 	}
 	if err := ownPatch(ctx, dir, repo, before, ownEnd{heads: append([]string{now}, merging...), after: after, whole: whole, scan: scan}); err != nil {
@@ -113,7 +127,8 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(before.Files + files), skip: skipped(end.scan), repo: repo,
 		hashLen: len(end.heads[0]) / 2}
 	// What a pull checked out is brought even when the head was moved off it again, as a reset that kept the files does.
-	heads := append(append(slices.Clip(end.heads), squashedIn(ctx, g, end.heads[0], repo.fetchHeads())...), since.checkedOut...)
+	squashed := squashedIn(ctx, g, end.heads[0], repo.headsForMerge(), since.picked)
+	heads := append(append(slices.Clip(end.heads), squashed...), since.checkedOut...)
 	tips, picked, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
 		return err
@@ -195,12 +210,14 @@ type sinceStart struct {
 	checkedOut []string
 	// merges is each merge commit the agent made.
 	merges []string
+	// picked is the subject of each commit the agent cherry-picked.
+	picked []string
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
 	log := repo.headLogSince(ctx, before, objects)
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made,
-		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges}
+		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked}
 	if len(log.merges) == 0 {
 		return since, nil
 	}

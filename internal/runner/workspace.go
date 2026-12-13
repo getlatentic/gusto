@@ -75,12 +75,14 @@ func Snapshot(dir task.Dir) (Start, error) {
 	if err := os.RemoveAll(objectsOf(dir)); err != nil {
 		return Start{}, err
 	}
-	head, refs, logs := headAndRefs(ctx, dir.WorkingFolder())
+	start := repoStart(ctx, dir.WorkingFolder(), at)
+	head := start.Head
 	tree, scan, err := treeOf(ctx, dir, head, nil)
 	var top unreadableTop
 	if errors.As(err, &top) {
 		slog.Warn("the working folder cannot be staged, so the turn's changes will not be recorded", "task", dir.Path(), "err", err)
-		return Start{Head: head, Refs: refs, At: at, Logs: logs, Unrecorded: top.name}, nil
+		start.Unrecorded = top.name
+		return start, nil
 	}
 	if err != nil {
 		return Start{}, err
@@ -90,7 +92,8 @@ func Snapshot(dir task.Dir) (Start, error) {
 		return Start{}, err
 	}
 	left := append(slices.Clip(scan.unreadable), scan.unstageable...)
-	return Start{Tree: tree, Head: head, Refs: refs, At: at, Logs: logs, Files: files, LeftOut: left[:min(len(left), mostStartLeftOut)]}, nil
+	start.Tree, start.Files, start.LeftOut = tree, files, left[:min(len(left), mostStartLeftOut)]
+	return start, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
@@ -287,12 +290,8 @@ func treeOf(ctx context.Context, dir task.Dir, head string, alsoLeftOut []string
 	if err != nil {
 		return "", folderScan{}, err
 	}
-	scan.unstageable = withoutRepeats(append(scan.unstageable, alsoLeftOut...))
-	for _, folder := range scan.unreadable {
-		slog.Warn("a folder git would wait on is left out of the snapshot", "task", dir.Path(), "path", folder)
-	}
-	for _, file := range scan.unstageable {
-		slog.Warn("a path git cannot stage, or not in time, is left out of the snapshot", "task", dir.Path(), "path", file)
+	if err := collapseLeftOut(dir, &scan, alsoLeftOut); err != nil {
+		return "", folderScan{}, err
 	}
 	nested, err := nestedRepos(ctx, dir, env, scan, staged.gitlinks)
 	if err != nil {
@@ -321,6 +320,29 @@ func gitWith(at, variable string, args ...string) error {
 	}
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, output)
+	}
+	return nil
+}
+
+// collapseLeftOut adds the paths to what the scan leaves out, gives a folder in place of many of them, and logs what is left out.
+// So many at the top of the folder that they cannot be given by a folder leave nothing of it to stage.
+func collapseLeftOut(dir task.Dir, scan *folderScan, also []string) error {
+	var unreadableFits, unstageableFits bool
+	scan.unreadable, unreadableFits = collapsed(scan.unreadable, mostLeftOutPaths)
+	scan.unstageable, unstageableFits = collapsed(withoutRepeats(append(scan.unstageable, also...)), mostLeftOutPaths)
+	switch {
+	case !unreadableFits:
+		return unreadableTop{name: scan.unreadable[0]}
+	case !unstageableFits:
+		return unreadableTop{name: scan.unstageable[0]}
+	}
+	if len(scan.unreadable) > 0 {
+		slog.Warn("folders git would wait on are left out of the snapshot", "task", dir.Path(), "count", len(scan.unreadable),
+			"first", scan.unreadable[0])
+	}
+	if len(scan.unstageable) > 0 {
+		slog.Warn("paths git cannot stage, or not in time, are left out of the snapshot", "task", dir.Path(),
+			"count", len(scan.unstageable), "first", scan.unstageable[0])
 	}
 	return nil
 }

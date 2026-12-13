@@ -214,17 +214,23 @@ func (a agentRepo) fetched(ctx context.Context) []string {
 	} else {
 		objects = firstRefs(append(a.looseRefs(ctx, "refs/remotes"), a.packedRefs()...), "refs/remotes/")
 	}
-	return append(objects, a.fetchHeads()...)
+	forMerge, rest := a.fetchHeadsMarked()
+	return append(append(objects, forMerge...), rest...)
 }
 
-// fetchHeads is each commit the last fetch wrote to FETCH_HEAD, once: those it marked for merging first, as a fetch of many branches
-// marks only the branch the current one follows.
-func (a agentRepo) fetchHeads() []string {
+// headsForMerge is each commit the last fetch marked for merging, as it marks the branch the current one follows, or each it was
+// asked for.
+func (a agentRepo) headsForMerge() []string {
+	forMerge, _ := a.fetchHeadsMarked()
+	return forMerge
+}
+
+// fetchHeadsMarked is each commit the last fetch wrote to FETCH_HEAD, once, those it marked for merging apart from the rest.
+func (a agentRepo) fetchHeadsMarked() (forMerge, rest []string) {
 	text, ok := a.readPlain("FETCH_HEAD", mostRefsFile)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	var forMerge, rest []string
 	seen := map[string]bool{}
 	for _, line := range strings.Split(string(text), "\n") {
 		fields := strings.SplitN(line, "\t", 3)
@@ -239,7 +245,7 @@ func (a agentRepo) fetchHeads() []string {
 			forMerge = append(forMerge, object)
 		}
 	}
-	return append(forMerge, rest...)
+	return forMerge, rest
 }
 
 // objectName is a full object name in hex, or nothing for anything else.

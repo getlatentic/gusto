@@ -1,12 +1,16 @@
 package runner
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // squashedIn is each of the candidates, commits the last fetch named, whose changes the head already holds though it does not reach
 // them: a squash merge, which leaves a commit of the agent's with one parent and, once committed, nothing else that names what it
 // took in. Each is merged into the head as git merges, its files checked to fit first, and counts when that changes nothing. Only
-// the first mostTips candidates are tried.
-func squashedIn(ctx context.Context, g turnGit, head string, candidates []string) []string {
+// the first mostTips candidates are tried. A candidate whose subject is that of a commit the agent cherry-picked was picked, which is
+// the agent's own work, and is not tried.
+func squashedIn(ctx context.Context, g turnGit, head string, candidates, picked []string) []string {
 	candidates = candidates[:min(len(candidates), mostTips)]
 	headTree, err := gitLine(ctx, g.env, "rev-parse", "--verify", "-q", head+"^{tree}")
 	if err != nil {
@@ -14,6 +18,9 @@ func squashedIn(ctx context.Context, g turnGit, head string, candidates []string
 	}
 	var squashed []string
 	for _, candidate := range candidates {
+		if subject, err := gitLine(ctx, g.env, "log", "-1", "--format=%s", candidate); err == nil && slices.Contains(picked, subject) {
+			continue
+		}
 		if alreadyHolds(ctx, g, head, headTree, candidate) {
 			squashed = append(squashed, candidate)
 		}
