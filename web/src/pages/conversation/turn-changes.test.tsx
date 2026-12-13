@@ -22,6 +22,8 @@ function changesOf(over: Partial<ChangesData> = {}): ChangesData {
     LeftOutCount: 0,
     AlsoBrought: [],
     AlsoBroughtCount: 0,
+    Unstaged: [],
+    UnstagedCount: 0,
     Files: 1,
     Patch: {
       Cut: false,
@@ -283,6 +285,21 @@ describe("a turn's changes", () => {
     draw(changesOf({ Room: true, Agent: "", Unasked: "left" }))
     expect(await screen.findByText(/has left the room/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Comment on/ })).toBeNull()
+  })
+
+  // What git could not record is named, so a reader knows the diff may be missing changes.
+  it("names what the record left out", async () => {
+    draw(changesOf({ Unstaged: ["git~1", "deep/a"], UnstagedCount: 5 }))
+    const note = await screen.findByText(/Git could not record everything/)
+    expect(note.textContent).toContain(
+      "Not recorded: git~1, deep/a and 3 more."
+    )
+  })
+
+  it("says nothing of what was left out when nothing was", async () => {
+    draw(changesOf())
+    await screen.findByText("hello.go")
+    expect(screen.queryByText(/Git could not record everything/)).toBeNull()
   })
 
   it("say there is nothing to show for a turn with no record", async () => {

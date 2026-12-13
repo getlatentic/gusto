@@ -96,6 +96,9 @@ func Diff(dir task.Dir, before Start) error {
 	if err := dir.RemoveOut(OwnPatch); err != nil {
 		return err
 	}
+	if err := writeUnstaged(dir, scan); err != nil {
+		return err
+	}
 	if err := writeWholePatch(ctx, dir, ownObjects(dir), before.Tree, after); err != nil {
 		return err
 	}
@@ -217,28 +220,40 @@ func workingFolderOf(dir task.Dir) string {
 	return workingFolder
 }
 
-// makeOwnRepository makes the runner's own repository for a task, in the hash the agent's uses, unless it is made.
-func makeOwnRepository(ctx context.Context, dir task.Dir, head string) error {
+// makeOwnRepository makes the runner's own repository for a task, in the hash the agent's uses, unless it is made, and is how many
+// hex digits name an object in it. The agent's hash is its head's, or, when it has no commit yet, the one its configuration names.
+func makeOwnRepository(ctx context.Context, dir task.Dir, head string) (int, error) {
 	if err := makeRunnerTemp(); err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := os.Stat(filepath.Join(objectsOf(dir), "HEAD")); err == nil {
-		return nil
+		format, err := gitLine(ctx, ownObjects(dir), "rev-parse", "--show-object-format")
+		return formatLen(format), err
 	}
-	format := "--object-format=sha1"
-	if len(head) == 64 {
-		format = "--object-format=sha256"
+	format := "sha1"
+	if len(head) == 64 || (head == "" && agentConfig(ctx, dir, "extensions.objectformat") == "sha256") {
+		format = "sha256"
 	}
 	// No configuration and no template: the home is the agent's, and a template's configuration would become the runner's.
-	_, err := gitOut(ctx, withVars(os.Environ(), noConfig()...), nil, "init", "--quiet", "--bare", "--template=", format, objectsOf(dir))
-	return err
+	_, err := gitOut(ctx, withVars(os.Environ(), noConfig()...), nil, "init", "--quiet", "--bare", "--template=",
+		"--object-format="+format, objectsOf(dir))
+	return formatLen(format), err
+}
+
+// formatLen is how many hex digits name an object in a hash git names: SHA-256's 64, else SHA-1's 40.
+func formatLen(format string) int {
+	if format == "sha256" {
+		return 64
+	}
+	return 40
 }
 
 // treeOf writes the working tree, ignored files left out but those the agent tracks, as a tree object. The runner's repository
 // names objects as the working folder's repository, on head, does, so the two can be read together. scan is what was found in the
 // folder before git was let in.
 func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan folderScan, err error) {
-	if err := makeOwnRepository(ctx, dir, head); err != nil {
+	objectLen, err := makeOwnRepository(ctx, dir, head)
+	if err != nil {
 		return "", folderScan{}, err
 	}
 	env := withLineEndings(ctx, dir, ownRepository(dir))
@@ -254,7 +269,7 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 		slog.Warn("a folder git would wait on is left out of the snapshot", "task", dir.Path(), "path", folder)
 	}
 	for _, file := range scan.unstageable {
-		slog.Warn("a .gitmodules that is a link, which git refuses, is left out of the snapshot", "task", dir.Path(), "path", file)
+		slog.Warn("a path git cannot stage, or not in time, is left out of the snapshot", "task", dir.Path(), "path", file)
 	}
 	nested, gone, err := nestedRepos(ctx, dir, env, scan, staged.gitlinks)
 	if err != nil {
@@ -263,10 +278,10 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 	if err := unstage(ctx, dir, env, gone); err != nil {
 		return "", folderScan{}, err
 	}
-	if err := stageFolder(ctx, dir, env, head, nested, scan); err != nil {
+	if err := stageFolder(ctx, dir, env, objectLen/2, nested, scan); err != nil {
 		return "", folderScan{}, err
 	}
-	if err := stageNested(ctx, dir, env, nested, objectLen(head)); err != nil {
+	if err := stageNested(ctx, dir, env, nested, objectLen); err != nil {
 		return "", folderScan{}, err
 	}
 	tree, err = gitLine(ctx, env, "write-tree")
@@ -288,12 +303,4 @@ func gitWith(at, variable string, args ...string) error {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, output)
 	}
 	return nil
-}
-
-// objectLen is how many hex digits name an object in the repository whose head is head: SHA-256's 64, else SHA-1's 40.
-func objectLen(head string) int {
-	if len(head) == 64 {
-		return 64
-	}
-	return 40
 }

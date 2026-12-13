@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"io/fs"
 	"os"
@@ -34,13 +35,13 @@ func (a agentRepo) headLogSince(ctx context.Context, at time.Time, objects strin
 	if ok {
 		log.read(text, at)
 	}
+	var logs []string
 	for _, name := range a.worktrees() {
-		if text, ok := a.readPlain(path.Join("worktrees", name, "logs", "HEAD"), mostRefsFile); ok {
-			log.read(text, at)
-		}
+		logs = append(logs, path.Join("worktrees", name, "logs", "HEAD"))
 	}
+	// Together, the logs of the worktrees and the branches are read up to mostRefsFile bytes, one at a time.
 	left := int64(mostRefsFile)
-	for _, name := range a.branchLogs() {
+	for _, name := range append(logs, a.branchLogs()...) {
 		if text, ok := a.readPlain(name, left); ok {
 			left -= int64(len(text))
 			log.read(text, at)
@@ -49,7 +50,7 @@ func (a agentRepo) headLogSince(ctx context.Context, at time.Time, objects strin
 	return log
 }
 
-// mostBranchLogs is how many branches' logs the runner reads; together they are read up to mostRefsFile bytes.
+// mostBranchLogs is how many branches' logs the runner reads.
 const mostBranchLogs = 256
 
 // branchLogs is the log of each of the repository's branches, as logs/refs/heads/ keeps them: git logs a commit in its branch's
@@ -83,10 +84,13 @@ func (a agentRepo) listFolder(name string, most int) []fs.DirEntry {
 	return entries
 }
 
-// read adds what the entries of a HEAD log written at or after at say.
+// read adds what the entries of a HEAD log written at or after at say. It keeps a copy of each commit it notes, not the text.
 func (log *headLog) read(text []byte, at time.Time) {
-	for _, line := range strings.Split(string(text), "\n") {
-		commit, message := logEntry(line, at)
+	for len(text) > 0 {
+		var line []byte
+		line, text, _ = bytes.Cut(text, []byte("\n"))
+		commit, message := logEntry(string(line), at)
+		commit = strings.Clone(commit)
 		switch {
 		case commit == "":
 		case madeByAgent(message):

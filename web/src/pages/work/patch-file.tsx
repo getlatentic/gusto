@@ -1,3 +1,4 @@
+import { memo } from "react"
 import type { ReactNode } from "react"
 import { MessageSquarePlusIcon } from "lucide-react"
 
@@ -114,7 +115,9 @@ function HunkRows({
             line={line}
             lineKey={key}
             columns={columns}
-            comments={comments}
+            file={comments?.file}
+            onComment={comments?.onComment}
+            box={comments?.open === key ? comments.box : undefined}
           />
         )
       })}
@@ -122,17 +125,24 @@ function HunkRows({
   )
 }
 
-function LineRow({
+// LineRow is one line of a hunk, with its comment button when file is given, and its comment box under it when box is. Each
+// is drawn again only when its own props change, so typing in one line's box leaves the file's other lines alone.
+const LineRow = memo(function LineRow({
   line,
   lineKey,
   columns,
-  comments,
+  file,
+  onComment,
+  box,
 }: {
   line: DiffLine
   lineKey: string
   columns: number
-  comments?: LineComments
+  file?: string
+  onComment?: LineComments["onComment"]
+  box?: ReactNode
 }) {
+  const open = box !== undefined
   return (
     <>
       <tr
@@ -145,16 +155,17 @@ function LineRow({
       >
         <td className={number}>{line.Old || ""}</td>
         <td className={number}>{line.New || ""}</td>
-        {comments && (
+        {onComment && (
           <td className="w-[1%] px-0.5 align-top">
             {line.Kind !== "note" && (
               <button
                 type="button"
-                aria-label={`Comment on ${comments.file} ${lineWords(line)}`}
+                aria-label={`Comment on ${file} ${lineWords(line)}`}
+                aria-expanded={open}
                 title="Comment on this line"
                 className="grid size-5 cursor-pointer place-items-center rounded-sm border-0 bg-transparent text-subtle opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 [&>svg]:size-3.5 [@media(hover:none)]:opacity-100"
                 data-comment={lineKey}
-                onClick={() => comments.onComment(line, lineKey)}
+                onClick={() => onComment(line, lineKey)}
               >
                 <MessageSquarePlusIcon aria-hidden="true" />
               </button>
@@ -168,13 +179,13 @@ function LineRow({
           {line.Text}
         </td>
       </tr>
-      {comments && comments.open === lineKey && (
+      {open && (
         <tr>
           <td colSpan={columns} className="border-y bg-surface p-3 font-sans">
-            {comments.box}
+            {box}
           </td>
         </tr>
       )}
     </>
   )
-}
+})

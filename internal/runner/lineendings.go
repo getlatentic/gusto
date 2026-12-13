@@ -9,7 +9,7 @@ import (
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// mostAgentConfig is the largest configuration of the agent's repository the runner reads for how it stages line endings.
+// mostAgentConfig is the largest configuration of the agent's repository the runner reads.
 const mostAgentConfig = 1 << 20
 
 // withLineEndings is env staging line endings as the agent's git does, by the core.autocrlf its repository's configuration sets
@@ -29,16 +29,35 @@ func withLineEndings(ctx context.Context, dir task.Dir, env []string) []string {
 
 // agentAutocrlf is the core.autocrlf the agent's repository's own configuration sets, or nothing.
 func agentAutocrlf(ctx context.Context, dir task.Dir) string {
-	repo, ok := openAgentRepo(workingFolderOf(dir))
-	if !ok {
-		return ""
-	}
-	defer repo.close()
-	text, ok := repo.readPlain("config", mostAgentConfig)
+	text, ok := agentConfigText(dir)
 	if !ok {
 		return ""
 	}
 	return configured(ctx, withVars(os.Environ(), noConfig()...), text, "--file", "-")
+}
+
+// agentConfig is the value the agent's repository's own configuration gives key, lower-cased, or nothing. No include is followed.
+func agentConfig(ctx context.Context, dir task.Dir, key string) string {
+	text, ok := agentConfigText(dir)
+	if !ok {
+		return ""
+	}
+	output, err := gitOut(ctx, withVars(os.Environ(), noConfig()...), bytes.NewReader(text), "config", "--no-includes", "--file", "-",
+		"--get", key)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(string(output)))
+}
+
+// agentConfigText is the agent's repository's own configuration, up to mostAgentConfig bytes of it.
+func agentConfigText(dir task.Dir) ([]byte, bool) {
+	repo, ok := openAgentRepo(workingFolderOf(dir))
+	if !ok {
+		return nil, false
+	}
+	defer repo.close()
+	return repo.readPlain("config", mostAgentConfig)
 }
 
 // configured is the core.autocrlf git reads, from the configuration given or the one env names, when it is one git knows.

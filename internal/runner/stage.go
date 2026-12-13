@@ -9,19 +9,22 @@ import (
 	pathpkg "path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
-// stageFolder stages the working folder but the nested repositories and what the scan leaves out, then the files the agent
-// tracks that its ignore rules match. Those last do not fail the snapshot: what cannot be read or staged is logged and left out.
-func stageFolder(ctx context.Context, dir task.Dir, env []string, head string, nested []string, scan folderScan) error {
+// stageFolder stages the working folder but the nested repositories and what the scan leaves out, then the ignore files that hide
+// themselves, and the files the agent tracks that its ignore rules match. Those last two do not fail the snapshot: what cannot be
+// read or staged is logged and left out.
+func stageFolder(ctx context.Context, dir task.Dir, env []string, hashLen int, nested []string, scan folderScan) error {
 	if err := addFolder(ctx, dir, env, nested, scan.unreadable, scan.unstageable); err != nil {
 		return err
 	}
-	// A repository with no commit yet is in the hash the runner's repository is made in when there is no head.
-	hashLen := objectLen(head) / 2
+	if err := revealHiddenRules(ctx, dir, env, scan.ignoreFiles); err != nil {
+		if err := loggedUnlessStopped(ctx, dir, "ignore files that hide themselves are left out", err); err != nil {
+			return err
+		}
+	}
 	paths, err := trackedPaths(ctx, dir, hashLen, leftOut(nested, scan.unreadable, scan.unstageable))
 	if err != nil {
 		return loggedUnlessStopped(ctx, dir, "the agent's index could not be read to stage what it tracks", err)
@@ -88,7 +91,7 @@ func trackedPaths(ctx context.Context, dir task.Dir, hashLen int, left map[strin
 	check := stageCheck{root: root, left: left, real: map[string]bool{}}
 	var paths []string
 	held := 0
-	_, err = eachAgentEntry(ctx, dir, hashLen, func(entry indexEntry) error {
+	err = eachAgentEntry(ctx, dir, hashLen, func(entry indexEntry) error {
 		if !check.wants(entry) {
 			return nil
 		}
@@ -104,25 +107,24 @@ func trackedPaths(ctx context.Context, dir task.Dir, hashLen int, left map[strin
 // mostTrackedEntries is the most entries of the agent's index the runner reads to stage what it tracks as the agent's git does.
 const mostTrackedEntries = 1 << 22
 
-// eachAgentEntry gives take each entry of the agent's index, as eachEntry reads it, and is when the index was written. An index
-// the runner cannot open has no entries.
-func eachAgentEntry(ctx context.Context, dir task.Dir, hashLen int, take func(indexEntry) error) (time.Time, error) {
+// eachAgentEntry gives take each entry of the agent's index, as eachEntry reads it. An index the runner cannot open has none.
+func eachAgentEntry(ctx context.Context, dir task.Dir, hashLen int, take func(indexEntry) error) error {
 	repo, ok := openAgentRepo(workingFolderOf(dir))
 	if !ok {
-		return time.Time{}, nil
+		return nil
 	}
 	defer repo.close()
 	file, err := repo.root.openPlain("index")
 	if err != nil {
-		return time.Time{}, nil
+		return nil
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
-		return time.Time{}, errBadIndex
+		return errBadIndex
 	}
 	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: hashLen, openShared: repo.root.openPlain}
-	return info.ModTime(), index.eachEntry(ctx, mostTrackedEntries, take)
+	return index.eachEntry(ctx, mostTrackedEntries, take)
 }
 
 // stageCheck says whether git can stage a path the agent's index names.

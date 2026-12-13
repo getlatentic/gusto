@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import type { FormEvent } from "react"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
+import type { FormEvent, ReactNode } from "react"
 
 import { Loading } from "@/components/controls"
 import { Button } from "@/components/ui/button"
@@ -12,7 +12,7 @@ import type { ChangesData } from "@/pages/conversation/types"
 import { CutNote } from "@/pages/work/cut-note"
 import { lineWords, PatchFile } from "@/pages/work/patch-file"
 import type { LineComments } from "@/pages/work/patch-file"
-import type { DiffLine } from "@/pages/work/types"
+import type { DiffFile, DiffLine } from "@/pages/work/types"
 
 // isChangesHref is whether an address beside a conversation is a turn's changes rather than a file.
 export const isChangesHref = (href: string) => href.includes("/changes/")
@@ -108,31 +108,28 @@ function Changes({
     if (button instanceof HTMLElement) button.focus()
   }, [returnTo])
   const files = page.Patch?.Files ?? []
-  const comments = (at: number, name: string): LineComments | undefined =>
-    page.Unasked
-      ? undefined
-      : {
-          file: name,
-          open: target?.file === at ? target.key : "",
-          onComment: (line, key) => {
-            setDismissed(sender.landed)
-            sender.clear()
-            setTarget({ file: at, name, line, key })
-          },
-          box: target && (
-            <CommentBox
-              page={page}
-              target={target}
-              words={draft}
-              onWords={onDraft}
-              onCancel={() => {
-                setReturnTo(target)
-                setTarget(null)
-              }}
-              sender={sender}
-            />
-          ),
-        }
+  const { landed, clear } = sender
+  const onComment = useCallback(
+    (to: Target) => {
+      setDismissed(landed)
+      clear()
+      setTarget(to)
+    },
+    [landed, clear]
+  )
+  const box = target && (
+    <CommentBox
+      page={page}
+      target={target}
+      words={draft}
+      onWords={onDraft}
+      onCancel={() => {
+        setReturnTo(target)
+        setTarget(null)
+      }}
+      sender={sender}
+    />
+  )
   return (
     <div ref={view} className="grid gap-3" data-testid="turn-changes">
       <Summary
@@ -159,10 +156,14 @@ function Changes({
       <ul ref={list} className="m-0 grid list-none divide-y p-0">
         {files.map((file, at) => (
           <li key={at} className="py-2">
-            <PatchFile
+            <ChangedFile
               file={file}
+              at={at}
               open={files.length <= openedAll}
-              comments={comments(at, file.Name)}
+              commenting={!page.Unasked}
+              openLine={target?.file === at ? target.key : ""}
+              box={target?.file === at ? box : null}
+              onComment={onComment}
             />
           </li>
         ))}
@@ -171,6 +172,36 @@ function Changes({
     </div>
   )
 }
+
+// ChangedFile is one file of the changes. It is drawn again only when its own props change: typing in a comment box redraws
+// the file the box is in, not every file of the turn.
+const ChangedFile = memo(function ChangedFile({
+  file,
+  at,
+  open,
+  commenting,
+  openLine,
+  box,
+  onComment,
+}: {
+  file: DiffFile
+  at: number
+  open: boolean
+  commenting: boolean
+  openLine: string
+  box: ReactNode
+  onComment: (to: Target) => void
+}) {
+  const onLine = useCallback(
+    (line: DiffLine, key: string) =>
+      onComment({ file: at, name: file.Name, line, key }),
+    [onComment, at, file.Name]
+  )
+  const comments: LineComments | undefined = commenting
+    ? { file: file.Name, open: openLine, box, onComment: onLine }
+    : undefined
+  return <PatchFile file={file} open={open} comments={comments} />
+})
 
 // CommentBox is what the person says about a line, sent to the agent as a message quoting the file and the line.
 function CommentBox({
@@ -222,7 +253,8 @@ function CommentBox({
         value={words}
         onChange={(event) => onWords(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") onCancel()
+          if (event.key === "Escape" && !event.nativeEvent.isComposing)
+            onCancel()
         }}
         className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
       />

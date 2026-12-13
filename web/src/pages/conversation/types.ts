@@ -118,6 +118,9 @@ export interface ChangesData {
   // AlsoBrought is each file both patches have but show differently: one a pull also changed, as the agent's repository tells it.
   AlsoBrought: string[]
   AlsoBroughtCount: number
+  // Unstaged is each path the record left out, as git could not stage it, or not in time: the folder may have changed it.
+  Unstaged: string[]
+  UnstagedCount: number
   // Files is how many files the whole patch holds; a cut patch lists only the first of them.
   Files: number
   Patch: (Cut & { Empty: boolean; Files: DiffFile[] | null }) | null

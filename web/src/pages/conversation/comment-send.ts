@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useRefreshAll } from "@/lib/api"
 import { sendForm } from "@/lib/forms"
@@ -40,6 +40,7 @@ export function useCommentSend(
   }, [draft])
   const busy = useRef(false)
   const refresh = useRefreshAll()
+  const clear = useCallback(() => setRefused(""), [])
   const send = async (form: HTMLFormElement) => {
     const words = latest.current
     if (busy.current || !words.trim()) return
@@ -71,6 +72,6 @@ export function useCommentSend(
     landed,
     refused,
     send: (form) => void send(form),
-    clear: () => setRefused(""),
+    clear,
   }
 }

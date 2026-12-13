@@ -42,6 +42,7 @@ const mostLeftOut = 50
 // conversation it is sent to, and the agent it asks. It is the turn's own changes when the runner told them apart, with the files
 // the whole difference also has named, since what the agent's repository says was brought is the agent's to write; asked for
 // whole, it is the whole difference. Files counts the whole of the patch shown, which a cut page lists only the start of.
+// Unstaged names what the snapshots left out of both patches, which the folder may have changed.
 func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 	record, found := s.changesAsked(r)
 	if !found {
@@ -67,6 +68,7 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 		"Room": held.Room, "Agent": agent, "Unasked": unasked, "Done": record.State.Done(), "Split": split, "Own": own,
 		"Files": len(shown.Names), "LeftOut": left[:min(len(left), mostLeftOut)], "LeftOutCount": len(left),
 		"AlsoBrought": mixed[:min(len(mixed), mostLeftOut)], "AlsoBroughtCount": len(mixed), "Patch": nil}
+	page["Unstaged"], page["UnstagedCount"] = unstagedOf(dir)
 	if patch, found := readPatch(dir, record.ID, name); found {
 		page["Patch"] = patchFilesView{Empty: patch.Empty(), Files: patch.Files, cutView: cutOf(patch.excerpt)}
 	}

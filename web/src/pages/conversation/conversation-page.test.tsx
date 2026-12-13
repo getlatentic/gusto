@@ -425,6 +425,8 @@ describe("a reply that changed files", () => {
         LeftOutCount: 0,
         AlsoBrought: [],
         AlsoBroughtCount: 0,
+        Unstaged: [],
+        UnstagedCount: 0,
         Files: 0,
         Patch: {
           Cut: false,

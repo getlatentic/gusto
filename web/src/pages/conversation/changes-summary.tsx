@@ -48,6 +48,17 @@ export function Summary({
       {page.Split && (
         <WholeOrOwn page={page} onWhole={onWhole} focus={focusToggle} />
       )}
+      {page.UnstagedCount > 0 && (
+        <p className="m-0 text-xs text-bad">
+          Git could not record everything in the folder, so these changes may be
+          missing some.
+          <Named
+            label="Not recorded"
+            names={page.Unstaged}
+            count={page.UnstagedCount}
+          />
+        </p>
+      )}
     </div>
   )
 }

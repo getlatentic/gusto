@@ -19,8 +19,11 @@ var gitReads = []string{".gitignore", ".gitattributes", ".gitmodules"}
 type folderScan struct {
 	nested     []string
 	unreadable []string
-	// unstageable is each .gitmodules that is a link, which git refuses to stage and so is left out.
+	// unstageable is each path git would refuse to stage, fail on, or take longer to stage than the runner waits, and so is left
+	// out: a .gitmodules that is a link, a name git takes for .git, a path longer than the system lets one be, a file too large.
 	unstageable []string
+	// ignoreFiles is each .gitignore in the folders scanned, up to mostIgnoreFiles of them.
+	ignoreFiles []string
 }
 
 var errUnreadableTop = errors.New("a file git reads at the top of the working folder is not a plain file")
@@ -35,16 +38,21 @@ func scanFolder(ctx context.Context, folder string, indexed map[string]bool) (fo
 		return folderScan{}, err
 	}
 	defer root.Close()
-	scan := folderScanner{root: root, indexed: indexed}
+	scan := folderScanner{root: root, indexed: indexed, folderLen: len(folder), left: map[string]bool{}}
 	err = scan.into(ctx, ".")
+	scan.found.unstageable = append(scan.found.unstageable, scan.sizes.overTotal()...)
 	return scan.found, err
 }
 
-// folderScanner is one pass over the working folder: where it reads, what it knows of the runner's index, and what it found.
+// folderScanner is one pass over the working folder: where it reads, what it knows of the runner's index, how long the folder's
+// own path is, the sizes of the files it found, what it left out, and what it found.
 type folderScanner struct {
-	root    *os.Root
-	indexed map[string]bool
-	found   folderScan
+	root      *os.Root
+	indexed   map[string]bool
+	folderLen int
+	sizes     fileSizes
+	left      map[string]bool
+	found     folderScan
 }
 
 func (s *folderScanner) into(ctx context.Context, rel string) error {
@@ -59,8 +67,7 @@ func (s *folderScanner) into(ctx context.Context, rel string) error {
 		s.found.unreadable = append(s.found.unreadable, rel)
 		return nil
 	}
-	s.noteUnstageable(rel, entries)
-	folders, kept, err := s.sortFolder(rel, entries)
+	folders, kept, err := s.sortEntries(rel, entries)
 	if err != nil {
 		return err
 	}
@@ -78,6 +85,18 @@ func (s *folderScanner) into(ctx context.Context, rel string) error {
 		}
 	}
 	return nil
+}
+
+// sortEntries notes what in a folder git cannot stage, and says what its entries make it, with the folders in it to scan.
+func (s *folderScanner) sortEntries(rel string, entries []fs.DirEntry) ([]string, folderKind, error) {
+	noted := len(s.found.ignoreFiles)
+	s.noteUnstageable(rel, entries)
+	folders, kept, err := s.sortFolder(rel, entries)
+	if kept != plainFolder {
+		// Git is kept out of the folder, so nothing asks it about the folder's own ignore file.
+		s.found.ignoreFiles = s.found.ignoreFiles[:noted]
+	}
+	return folders, kept, err
 }
 
 type folderKind int
@@ -102,20 +121,42 @@ func (s *folderScanner) sortFolder(rel string, entries []fs.DirEntry) ([]string,
 			return nil, plainFolder, errUnreadableTop
 		case kind == keptUnreadable:
 			return nil, keptUnreadable, nil
-		case kind == plainFolder && entry.IsDir():
+		case kind == plainFolder && s.toScan(rel, entry):
 			folders = append(folders, path.Join(rel, entry.Name()))
 		}
 	}
 	return folders, plainFolder, nil
 }
 
-// noteUnstageable notes each .gitmodules in a folder that is a link, which git refuses to stage.
+// noteUnstageable notes each entry of a folder git cannot stage: a .gitmodules that is a link, a name git takes for .git, a path
+// longer than the system lets git open, a file larger than the runner stages. It counts the size of each other file, and notes
+// each .gitignore.
 func (s *folderScanner) noteUnstageable(rel string, entries []fs.DirEntry) {
 	for _, entry := range entries {
-		if strings.EqualFold(entry.Name(), ".gitmodules") && entry.Type()&fs.ModeSymlink != 0 {
-			s.found.unstageable = append(s.found.unstageable, path.Join(rel, entry.Name()))
+		name := path.Join(rel, entry.Name())
+		link := entry.Type()&fs.ModeSymlink != 0
+		switch {
+		case strings.EqualFold(entry.Name(), ".gitmodules") && link, takenForDotGit(entry.Name(), link),
+			s.folderLen+1+len(name) >= mostPathLen():
+			s.leaveOut(name)
+		case entry.Type().IsRegular():
+			if info, err := entry.Info(); err == nil && !s.sizes.add(name, info.Size()) {
+				s.leaveOut(name)
+			} else if entry.Name() == ".gitignore" && len(s.found.ignoreFiles) < mostIgnoreFiles {
+				s.found.ignoreFiles = append(s.found.ignoreFiles, name)
+			}
 		}
 	}
+}
+
+func (s *folderScanner) leaveOut(name string) {
+	s.left[name] = true
+	s.found.unstageable = append(s.found.unstageable, name)
+}
+
+// toScan says whether an entry is a folder to scan: one noteUnstageable did not leave out.
+func (s *folderScanner) toScan(rel string, entry fs.DirEntry) bool {
+	return entry.IsDir() && !s.left[path.Join(rel, entry.Name())]
 }
 
 // nestedMayBe says whether a folder holding a .git may be a repository git keeps out: it is not the working folder's top, nor one
@@ -125,13 +166,16 @@ func (s *folderScanner) nestedMayBe(rel string) bool {
 }
 
 // entryKind is what one entry may make its folder: a repository's own when it is the folder's .git, which git never stages; one git
-// could not read when it is a file git reads that is neither a plain file nor a link. A file system that tells case apart may hold
+// could not read when it is a file git reads that is neither a plain file nor a link, or one git would read whole that is larger than
+// any such file is. A file system that tells case apart may hold
 // .GIT beside or instead of .git, and git takes that for a plain folder.
 func entryKind(root *os.Root, rel string, entry fs.DirEntry) folderKind {
 	switch {
 	case entry.Name() == ".git", strings.EqualFold(entry.Name(), ".git") && sameEntry(root, rel, entry.Name(), ".git"):
 		return keptNested
 	case slicesContainsFold(gitReads, entry.Name()) && !entry.Type().IsRegular() && entry.Type()&fs.ModeSymlink == 0:
+		return keptUnreadable
+	case slicesContainsFold(gitReads, entry.Name()) && entry.Type().IsRegular() && tooLargeToRead(entry):
 		return keptUnreadable
 	}
 	return plainFolder

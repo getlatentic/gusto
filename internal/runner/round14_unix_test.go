@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/getlatentic/gusto/internal/runner"
+	"github.com/getlatentic/gusto/pkg/task"
 )
 
 // largestGit runs fn with every git the runner starts measured, and returns the largest resident size any took, with its command.
@@ -61,27 +62,45 @@ func TestASparseFileInTheFolderIsReadWholeForDiffPatch(t *testing.T) {
 	}
 }
 
-// A pull that brings a file stored through a clean/smudge filter (git-lfs is the common one) checks the smudged file out. The runner
-// stages without the agent's filters, so the file is staged as the smudged bytes while the pulled commit holds the clean ones, and
-// turn.patch shows the pulled file as changed by the turn.
-func TestAPulledFilteredFileIsNotTheTurns(t *testing.T) {
+// lfsLike gives each folder a filter that keeps files as git-lfs does: clean stores the contents and writes a pointer naming their
+// SHA-256 and size, smudge writes the contents a pointer names back.
+func lfsLike(t *testing.T, folders ...string) {
+	t.Helper()
+	store := t.TempDir()
+	clean := `t=$(mktemp); cat >"$t"; s=$(shasum -a 256 <"$t" | cut -c1-64); n=$(wc -c <"$t" | tr -d " "); cp "$t" "` + store +
+		`/$s"; rm "$t"; printf "version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %s\n" "$s" "$n"`
+	smudge := `s=$(sed -n "s/^oid sha256://p"); cat "` + store + `/$s"`
+	for _, folder := range folders {
+		gitIn(t, folder, "", "config", "filter.lfs.clean", "sh -c '"+clean+"'")
+		gitIn(t, folder, "", "config", "filter.lfs.smudge", "sh -c '"+smudge+"'")
+		gitIn(t, folder, "", "config", "filter.lfs.required", "true")
+	}
+}
+
+// pullsAnLfsFile has upstream commit big.dat through lfsLike, takes the snapshot, and pulls it into the clone.
+func pullsAnLfsFile(t *testing.T) (task.Dir, runner.Start) {
+	t.Helper()
 	upstream, dir := upstreamAndClone(t)
 	work := dir.WorkingFolder()
-	for _, folder := range []string{upstream, work} {
-		gitIn(t, folder, "", "config", "filter.up.clean", "tr a-z A-Z")
-		gitIn(t, folder, "", "config", "filter.up.smudge", "tr A-Z a-z")
-	}
-	write(t, filepath.Join(upstream, ".gitattributes"), "*.dat filter=up\n")
-	write(t, filepath.Join(upstream, "big.dat"), "pointer\n")
+	lfsLike(t, upstream, work)
+	write(t, filepath.Join(upstream, ".gitattributes"), "*.dat filter=lfs\n")
+	write(t, filepath.Join(upstream, "big.dat"), "the real contents\n")
 	gitIn(t, upstream, "2026-01-02T00:00:00Z", "add", "-A")
-	gitIn(t, upstream, "2026-01-02T00:00:00Z", "commit", "--quiet", "-m", "filtered file")
+	gitIn(t, upstream, "2026-01-02T00:00:00Z", "commit", "--quiet", "-m", "lfs file")
 	before, err := runner.Snapshot(dir)
 	must(t, err)
 	gitIn(t, work, "", "pull", "--quiet", "--ff-only")
-	if got, _ := os.ReadFile(filepath.Join(work, "big.dat")); string(got) != "pointer\n" {
+	if got, _ := os.ReadFile(filepath.Join(work, "big.dat")); string(got) != "the real contents\n" {
 		t.Fatalf("the smudge filter did not run: %q", got)
 	}
-	write(t, filepath.Join(work, "own.txt"), "mine\n")
+	return dir, before
+}
+
+// A pull that brings a file git-lfs keeps checks out its contents, while the pulled commit holds the pointer. The runner stages
+// without the agent's filters, so the file was staged as its contents and turn.patch showed the pulled file as the turn's.
+func TestAPulledFilteredFileIsNotTheTurns(t *testing.T) {
+	dir, before := pullsAnLfsFile(t)
+	write(t, filepath.Join(dir.WorkingFolder(), "own.txt"), "mine\n")
 	must(t, runner.Diff(dir, before))
 	own := readOut(t, dir, runner.OwnPatch)
 	if !strings.Contains(own, "own.txt") {
@@ -92,25 +111,14 @@ func TestAPulledFilteredFileIsNotTheTurns(t *testing.T) {
 	}
 }
 
-// A filtered file the pull brought and the agent then edited is the turn's: its entry in the agent's index no longer matches it.
+// A file git-lfs keeps that the pull brought and the agent then edited is the turn's: its contents are no longer what the pointer
+// names.
 func TestAPulledFilteredFileTheAgentEditsIsTheTurns(t *testing.T) {
-	upstream, dir := upstreamAndClone(t)
-	work := dir.WorkingFolder()
-	for _, folder := range []string{upstream, work} {
-		gitIn(t, folder, "", "config", "filter.up.clean", "tr a-z A-Z")
-		gitIn(t, folder, "", "config", "filter.up.smudge", "tr A-Z a-z")
-	}
-	write(t, filepath.Join(upstream, ".gitattributes"), "*.dat filter=up\n")
-	write(t, filepath.Join(upstream, "big.dat"), "pointer\n")
-	gitIn(t, upstream, "2026-01-02T00:00:00Z", "add", "-A")
-	gitIn(t, upstream, "2026-01-02T00:00:00Z", "commit", "--quiet", "-m", "filtered file")
-	before, err := runner.Snapshot(dir)
-	must(t, err)
-	gitIn(t, work, "", "pull", "--quiet", "--ff-only")
-	write(t, filepath.Join(work, "big.dat"), "pointer edited\n")
+	dir, before := pullsAnLfsFile(t)
+	write(t, filepath.Join(dir.WorkingFolder(), "big.dat"), "the agent's contents\n")
 	must(t, runner.Diff(dir, before))
 	if own := readOut(t, dir, runner.OwnPatch); !strings.Contains(own, "big.dat") {
-		t.Errorf("turn.patch leaves out the agent's edit to a filtered file a pull brought:\n%s", own)
+		t.Errorf("turn.patch leaves out the agent's edit to a file a pull brought:\n%s", own)
 	}
 }
 

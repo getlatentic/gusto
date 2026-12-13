@@ -40,13 +40,14 @@ func turnBase(ctx context.Context, g turnGit, before Start, end turnEnd) (string
 	if merged, err = withFilteredAsTheyEnd(ctx, g, merged, end.after); err != nil {
 		return "", err
 	}
-	return withUnchangedAsTheyEnd(ctx, g, before.Tree, merged, end.after)
+	return withUnchangedAsTheyEnd(ctx, g, before, merged, end)
 }
 
-// withUnchangedAsTheyEnd takes each path the turn's start and end hold alike as it ends, so the turn's own changes never name a
-// path the whole difference does not: brought commits that never reached the folder, as a merge that kept only the turn's side
-// takes in, change nothing the turn is said to have done.
-func withUnchangedAsTheyEnd(ctx context.Context, g turnGit, found, base, after string) (string, error) {
+// withUnchangedAsTheyEnd takes each path the turn's start and end hold alike as it ends, where what was brought for it never
+// reached the folder: brought commits a merge that kept only the turn's side takes in change nothing the turn is said to have
+// done. A brought version that was checked out, and that the turn then put back as it found it, is the turn's undoing.
+func withUnchangedAsTheyEnd(ctx context.Context, g turnGit, before Start, base string, end turnEnd) (string, error) {
+	found, after := before.Tree, end.after
 	whole, err := g.changes(ctx, found, after)
 	if err != nil {
 		return "", err
@@ -59,9 +60,14 @@ func withUnchangedAsTheyEnd(ctx context.Context, g turnGit, found, base, after s
 	if err != nil {
 		return "", err
 	}
+	own = slices.DeleteFunc(own, func(entry rawEntry) bool { return changed[entry.path] })
+	reached, err := reachedHead(ctx, g, before.Head, end.now, own)
+	if err != nil {
+		return "", err
+	}
 	var info bytes.Buffer
 	for _, entry := range own {
-		if !changed[entry.path] {
+		if !reached[entry.path] {
 			// Where the end does not hold the path, git writes mode 000000, which takes it out.
 			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, entry.newObject, entry.path)
 		}
