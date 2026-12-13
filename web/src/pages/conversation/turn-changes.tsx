@@ -55,6 +55,7 @@ export function TurnChanges({
         whole={whole}
         message={loaded.message}
         onWhole={() => setWhole(!whole)}
+        sender={sender}
       />
     )
   if (!page) return <Loading loaded={loaded}>{() => null}</Loading>
@@ -72,18 +73,32 @@ export function TurnChanges({
   )
 }
 
-// ViewFailed says the view switched to could not be read, with the way back to the other.
+// ViewFailed says the view switched to could not be read, with the way back to the other, and how a comment sending ended.
 function ViewFailed({
   whole,
   message,
   onWhole,
+  sender,
 }: {
   whole: boolean
   message: string
   onWhole: () => void
+  sender: CommentSend
 }) {
+  const [landedBefore] = useState(sender.landed)
   return (
     <div className="grid gap-3" data-testid="turn-changes">
+      <p
+        role="status"
+        className="m-0 text-sm text-muted-foreground empty:sr-only"
+      >
+        {sender.landed > landedBefore && "The comment was sent."}
+      </p>
+      {sender.refused && (
+        <p role="alert" className="m-0 text-sm text-bad">
+          {sender.refused}
+        </p>
+      )}
       <p role="alert" className="m-0 text-sm text-bad">
         {whole ? "Everything that changed" : "This reply's own changes"} could
         not be read: {message}

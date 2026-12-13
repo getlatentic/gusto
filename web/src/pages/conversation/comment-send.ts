@@ -57,11 +57,16 @@ export function useCommentSend(
     shown.current = place.shown
   }, [place.shown])
   const dispatch = useAppDispatch()
-  const notSent = (words: string) => {
-    setRefused(words)
+  // notSent says why a comment was not sent: in its view, and on the conversation with its words when the view is not seen.
+  const notSent = (why: string, words: string) => {
+    setRefused(why)
     if (!drawn.current || !shown.current)
       dispatch(
-        commentNotes.actions.told({ conversation: place.conversation, words })
+        commentNotes.actions.told({
+          conversation: place.conversation,
+          why,
+          words,
+        })
       )
   }
   const refresh = useRefreshAll()
@@ -77,7 +82,7 @@ export function useCommentSend(
       refresh()
       const why = refusalIn(where)
       if (why) {
-        notSent(`That comment was not sent: ${why}`)
+        notSent(`That comment was not sent: ${why}`, words)
         return
       }
       const left = afterSent(latest.current, words)
@@ -86,7 +91,8 @@ export function useCommentSend(
       onSent(where, left)
     } catch (err) {
       notSent(
-        `That comment was not sent. ${err instanceof Error ? err.message : "Try again."}`
+        `That comment was not sent. ${err instanceof Error ? err.message : "Try again."}`,
+        words
       )
     } finally {
       busy.current = false

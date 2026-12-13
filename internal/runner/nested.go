@@ -262,9 +262,12 @@ func headLooksValid(repo agentRepo) bool {
 		target, err := repo.root.Readlink("HEAD")
 		return err == nil && strings.HasPrefix(target, "refs/")
 	}
-	text, ok := repo.readPlain("HEAD", mostRef)
+	text, ok := repo.readStart("HEAD", headReadByGit)
 	return ok && validHead(string(text))
 }
+
+// headReadByGit is how much of HEAD git reads to tell whether a folder is a repository, whatever the file's size.
+const headReadByGit = 255
 
 // validHead says whether git takes a HEAD file's text for a HEAD: "ref:", spaces, then a name under refs/; or an object's name.
 func validHead(text string) bool {

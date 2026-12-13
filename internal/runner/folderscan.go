@@ -20,7 +20,8 @@ type folderScan struct {
 	nested     []string
 	unreadable []string
 	// unstageable is each path git would refuse to stage, fail on, or take longer to stage than the runner waits, and so is left
-	// out: a .gitmodules that is a link, a name git takes for .git, a path longer than the system lets one be, a file too large.
+	// out: a .gitmodules that is a link, a name git takes for .git, a path longer than the system lets one be, a file too large, a
+	// FIFO, socket or device.
 	unstageable []string
 	// ignoreFiles is the file git reads as .gitignore in each folder scanned, whatever case it is written in.
 	ignoreFiles []string
@@ -95,12 +96,16 @@ func (s *folderScanner) into(ctx context.Context, rel string) error {
 
 // sortEntries notes what in a folder git cannot stage, and says what its entries make it, with the folders in it to scan.
 func (s *folderScanner) sortEntries(rel string, entries []fs.DirEntry) ([]string, folderKind, error) {
-	noted := len(s.found.ignoreFiles)
+	noted, notedOut := len(s.found.ignoreFiles), len(s.found.unstageable)
 	s.noteUnstageable(rel, entries)
 	folders, kept, err := s.sortFolder(rel, entries)
 	if kept != plainFolder {
-		// Git is kept out of the folder, so nothing asks it about the folder's own ignore file.
+		// Git is kept out of the folder, so nothing asks it about the folder's own files.
 		s.found.ignoreFiles = s.found.ignoreFiles[:noted]
+		for _, name := range s.found.unstageable[notedOut:] {
+			delete(s.left, name)
+		}
+		s.found.unstageable = s.found.unstageable[:notedOut]
 	}
 	return folders, kept, err
 }
@@ -143,7 +148,7 @@ func (s *folderScanner) noteUnstageable(rel string, entries []fs.DirEntry) {
 		link := entry.Type()&fs.ModeSymlink != 0
 		switch {
 		case strings.EqualFold(entry.Name(), ".gitmodules") && link, takenForDotGit(entry.Name(), link),
-			s.folderLen+1+len(name) >= mostPathLen():
+			s.folderLen+1+len(name) >= mostPathLen(), unstageableKind(entry.Type()):
 			s.leaveOut(name)
 		case entry.Type().IsRegular():
 			if info, err := entry.Info(); err == nil && !s.sizes.add(name, info.Size()) {
@@ -170,6 +175,11 @@ func (s *folderScanner) readAsIgnoreFile(rel string, entry fs.DirEntry) bool {
 	}
 	found, err := entry.Info()
 	return err == nil && os.SameFile(opened, found)
+}
+
+// unstageableKind is a FIFO, socket or device: git skips one it does not track, and fails on one where a file it tracks was.
+func unstageableKind(kind fs.FileMode) bool {
+	return kind&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeCharDevice|fs.ModeIrregular) != 0
 }
 
 func (s *folderScanner) leaveOut(name string) {

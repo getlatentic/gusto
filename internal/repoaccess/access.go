@@ -169,8 +169,9 @@ func clone(ctx context.Context, env []string, remote, dir, into string) error {
 	if env == nil {
 		env = os.Environ()
 	}
-	// The double dash ends the options, so an address is never read as one.
-	command := exec.CommandContext(ctx, "git", "-C", dir, "clone", "--quiet", "--", remote, into)
+	// The double dash ends the options, so an address is never read as one. A local repository is cloned as a remote one is, its
+	// objects copied rather than hard-linked: the runner refuses objects that share a name with another repository's.
+	command := exec.CommandContext(ctx, "git", "-C", dir, "clone", "--quiet", "--no-local", "--", remote, into)
 	command.Env = append(env, protocols, "GIT_TERMINAL_PROMPT=0")
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(output)))

@@ -70,19 +70,30 @@ func (a agentRepo) shared() agentRepo {
 	return agentRepo{gitDir: a.common.Name(), root: *a.common, tables: a.commonTables}
 }
 
-// readPlain reads a regular file of the repository, up to most bytes. A FIFO or a device is opened without waiting and not read.
+// readPlain reads a regular file of the repository whole, when it is at most most bytes. A FIFO or a device is opened without
+// waiting and not read.
 func (a agentRepo) readPlain(name string, most int64) ([]byte, bool) {
+	return a.readRegular(name, most, true)
+}
+
+// readStart is up to most bytes from the start of a regular file of the repository, however large it is.
+func (a agentRepo) readStart(name string, most int64) ([]byte, bool) {
+	return a.readRegular(name, most, false)
+}
+
+// readRegular reads up to most bytes of a regular file, or nothing of a larger one when whole is asked for. It reads into a
+// buffer of what it reads, so a file at the cap costs its size and not the doubling io.ReadAll grows by.
+func (a agentRepo) readRegular(name string, most int64, whole bool) ([]byte, bool) {
 	file, err := a.root.OpenFile(filepath.FromSlash(name), os.O_RDONLY|openFlags, 0)
 	if err != nil {
 		return nil, false
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > most {
+	if err != nil || !info.Mode().IsRegular() || whole && info.Size() > most {
 		return nil, false
 	}
-	// Read into a buffer of the file's size, so a file at the cap costs its size and not the doubling io.ReadAll grows by.
-	text := make([]byte, info.Size())
+	text := make([]byte, min(info.Size(), most))
 	n, err := io.ReadFull(file, text)
 	if err != nil && err != io.ErrUnexpectedEOF {
 		return nil, false

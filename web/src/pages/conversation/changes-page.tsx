@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { useLocation, useNavigate } from "react-router"
 
 import { PageBar, PageBody } from "@/components/page"
@@ -9,6 +10,14 @@ export function ChangesPage() {
   const address = useLocation().pathname
   const navigate = useNavigate()
   const conversation = conversationOf(address)
+  // here says the page is still the one shown: a comment that lands after the person went elsewhere does not take them back.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
   return (
     <>
       <PageBar
@@ -20,7 +29,7 @@ export function ChangesPage() {
           href={address}
           // Words typed while the comment was sending stay here to be sent, rather than lost with the page.
           onSent={(landed, left) => {
-            if (!left.trim()) navigate(landed || conversation)
+            if (here.current && !left.trim()) navigate(landed || conversation)
           }}
         />
       </PageBody>
