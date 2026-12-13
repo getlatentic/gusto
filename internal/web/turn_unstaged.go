@@ -13,19 +13,20 @@ import (
 const mostUnstagedRead = 8 << 20
 
 // unstagedOf is what the turn's snapshots left out of its patches, as the runner listed it, with at most mostLeftOut paths named;
-// none when the runner left nothing out or the list cannot be read.
-func unstagedOf(dir task.Dir) ([]string, int) {
+// none when the runner left nothing out or the list cannot be read. All says nothing of the folder was recorded.
+func unstagedOf(dir task.Dir) runner.Unstaged {
+	none := runner.Unstaged{Paths: []string{}}
 	if !dir.PlainOut(runner.UnstagedList) {
-		return []string{}, 0
+		return none
 	}
 	file, err := os.Open(dir.OutFile(runner.UnstagedList))
 	if err != nil {
-		return []string{}, 0
+		return none
 	}
 	defer file.Close()
 	var left runner.Unstaged
 	if err := json.NewDecoder(io.LimitReader(file, mostUnstagedRead)).Decode(&left); err != nil || left.Paths == nil {
-		return []string{}, 0
+		return none
 	}
-	return left.Paths[:min(len(left.Paths), mostLeftOut)], max(left.Count, len(left.Paths))
+	return runner.Unstaged{Paths: left.Paths[:min(len(left.Paths), mostLeftOut)], Count: max(left.Count, len(left.Paths)), All: left.All}
 }

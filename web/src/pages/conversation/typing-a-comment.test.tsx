@@ -35,6 +35,7 @@ const changes: ChangesData = {
   AlsoBroughtCount: 0,
   Unstaged: [],
   UnstagedCount: 0,
+  UnstagedAll: false,
   Files: 1,
   Patch: {
     Cut: false,

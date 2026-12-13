@@ -17,12 +17,13 @@ const mostPatchedFile = 256 << 20
 
 // writeWholePatch writes diff.patch, the difference from from to to. A file larger than mostPatchedFile, on either side, is written
 // as git writes a file it does not read, "Binary files … differ", and logged: the patch names it, and will not apply it.
-func writeWholePatch(ctx context.Context, dir task.Dir, env []string, from, to string) error {
+func writeWholePatch(ctx context.Context, dir task.Dir, env []string, before Start, to string) error {
+	from := before.Tree
 	files, err := indexEntries(dir)
 	if err != nil {
 		return err
 	}
-	g := turnGit{dir: dir, env: env, mostEntries: mostEntriesFor(files)}
+	g := turnGit{dir: dir, env: env, mostEntries: mostEntriesFor(before.Files + files)}
 	huge, err := g.oversized(ctx, from, to, mostPatchedFile)
 	if err != nil || len(huge) == 0 {
 		if err == nil {

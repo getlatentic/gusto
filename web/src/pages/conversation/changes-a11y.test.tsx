@@ -43,6 +43,7 @@ function changesOf(files: DiffFile[]): ChangesData {
     AlsoBroughtCount: 0,
     Unstaged: [],
     UnstagedCount: 0,
+    UnstagedAll: false,
     Files: files.length,
     Patch: {
       Cut: false,

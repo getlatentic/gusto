@@ -30,6 +30,10 @@ type Start struct {
 	// Refs is the commit each of that repository's refs named: what an earlier turn made or fetched.
 	Refs []string
 	At   time.Time
+	// Files is how many files the runner staged at the start.
+	Files int
+	// Unrecorded names the file at the top of the folder that kept it from being staged at the start, when one did.
+	Unrecorded string
 }
 
 // Most commits the head may have moved onto, and most ends of what was brought, for the turn's own changes to be told apart: past
@@ -61,12 +65,22 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
 	now, merging := repo.head(ctx), append(repo.mergeHeads(), repo.squashHeads()...)
-	if now == "" || now == before.Head && len(merging) == 0 {
+	if now == "" || now == before.Head && len(merging) == 0 && !repo.pulledSince(ctx, before.At) {
 		return
 	}
 	if err := ownPatch(ctx, dir, repo, before, ownEnd{heads: append([]string{now}, merging...), after: after, whole: whole, scan: scan}); err != nil {
 		slog.Warn("what a pull brought into a turn could not be told apart", "task", dir.Path(), "error", err)
 	}
+}
+
+// pulledSince says whether the HEAD log says a pull or merge moved the head, or made a merge, since at.
+func (a agentRepo) pulledSince(ctx context.Context, at time.Time) bool {
+	objects, own := a.objects(ctx)
+	if !own {
+		return false
+	}
+	log := a.headLogSince(ctx, at, objects)
+	return len(log.movedOnto) > 0 || len(log.merges) > 0
 }
 
 // ownEnd is how a turn ended, as its own patch is written from: the commit its repository has checked out, then any a merge not yet
@@ -88,9 +102,10 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	if err != nil {
 		return err
 	}
-	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(files), skip: skipped(end.scan), repo: repo,
+	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(before.Files + files), skip: skipped(end.scan), repo: repo,
 		hashLen: len(end.heads[0]) / 2}
-	heads := append(slices.Clip(end.heads), squashedIn(ctx, g, end.heads[0], repo.fetchHeads())...)
+	// What a pull checked out is brought even when the head was moved off it again, as a reset that kept the files does.
+	heads := append(append(slices.Clip(end.heads), squashedIn(ctx, g, end.heads[0], repo.fetchHeads())...), since.checkedOut...)
 	tips, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
 		return err
@@ -141,11 +156,14 @@ func broughtTips(ctx context.Context, env []string, before Start, heads []string
 type sinceStart struct {
 	fetched []string
 	made    map[string]bool
+	// checkedOut is each commit a pull or merge moved the head onto, or made.
+	checkedOut []string
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time, objects string) (sinceStart, error) {
 	log := repo.headLogSince(ctx, began, objects)
-	since := sinceStart{fetched: append(repo.fetched(ctx), log.movedOnto...), made: log.made}
+	since := sinceStart{fetched: append(repo.fetched(ctx), log.movedOnto...), made: log.made,
+		checkedOut: append(slices.Clip(log.movedOnto), log.merges...)}
 	if len(log.merges) == 0 {
 		return since, nil
 	}

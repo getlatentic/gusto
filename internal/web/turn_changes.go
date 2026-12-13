@@ -68,7 +68,8 @@ func (s *Server) changesData(r *http.Request) (map[string]any, error) {
 		"Room": held.Room, "Agent": agent, "Unasked": unasked, "Done": record.State.Done(), "Split": split, "Own": own,
 		"Files": len(shown.Names), "LeftOut": left[:min(len(left), mostLeftOut)], "LeftOutCount": len(left),
 		"AlsoBrought": mixed[:min(len(mixed), mostLeftOut)], "AlsoBroughtCount": len(mixed), "Patch": nil}
-	page["Unstaged"], page["UnstagedCount"] = unstagedOf(dir)
+	unstaged := unstagedOf(dir)
+	page["Unstaged"], page["UnstagedCount"], page["UnstagedAll"] = unstaged.Paths, unstaged.Count, unstaged.All
 	if patch, found := readPatch(dir, record.ID, name); found {
 		page["Patch"] = patchFilesView{Empty: patch.Empty(), Files: patch.Files, cutView: cutOf(patch.excerpt)}
 	}

@@ -49,18 +49,33 @@ func (p *patchReading) all(lines *bufio.Reader) {
 	for !p.cut {
 		// A file's header is read whole enough to know it for one however little is left to draw, or binary contents would run on
 		// over every file after them.
-		line, length, more := lineUpTo(lines, max(p.left, int64(len("diff "))))
+		keep := max(p.left, int64(len("diff ")))
+		// No line is read further than could be drawn or passed over: one that runs on past both cuts the patch.
+		line, length, more := lineUpTo(lines, keep, keep+1+max(mostPassedOver-p.passed, 0))
 		if line == nil && !more {
 			return
 		}
-		if p.reader.inBinary && !bytes.HasPrefix(line, []byte("diff ")) {
-			p.passOver(length)
-		} else {
-			p.draw(line)
-		}
+		p.take(line, length)
 		if !more {
 			return
 		}
+	}
+}
+
+// take draws a line, or passes over it when it is binary contents; length is how long it is, or -1 when it runs on past what one
+// read may take, which cuts the patch.
+func (p *patchReading) take(line []byte, length int64) {
+	binary := p.reader.inBinary && !bytes.HasPrefix(line, []byte("diff "))
+	switch {
+	case length < 0 && binary:
+		p.cut = true
+	case length < 0:
+		p.draw(line)
+		p.cut = true
+	case binary:
+		p.passOver(length)
+	default:
+		p.draw(line)
 	}
 }
 
@@ -86,14 +101,18 @@ func (p *patchReading) draw(line []byte) {
 }
 
 // lineUpTo is the next line, its ending included, with no more than most+1 of its bytes kept: the rest of a longer line is read
-// past. length is how long the line is, and more says whether anything follows it.
-func lineUpTo(lines *bufio.Reader, most int64) (line []byte, length int64, more bool) {
+// past, up to readMost bytes of it. length is how long the line is, or -1 when it runs on past readMost; more says whether
+// anything follows what was read.
+func lineUpTo(lines *bufio.Reader, most, readMost int64) (line []byte, length int64, more bool) {
 	for {
 		part, err := lines.ReadSlice('\n')
 		if keep := most + 1 - int64(len(line)); keep > 0 {
 			line = append(line, part[:min(int64(len(part)), keep)]...)
 		}
 		length += int64(len(part))
+		if err == bufio.ErrBufferFull && length > readMost {
+			return line, -1, true
+		}
 		if err == bufio.ErrBufferFull {
 			continue
 		}

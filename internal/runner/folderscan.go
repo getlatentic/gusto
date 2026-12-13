@@ -26,7 +26,13 @@ type folderScan struct {
 	ignoreFiles []string
 }
 
-var errUnreadableTop = errors.New("a file git reads at the top of the working folder is not a plain file")
+// unreadableTop is a file git reads at the top of the working folder that it would wait on or read whole: not a plain file, or too
+// large. Git reads it whatever it is told to leave out, so nothing of the folder can be staged.
+type unreadableTop struct{ name string }
+
+func (u unreadableTop) Error() string {
+	return u.name + ", which git reads at the top of the working folder, is not a plain file or is too large"
+}
 
 // scanFolder reads the working folder's folders, never following a link and opening no file but a .git file naming a repository,
 // so nothing the agent left there can hold it. It does not go into a nested repository, nor into a folder git could not read.
@@ -118,7 +124,7 @@ func (s *folderScanner) sortFolder(rel string, entries []fs.DirEntry) ([]string,
 				return nil, kept, nil
 			}
 		case kind == keptUnreadable && rel == ".":
-			return nil, plainFolder, errUnreadableTop
+			return nil, plainFolder, unreadableTop{entry.Name()}
 		case kind == keptUnreadable:
 			return nil, keptUnreadable, nil
 		case kind == plainFolder && s.toScan(rel, entry):
@@ -175,7 +181,7 @@ func entryKind(root *os.Root, rel string, entry fs.DirEntry) folderKind {
 		return keptNested
 	case slicesContainsFold(gitReads, entry.Name()) && !entry.Type().IsRegular() && entry.Type()&fs.ModeSymlink == 0:
 		return keptUnreadable
-	case slicesContainsFold(gitReads, entry.Name()) && entry.Type().IsRegular() && tooLargeToRead(entry):
+	case slicesContainsFold(gitReads, entry.Name()) && entry.Type().IsRegular() && tooLargeToRead(entry, rel == "."):
 		return keptUnreadable
 	}
 	return plainFolder

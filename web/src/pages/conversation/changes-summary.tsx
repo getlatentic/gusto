@@ -50,10 +50,11 @@ export function Summary({
       )}
       {page.UnstagedCount > 0 && (
         <p className="m-0 text-xs text-bad">
-          Git could not record everything in the folder, so these changes may be
-          missing some.
+          {page.UnstagedAll
+            ? "Git could not record the folder at all, so these changes show nothing of it."
+            : "Git could not record everything in the folder, so these changes may be missing some."}
           <Named
-            label="Not recorded"
+            label={page.UnstagedAll ? "Because of" : "Not recorded"}
             names={page.Unstaged}
             count={page.UnstagedCount}
           />

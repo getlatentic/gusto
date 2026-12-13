@@ -24,6 +24,7 @@ function changesOf(over: Partial<ChangesData> = {}): ChangesData {
     AlsoBroughtCount: 0,
     Unstaged: [],
     UnstagedCount: 0,
+    UnstagedAll: false,
     Files: 1,
     Patch: {
       Cut: false,
@@ -294,6 +295,19 @@ describe("a turn's changes", () => {
     expect(note.textContent).toContain(
       "Not recorded: git~1, deep/a and 3 more."
     )
+  })
+
+  it("says when nothing of the folder was recorded, and why", async () => {
+    draw(
+      changesOf({
+        Unstaged: [".gitignore"],
+        UnstagedCount: 1,
+        UnstagedAll: true,
+        Files: 0,
+      })
+    )
+    const note = await screen.findByText(/could not record the folder at all/)
+    expect(note.textContent).toContain("Because of: .gitignore.")
   })
 
   it("says nothing of what was left out when nothing was", async () => {

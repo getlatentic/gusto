@@ -3,7 +3,9 @@ package runner
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -13,13 +15,22 @@ import (
 const mostAgentConfig = 1 << 20
 
 // withLineEndings is env staging line endings as the agent's git does, by the core.autocrlf its repository's configuration sets
-// or, failing that, the system's and home's: Git for Windows sets it, and a folder checked out with CRLF that the runner staged
+// or, failing that, the home's or the system's: Git for Windows sets it, and a folder checked out with CRLF that the runner staged
 // as it is would differ from the agent's commits on every line, and a pull would not merge into it. Nothing else of the agent's
-// configuration is read, and no file a configuration includes.
+// configuration is read, and no file a configuration includes. The home is the agent's, so its files are read as the agent's
+// repository is, never waited on.
 func withLineEndings(ctx context.Context, dir task.Dir, env []string) []string {
 	value := agentAutocrlf(ctx, dir)
+	for _, file := range homeConfigs() {
+		if value != "" {
+			break
+		}
+		if text, ok := readPlainFile(file, mostAgentConfig); ok {
+			value = configured(ctx, withVars(os.Environ(), noConfig()...), text, "--file", "-")
+		}
+	}
 	if value == "" {
-		value = configured(ctx, withVars(os.Environ(), "GIT_DIR="+objectsOf(dir)), nil)
+		value = configured(ctx, withVars(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_DIR="+objectsOf(dir)), nil, "--system")
 	}
 	if value == "" {
 		return env
@@ -34,6 +45,35 @@ func agentAutocrlf(ctx context.Context, dir task.Dir) string {
 		return ""
 	}
 	return configured(ctx, withVars(os.Environ(), noConfig()...), text, "--file", "-")
+}
+
+// homeConfigs is the home's git configuration files, the one git lets win first: ~/.gitconfig, then git/config under
+// XDG_CONFIG_HOME or ~/.config.
+func homeConfigs() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	xdg := os.Getenv("XDG_CONFIG_HOME")
+	if xdg == "" {
+		xdg = filepath.Join(home, ".config")
+	}
+	return []string{filepath.Join(home, ".gitconfig"), filepath.Join(xdg, "git", "config")}
+}
+
+// readPlainFile is a file's contents when it is a plain file of at most most bytes. It is opened so that a FIFO does not hold it.
+func readPlainFile(name string, most int64) ([]byte, bool) {
+	file, err := os.OpenFile(name, os.O_RDONLY|openFlags, 0)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > most {
+		return nil, false
+	}
+	text, err := io.ReadAll(io.LimitReader(file, most))
+	return text, err == nil
 }
 
 // agentConfig is the value the agent's repository's own configuration gives key, lower-cased, or nothing. No include is followed.

@@ -76,10 +76,19 @@ func Snapshot(dir task.Dir) (Start, error) {
 	}
 	head, refs := headAndRefs(ctx, dir.WorkingFolder())
 	tree, _, err := treeOf(ctx, dir, head)
+	var top unreadableTop
+	if errors.As(err, &top) {
+		slog.Warn("the working folder cannot be staged, so the turn's changes will not be recorded", "task", dir.Path(), "err", err)
+		return Start{Head: head, Refs: refs, At: at, Unrecorded: top.name}, nil
+	}
 	if err != nil {
 		return Start{}, err
 	}
-	return Start{Tree: tree, Head: head, Refs: refs, At: at}, nil
+	files, err := indexEntries(dir)
+	if err != nil {
+		return Start{}, err
+	}
+	return Start{Tree: tree, Head: head, Refs: refs, At: at, Files: files}, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
@@ -88,7 +97,15 @@ func Diff(dir task.Dir, before Start) error {
 	defer os.RemoveAll(objectsOf(dir))
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
+	if before.Unrecorded != "" {
+		return writeUnrecorded(dir, before.Unrecorded)
+	}
 	after, scan, err := treeOf(ctx, dir, before.Head)
+	var top unreadableTop
+	if errors.As(err, &top) {
+		slog.Warn("the working folder cannot be staged, so the turn's changes are not recorded", "task", dir.Path(), "err", err)
+		return writeUnrecorded(dir, top.name)
+	}
 	if err != nil {
 		return err
 	}
@@ -99,7 +116,7 @@ func Diff(dir task.Dir, before Start) error {
 	if err := writeUnstaged(dir, scan); err != nil {
 		return err
 	}
-	if err := writeWholePatch(ctx, dir, ownObjects(dir), before.Tree, after); err != nil {
+	if err := writeWholePatch(ctx, dir, ownObjects(dir), before, after); err != nil {
 		return err
 	}
 	whole, err := os.Stat(dir.OutFile("diff.patch"))

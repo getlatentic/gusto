@@ -121,6 +121,8 @@ export interface ChangesData {
   // Unstaged is each path the record left out, as git could not stage it, or not in time: the folder may have changed it.
   Unstaged: string[]
   UnstagedCount: number
+  // UnstagedAll says nothing of the folder was recorded, because of the paths Unstaged names.
+  UnstagedAll: boolean
   // Files is how many files the whole patch holds; a cut patch lists only the first of them.
   Files: number
   Patch: (Cut & { Empty: boolean; Files: DiffFile[] | null }) | null

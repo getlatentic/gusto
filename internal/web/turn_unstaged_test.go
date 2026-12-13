@@ -16,7 +16,7 @@ func TestTheChangesPageNamesWhatTheRecordLeftOut(t *testing.T) {
 	for at := range paths {
 		paths[at] = "deep/" + string(rune('a'+at%26))
 	}
-	listed, err := json.Marshal(runner.Unstaged{Paths: paths, Count: len(paths) + 10})
+	listed, err := json.Marshal(runner.Unstaged{Paths: paths, Count: len(paths) + 10, All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,9 +35,10 @@ func TestTheChangesPageNamesWhatTheRecordLeftOut(t *testing.T) {
 	var page struct {
 		Unstaged      []string
 		UnstagedCount int
+		UnstagedAll   bool
 	}
 	here.as(t, alice).data(t, thread+"/changes/"+id, &page)
-	if len(page.Unstaged) != mostLeftOut || page.UnstagedCount != len(paths)+10 || page.Unstaged[0] != "deep/a" {
+	if len(page.Unstaged) != mostLeftOut || page.UnstagedCount != len(paths)+10 || page.Unstaged[0] != "deep/a" || !page.UnstagedAll {
 		t.Errorf("the page names %d of %d left out: %v", len(page.Unstaged), page.UnstagedCount, page.Unstaged[:min(3, len(page.Unstaged))])
 	}
 }

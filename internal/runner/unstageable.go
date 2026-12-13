@@ -79,30 +79,42 @@ func mostPathLen() int {
 	return 4096
 }
 
-// mostReadWhole is the largest .gitignore, .gitattributes or .gitmodules git is let read: it reads each whole into memory, and none
-// that a person writes comes near it.
-const mostReadWhole = 4 << 20
+// mostReadWhole is the largest .gitignore, .gitattributes or .gitmodules git is let read in a folder it can be kept out of: it reads
+// each whole into memory, and none a person writes comes near it. mostReadWholeTop is the largest at the top of the working folder,
+// which git cannot be kept out of: one file, read once.
+const (
+	mostReadWhole    = 4 << 20
+	mostReadWholeTop = 128 << 20
+)
 
-// tooLargeToRead says whether a file git would read whole is larger than mostReadWhole.
-func tooLargeToRead(entry fs.DirEntry) bool {
+// tooLargeToRead says whether a file git would read whole is larger than it is let read, at the top or in a folder below it.
+func tooLargeToRead(entry fs.DirEntry, top bool) bool {
 	info, err := entry.Info()
-	return err != nil || info.Size() > mostReadWhole
+	if err != nil {
+		return true
+	}
+	if top {
+		return info.Size() > mostReadWholeTop
+	}
+	return info.Size() > mostReadWhole
 }
 
 // mostStagedFile is the largest file the runner stages, and mostStagedBytes the most it stages in all. Git hashes and compresses
-// every byte it stages, some 170 MB a second, so these keep a snapshot well inside its deadline, whatever size a file claims: a
+// every byte it stages, some 200 MB a second, so these keep a snapshot well inside its deadline, whatever size a file claims: a
 // sparse file claims far more than it holds.
 const (
 	mostStagedFile  = 4 << 30
 	mostStagedBytes = 16 << 30
-	// largeFile is the size from which a file is one fileSizes may leave out to bring the total under mostStagedBytes.
-	largeFile = 64 << 20
+	// largeFile is the size from which a file is one fileSizes may leave out, largest first, to bring the total under
+	// mostStagedBytes; it keeps mostLargeFiles of them.
+	largeFile      = 1 << 20
+	mostLargeFiles = 1 << 16
 )
 
-// fileSizes is how much the files a scan found hold in all, and the large ones among them.
+// fileSizes is how much the files a scan found hold: the large ones it keeps, and the rest, small, in all.
 type fileSizes struct {
-	total int64
-	large []sizedFile
+	small, large int64
+	kept         []sizedFile
 }
 
 type sizedFile struct {
@@ -110,30 +122,32 @@ type sizedFile struct {
 	size int64
 }
 
-// add counts a file, and says whether it is small enough to stage.
+// add counts a file, and says whether it is to be staged. A small file that would bring the small ones past mostStagedBytes is
+// not: no file left out later could make room for it.
 func (f *fileSizes) add(name string, size int64) bool {
-	if size > mostStagedFile {
+	switch {
+	case size > mostStagedFile:
+		return false
+	case size >= largeFile && len(f.kept) < mostLargeFiles:
+		f.kept = append(f.kept, sizedFile{name, size})
+		f.large += size
+		return true
+	case f.small+size > mostStagedBytes:
 		return false
 	}
-	f.total += size
-	if size >= largeFile {
-		f.large = append(f.large, sizedFile{name, size})
-	}
+	f.small += size
 	return true
 }
 
 // overTotal is the large files left out, largest first, to bring what is staged under mostStagedBytes.
 func (f *fileSizes) overTotal() []string {
-	if f.total <= mostStagedBytes {
-		return nil
-	}
-	slices.SortFunc(f.large, func(a, b sizedFile) int { return cmp.Compare(b.size, a.size) })
+	slices.SortFunc(f.kept, func(a, b sizedFile) int { return cmp.Compare(b.size, a.size) })
 	var out []string
-	for _, file := range f.large {
-		if f.total <= mostStagedBytes {
+	for _, file := range f.kept {
+		if f.small+f.large <= mostStagedBytes {
 			break
 		}
-		f.total -= file.size
+		f.large -= file.size
 		out = append(out, file.name)
 	}
 	return out

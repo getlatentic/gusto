@@ -55,8 +55,9 @@ func (g turnGit) readable(file string) bool {
 
 var errTooManyEntries = errors.New("the trees differ in more paths than the runner reads")
 
-// mostEntriesFor is the most paths a comparison may list for a turn whose working folder ended with files files: the trees the runner
-// compares are the folder's, as the turn found and left it, and what was brought, which a pull also checks out into the folder.
+// mostEntriesFor is the most paths a comparison may list for a turn whose working folder held files files at its start and its end
+// together: the trees the runner compares are the folder's, as the turn found and left it, and what was brought, which a pull also
+// checks out into the folder. A turn that deleted a folder lists every file of it.
 func mostEntriesFor(files int) int { return 2*files + 100_000 }
 
 // indexEntries is how many files the runner's index holds, as its header says: the working folder as last staged.

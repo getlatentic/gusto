@@ -198,7 +198,7 @@ func TestNestedRepositoryReplacedByALinkIsRecordedAsTheLink(t *testing.T) {
 
 // A .gitignore or .gitattributes that is a FIFO would hold staging: git opens it to read its patterns without checking it is a
 // regular file. One in a folder leaves that folder out and the rest is recorded; one at the top, which no folder can be left out
-// around, fails the turn at once.
+// around, keeps the record at once, saying nothing of the folder was recorded and why.
 func TestIgnoreFileFifoHoldsTheTurn(t *testing.T) {
 	for _, name := range []string{"d/.gitignore", ".gitattributes"} {
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -216,13 +216,14 @@ func TestIgnoreFileFifoHoldsTheTurn(t *testing.T) {
 			go func() { done <- runner.Diff(dir, before) }()
 			select {
 			case err := <-done:
+				must(t, err)
 				if name == ".gitattributes" {
-					if err == nil || !strings.Contains(err.Error(), "not a plain file") {
-						t.Errorf("a FIFO at the top gave %v", err)
+					if listed, _ := readMaybe(dir.OutFile(runner.UnstagedList)); !strings.Contains(listed, `"All":true`) ||
+						!strings.Contains(listed, ".gitattributes") {
+						t.Errorf("a FIFO at the top is not named as why nothing was recorded: %s", listed)
 					}
 					return
 				}
-				must(t, err)
 				if whole := readOut(t, dir, "diff.patch"); !strings.Contains(whole, "own.txt") {
 					t.Errorf("diff.patch leaves out the turn's file:\n%s", whole)
 				}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -55,4 +56,32 @@ func gitRefuses(t *testing.T, name string, link bool) bool {
 	add.Dir = work
 	add.Env = env
 	return add.Run() != nil
+}
+
+// What a scan lets be staged stays under mostStagedBytes whatever sizes the files claim: files just under the large mark, many
+// small ones, or more large ones than are kept.
+func TestStagedFilesStayUnderTheTotalCap(t *testing.T) {
+	for _, size := range []int64{63 << 20, largeFile - 1, largeFile, mostStagedFile} {
+		var sizes fileSizes
+		staged := map[string]int64{}
+		for at := range 300_000 {
+			name := strconv.Itoa(at)
+			if sizes.add(name, size) {
+				staged[name] = size
+			}
+		}
+		for _, name := range sizes.overTotal() {
+			delete(staged, name)
+		}
+		var total int64
+		for _, each := range staged {
+			total += each
+		}
+		if total > mostStagedBytes {
+			t.Errorf("files of %d bytes: %d staged, past the cap of %d", size, total, mostStagedBytes)
+		}
+		if total < mostStagedBytes-size {
+			t.Errorf("files of %d bytes: only %d staged, though more fit", size, total)
+		}
+	}
 }
