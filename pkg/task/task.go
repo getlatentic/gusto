@@ -161,6 +161,51 @@ func (d Dir) PlainOut(n string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// CreateOut makes out/n afresh for the runner to write. An agent that can write out/ can leave a link, a pipe or a folder at the
+// name, which the runner would write through, wait on, or fail at; whatever is there is removed first and the file is made new,
+// so it is neither followed nor waited on. out/ itself must be a folder.
+func (d Dir) CreateOut(n string) (*os.File, error) {
+	root, err := d.outRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if err := root.RemoveAll(n); err != nil {
+		return nil, err
+	}
+	return root.OpenFile(n, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+}
+
+// WriteOut writes out/n afresh, as CreateOut makes it.
+func (d Dir) WriteOut(n string, data []byte) error {
+	file, err := d.CreateOut(n)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if closed := file.Close(); err == nil {
+		err = closed
+	}
+	return err
+}
+
+// RemoveOut removes whatever is at out/n, not following a link.
+func (d Dir) RemoveOut(n string) error {
+	root, err := d.outRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.RemoveAll(n)
+}
+
+func (d Dir) outRoot() (*os.Root, error) {
+	if info, err := os.Lstat(d.Out()); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a folder", d.Out())
+	}
+	return os.OpenRoot(d.Out())
+}
+
 // SetupDir is where a task's skills and server definitions wait for the
 // runner. It sits outside out/ and the working folder, so it is neither signed
 // record nor in the bundle a reviewer downloads.

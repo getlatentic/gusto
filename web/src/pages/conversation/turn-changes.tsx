@@ -3,9 +3,10 @@ import type { FormEvent } from "react"
 
 import { Loading } from "@/components/controls"
 import { Button } from "@/components/ui/button"
-import { dataOf, useData, useRefreshAll } from "@/lib/api"
+import { dataOf, useData } from "@/lib/api"
 import { withBase } from "@/lib/base"
-import { sendForm } from "@/lib/forms"
+import { useCommentSend } from "@/pages/conversation/comment-send"
+import type { CommentSend } from "@/pages/conversation/comment-send"
 import { Summary } from "@/pages/conversation/changes-summary"
 import type { ChangesData } from "@/pages/conversation/types"
 import { CutNote } from "@/pages/work/cut-note"
@@ -22,22 +23,18 @@ const openedAll = 8
 // TurnChanges is what one turn changed, file by file, with a box on each line to tell the agent about it. A comment is sent
 // to the conversation as a message; onSent is given where the server sent the person, which carries a note when it refused.
 // The draft is what the person has written, kept when they close the box, open another line's, or switch views, until it is
-// sent; a parent that shows other things in its place keeps it, through draft and onDraft, so it outlives this.
+// sent. The draft and the send are held here, above both views, so a parent that keeps this drawn while it shows something else
+// keeps them too.
 export function TurnChanges({
   href,
   onSent,
-  draft: keptDraft,
-  onDraft,
 }: {
   href: string
   onSent: (landed: string) => void
-  draft?: string
-  onDraft?: (words: string) => void
 }) {
   const [whole, setWhole] = useState<boolean | null>(null)
-  const [ownDraft, setOwnDraft] = useState("")
-  const draft = keptDraft ?? ownDraft
-  const setDraft = onDraft ?? setOwnDraft
+  const [draft, setDraft] = useState("")
+  const sender = useCommentSend(draft, setDraft, onSent)
   const loaded = useData<ChangesData>(
     `/app/api${href}${whole ? "?whole=1" : ""}`
   )
@@ -47,7 +44,7 @@ export function TurnChanges({
     <Changes
       key={page.Own ? "own" : "whole"}
       page={page}
-      onSent={onSent}
+      sender={sender}
       draft={draft}
       onDraft={setDraft}
       focusToggle={whole !== null}
@@ -63,43 +60,37 @@ interface Target {
   key: string
 }
 
-// refusalIn is why the server refused a message, which it says in the address it sends the person on to.
-export function refusalIn(landed: string): string {
-  const query = landed.split("#")[0].split("?")[1] ?? ""
-  return new URLSearchParams(query).get("refused") ?? ""
-}
-
 function Changes({
   page,
-  onSent,
+  sender,
   onWhole,
   draft,
   onDraft,
   focusToggle,
 }: {
   page: ChangesData
-  onSent: (landed: string) => void
+  sender: CommentSend
   onWhole: () => void
   draft: string
   onDraft: (words: string) => void
   focusToggle: boolean
 }) {
   const [target, setTarget] = useState<Target | null>(null)
-  // openNow is the box open now, for a send that ends after its box was put away or another opened.
-  const openNow = useRef<Target | null>(null)
-  useEffect(() => {
-    openNow.current = target
-  }, [target])
-  const [sent, setSent] = useState(false)
-  // refused is why the last comment was not sent. It is kept here, not in the box, so it is said even when the box was put away
-  // while the comment was sending.
-  const [refused, setRefused] = useState("")
+  // seen is how many landed comments this view has acted on: when one more lands, the open box closes if nothing is left of
+  // what was in it. dismissed is how many were landed when the person last opened a box, which puts away "Sent".
+  const [seen, setSeen] = useState(sender.landed)
+  const [dismissed, setDismissed] = useState(sender.landed)
+  if (sender.landed !== seen) {
+    setSeen(sender.landed)
+    if (draft.trim() === "") setTarget(null)
+  }
+  const sent = sender.landed > dismissed
   const status = useRef<HTMLParagraphElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const [returnTo, setReturnTo] = useState<Target | null>(null)
   useEffect(() => {
     if (sent) status.current?.focus()
-  }, [sent])
+  }, [sent, seen])
   useEffect(() => {
     if (!returnTo) return
     const file = list.current?.children.item(returnTo.file)
@@ -116,8 +107,8 @@ function Changes({
           file: name,
           open: target?.file === at ? target.key : "",
           onComment: (line, key) => {
-            setSent(false)
-            setRefused("")
+            setDismissed(sender.landed)
+            sender.clear()
             setTarget({ file: at, name, line, key })
           },
           box: target && (
@@ -130,20 +121,7 @@ function Changes({
                 setReturnTo(target)
                 setTarget(null)
               }}
-              onSending={() => {
-                setSent(false)
-                setRefused("")
-              }}
-              onRefused={setRefused}
-              onSent={(landed) => {
-                const open = openNow.current
-                if (open?.file === target.file && open.key === target.key) {
-                  onDraft("")
-                  setTarget(null)
-                }
-                setSent(true)
-                onSent(landed)
-              }}
+              sender={sender}
             />
           ),
         }
@@ -165,9 +143,9 @@ function Changes({
           Sent to {page.Agent}.
         </p>
       )}
-      {refused && (
+      {sender.refused && (
         <p role="alert" className="m-0 text-sm text-bad">
-          {refused}
+          {sender.refused}
         </p>
       )}
       <ul ref={list} className="m-0 grid list-none divide-y p-0">
@@ -193,39 +171,18 @@ function CommentBox({
   words,
   onWords,
   onCancel,
-  onSending,
-  onRefused,
-  onSent,
+  sender,
 }: {
   page: ChangesData
   target: Target
   words: string
   onWords: (words: string) => void
   onCancel: () => void
-  onSending: () => void
-  onRefused: (why: string) => void
-  onSent: (landed: string) => void
+  sender: CommentSend
 }) {
-  const [sending, setSending] = useState(false)
-  const refresh = useRefreshAll()
-  const send = async (event: FormEvent<HTMLFormElement>) => {
+  const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (sending || !words.trim()) return
-    setSending(true)
-    onSending()
-    try {
-      const landed = await sendForm(event.currentTarget)
-      refresh()
-      const refused = refusalIn(landed)
-      if (refused) onRefused(`That was not sent: ${refused}`)
-      else onSent(landed)
-    } catch (err) {
-      onRefused(
-        `That was not sent. ${err instanceof Error ? err.message : "Try again."}`
-      )
-    } finally {
-      setSending(false)
-    }
+    sender.send(event.currentTarget)
   }
   return (
     <form
@@ -262,7 +219,11 @@ function CommentBox({
         className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={sending || !words.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={sender.sending || !words.trim()}
+        >
           Send to {page.Agent}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>

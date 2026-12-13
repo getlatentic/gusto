@@ -39,7 +39,7 @@ func skipWorktree(ctx context.Context, g turnGit, paths map[string]bool) (map[st
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > mostAgentIndex {
 		return nil, errBadIndex
 	}
-	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: g.hashLen}
+	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: g.hashLen, openShared: g.repo.root.openPlain}
 	marked, err := index.skipped(ctx, g.mostEntries, paths)
 	if err != nil {
 		return nil, err
@@ -56,6 +56,8 @@ type indexReader struct {
 	version uint32
 	// previous is the path last read: what version 4 builds the next from, and the buffer each path is read into.
 	previous []byte
+	// openShared opens a file of the repository's, a split index's shared index.
+	openShared func(name string) (*os.File, error)
 }
 
 // indexEntry is what the runner reads of one entry: its path, whether it is a folder kept as one entry or a nested repository's
@@ -65,17 +67,22 @@ type indexEntry struct {
 	folder, gitlink, skips bool
 }
 
-// skipped is each of the paths marked skip-worktree, or under a folder entry so marked.
+// skipped is each of the paths marked skip-worktree, or under a folder entry so marked. It holds nothing for any other entry, so
+// its memory grows with the paths asked about, not with the index.
 func (r *indexReader) skipped(ctx context.Context, most int, paths map[string]bool) (map[string]bool, error) {
-	count, err := r.header()
-	if err != nil {
-		return nil, err
-	}
-	if count > most {
-		return nil, errTooManyEntries
-	}
 	above := foldersAbove(paths)
-	marked, folders, err := r.marked(ctx, count, paths, above)
+	marked, folders := map[string]bool{}, map[string]bool{}
+	err := r.eachEntry(ctx, most, func(entry indexEntry) error {
+		name := string(bytes.TrimSuffix(entry.name, []byte("/")))
+		switch {
+		case !entry.skips:
+		case entry.folder && above[name]:
+			folders[name] = true
+		case !entry.folder && paths[name]:
+			marked[name] = true
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -96,29 +103,6 @@ func foldersAbove(paths map[string]bool) map[string]bool {
 		}
 	}
 	return above
-}
-
-// marked reads count entries: each of the paths marked skip-worktree, and each folder above one of them so marked. It holds
-// nothing for any other entry, so its memory grows with the paths asked about, not with the index.
-func (r *indexReader) marked(ctx context.Context, count int, paths, above map[string]bool) (marked, folders map[string]bool, err error) {
-	marked, folders = map[string]bool{}, map[string]bool{}
-	for i := range count {
-		if i%256 == 0 && ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		entry, err := r.entry()
-		if err != nil {
-			return nil, nil, err
-		}
-		switch {
-		case !entry.skips:
-		case entry.folder && above[string(bytes.TrimSuffix(entry.name, []byte("/")))]:
-			folders[string(bytes.TrimSuffix(entry.name, []byte("/")))] = true
-		case !entry.folder && paths[string(entry.name)]:
-			marked[string(entry.name)] = true
-		}
-	}
-	return marked, folders, nil
 }
 
 func (r *indexReader) header() (int, error) {

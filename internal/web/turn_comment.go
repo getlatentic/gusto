@@ -139,10 +139,9 @@ func (s *Server) commentOnChanges(w http.ResponseWriter, r *http.Request) {
 }
 
 // namesFile says whether a turn's patches, its own or the whole difference, change the file.
-// The page has a name as JSON, which carries each byte that is not UTF-8 as U+FFFD, so names are compared as JSON carries them.
 func (s *Server) namesFile(dir task.Dir, file string) bool {
-	file = asJSONCarries(file)
-	same := func(name string) bool { return asJSONCarries(name) == file }
+	file = comparableName(file)
+	same := func(name string) bool { return comparableName(name) == file }
 	for _, name := range []string{runner.OwnPatch, "diff.patch"} {
 		summary := s.patches.summary(dir, name)
 		if slices.ContainsFunc(summary.Names, same) || slices.ContainsFunc(summary.Sources, same) {
@@ -172,15 +171,17 @@ func (s *Server) commentInRoom(who string, held instance.Instance, thread instan
 	return s.startRoomTurn(who, held, thread, said, agent, roomAsk{shown: shown})
 }
 
-// asJSONCarries is text as encoding/json carries it: each byte that is not UTF-8 made U+FFFD, one for each byte, where
-// strings.ToValidUTF8 makes a run of them one.
-func asJSONCarries(text string) string {
-	if utf8.ValidString(text) {
-		return text
+// comparableName is a file's name as the page may send it back. A byte that is not UTF-8 reaches the page as U+FFFD: one for each
+// byte when git quoted the name and JSON carried its bytes, one for a run when git printed the name raw and the patch's line was
+// made valid. Each run of them is one here, so either matches.
+func comparableName(name string) string {
+	var made strings.Builder
+	last := rune(0)
+	for _, each := range name {
+		if each != utf8.RuneError || last != utf8.RuneError {
+			made.WriteRune(each)
+		}
+		last = each
 	}
-	var carried strings.Builder
-	for _, each := range text {
-		carried.WriteRune(each)
-	}
-	return carried.String()
+	return made.String()
 }

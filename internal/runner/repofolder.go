@@ -25,6 +25,11 @@ func (f repoFolder) OpenFile(name string, flag int, perm fs.FileMode) (*os.File,
 	return f.root.OpenFile(f.path(name), flag, perm)
 }
 
+// openPlain opens a file of the folder to read, without waiting on a pipe.
+func (f repoFolder) openPlain(name string) (*os.File, error) {
+	return f.OpenFile(name, os.O_RDONLY|openFlags, 0)
+}
+
 func (f repoFolder) Lstat(name string) (fs.FileInfo, error) { return f.root.Lstat(f.path(name)) }
 
 func (f repoFolder) Stat(name string) (fs.FileInfo, error) { return f.root.Stat(f.path(name)) }

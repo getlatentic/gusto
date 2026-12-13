@@ -155,10 +155,10 @@ func keepGuard(dir task.Dir, box Box) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(dir.OutFile(GuardEvents), events, 0o644); err != nil {
+	if err := dir.WriteOut(GuardEvents, events); err != nil {
 		return err
 	}
-	return os.WriteFile(dir.OutFile(GuardPolicy), policy, 0o644)
+	return dir.WriteOut(GuardPolicy, policy)
 }
 
 // admitOutside is admit for a harness that runs in a box: the program is the

@@ -1,0 +1,76 @@
+import { useEffect, useRef, useState } from "react"
+
+import { useRefreshAll } from "@/lib/api"
+import { sendForm } from "@/lib/forms"
+
+// refusalIn is why the server refused a message, which it says in the address it sends the person on to.
+export function refusalIn(landed: string): string {
+  const query = landed.split("#")[0].split("?")[1] ?? ""
+  return new URLSearchParams(query).get("refused") ?? ""
+}
+
+// afterSent is the draft once the words sent have landed: what the person typed after them while they were sending.
+export function afterSent(draft: string, sent: string): string {
+  return draft.startsWith(sent) ? draft.slice(sent.length).trimStart() : draft
+}
+
+export interface CommentSend {
+  sending: boolean
+  // landed counts the comments the server took, so a view can act on each.
+  landed: number
+  refused: string
+  send: (form: HTMLFormElement) => void
+  clear: () => void
+}
+
+// useCommentSend sends one comment at a time, whichever box it was written in, and says how the last one went. It is held above
+// the boxes and views, so a send that ends after its box was put away still clears what it sent from the draft, or says why it
+// was refused.
+export function useCommentSend(
+  draft: string,
+  setDraft: (words: string) => void,
+  onSent: (landed: string) => void
+): CommentSend {
+  const [sending, setSending] = useState(false)
+  const [landed, setLanded] = useState(0)
+  const [refused, setRefused] = useState("")
+  const latest = useRef(draft)
+  useEffect(() => {
+    latest.current = draft
+  }, [draft])
+  const busy = useRef(false)
+  const refresh = useRefreshAll()
+  const send = async (form: HTMLFormElement) => {
+    const words = latest.current
+    if (busy.current || !words.trim()) return
+    busy.current = true
+    setSending(true)
+    setRefused("")
+    try {
+      const where = await sendForm(form)
+      refresh()
+      const why = refusalIn(where)
+      if (why) {
+        setRefused(`That was not sent: ${why}`)
+        return
+      }
+      setDraft(afterSent(latest.current, words))
+      setLanded((count) => count + 1)
+      onSent(where)
+    } catch (err) {
+      setRefused(
+        `That was not sent. ${err instanceof Error ? err.message : "Try again."}`
+      )
+    } finally {
+      busy.current = false
+      setSending(false)
+    }
+  }
+  return {
+    sending,
+    landed,
+    refused,
+    send: (form) => void send(form),
+    clear: () => setRefused(""),
+  }
+}

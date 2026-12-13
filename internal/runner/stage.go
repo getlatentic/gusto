@@ -48,10 +48,9 @@ const mostTrackedBytes = 64 << 20
 // `git add -f`: git add -A leaves out what is ignored, though the agent's git records changes to it. left is each path, and what
 // is under it, that the snapshot leaves out. Nothing here fails the snapshot: what cannot be read or staged is logged and left out.
 func addTrackedIgnored(ctx context.Context, dir task.Dir, env []string, head string, left map[string]bool) error {
-	if head == "" {
-		return nil
-	}
-	paths, err := trackedPaths(ctx, dir, len(head)/2, left)
+	// A repository with no commit yet is in the hash the runner's repository is made in when there is no head.
+	hashLen := objectLen(head) / 2
+	paths, err := trackedPaths(ctx, dir, hashLen, left)
 	if err == nil && len(paths) > 0 {
 		paths, err = ignoredPaths(ctx, dir, env, paths)
 	}
@@ -86,7 +85,7 @@ func trackedPaths(ctx context.Context, dir task.Dir, hashLen int, left map[strin
 		return nil, err
 	}
 	defer root.Close()
-	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: hashLen}
+	index := indexReader{lines: bufio.NewReaderSize(file, mostRecord+16), hashLen: hashLen, openShared: repo.root.openPlain}
 	return index.stageable(ctx, stageCheck{root: root, left: left, real: map[string]bool{}})
 }
 
@@ -118,31 +117,24 @@ func (c stageCheck) allows(file string) bool {
 	return c.real[folder]
 }
 
+// mostTrackedEntries is the most entries of the agent's index the runner reads to find the files its ignore rules match.
+const mostTrackedEntries = 1 << 22
+
 // stageable reads every entry of the index and keeps the paths of files the check allows, at most mostTrackedBytes of them.
 func (r *indexReader) stageable(ctx context.Context, check stageCheck) ([]string, error) {
-	count, err := r.header()
-	if err != nil {
-		return nil, err
-	}
 	var paths []string
 	held := 0
-	for i := range count {
-		if i%256 == 0 && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		entry, err := r.entry()
-		if err != nil {
-			return nil, err
-		}
+	err := r.eachEntry(ctx, mostTrackedEntries, func(entry indexEntry) error {
 		if !check.wants(entry) {
-			continue
+			return nil
 		}
 		if held += len(entry.name); held > mostTrackedBytes {
-			return nil, errors.New("the agent's index tracks more paths than the runner holds")
+			return errors.New("the agent's index tracks more paths than the runner holds")
 		}
 		paths = append(paths, string(entry.name))
-	}
-	return paths, nil
+		return nil
+	})
+	return paths, err
 }
 
 // ignoredPaths is each of the paths the folder's ignore rules match that the runner's index does not hold, and that is in the folder.

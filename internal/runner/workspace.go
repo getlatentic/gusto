@@ -92,7 +92,7 @@ func Diff(dir task.Dir, before Start) error {
 		return err
 	}
 	// Only the runner writes the turn's own patch; one already in out/ is not the runner's.
-	if err := os.Remove(dir.OutFile(OwnPatch)); err != nil && !os.IsNotExist(err) {
+	if err := dir.RemoveOut(OwnPatch); err != nil {
 		return err
 	}
 	if err := writePatch(ctx, dir, "diff.patch", ownObjects(dir), -1, before.Tree, after); err != nil {
@@ -205,7 +205,7 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 	if err := makeOwnRepository(ctx, dir, head); err != nil {
 		return "", folderScan{}, err
 	}
-	env := ownRepository(dir)
+	env := withLineEndings(ctx, dir, ownRepository(dir))
 	staged, err := readStaged(ctx, dir, env)
 	if err != nil {
 		return "", folderScan{}, err

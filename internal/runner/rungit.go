@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -69,8 +68,7 @@ func gitLine(ctx context.Context, env []string, args ...string) (string, error) 
 // writePatch writes the difference between two trees to a file of the record, binary files whole so the patch applies, as git
 // writes it and not held in memory. A patch that would grow past most bytes is not kept; less than zero is no limit.
 func writePatch(ctx context.Context, dir task.Dir, name string, env []string, most int64, from, to string) error {
-	path := dir.OutFile(name)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	file, err := dir.CreateOut(name)
 	if err != nil {
 		return err
 	}
@@ -87,7 +85,7 @@ func writePatch(ctx context.Context, dir task.Dir, name string, env []string, mo
 		err = closed
 	}
 	if err != nil {
-		os.Remove(path)
+		dir.RemoveOut(name)
 	}
 	return err
 }

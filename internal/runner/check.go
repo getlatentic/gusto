@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
 
 	"github.com/getlatentic/gusto/internal/record"
@@ -64,12 +63,12 @@ func checkWith(ctx context.Context, spec task.Spec, dir task.Dir, env []string, 
 
 // keepCheck writes the check's answer and its whole output into the record.
 func keepCheck(dir task.Dir, verdict record.Verdict, output []byte) error {
-	if err := os.WriteFile(dir.OutFile("gate.log"), output, 0o644); err != nil {
+	if err := dir.WriteOut("gate.log", output); err != nil {
 		return err
 	}
 	text, err := json.MarshalIndent(verdict, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dir.OutFile("gates.json"), append(text, '\n'), 0o644)
+	return dir.WriteOut("gates.json", append(text, '\n'))
 }
