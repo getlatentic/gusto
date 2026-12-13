@@ -69,6 +69,8 @@ describe("the changes, read aloud,", () => {
           Removed: 0,
           LeftOut: 1,
           AlsoBrought: 0,
+          Unrecorded: 0,
+          UnrecordedAll: false,
         }}
         said="pull"
         onOpen={() => false}

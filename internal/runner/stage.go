@@ -17,6 +17,11 @@ import (
 // themselves, and the files the agent tracks that its ignore rules match. Those last two do not fail the snapshot: what cannot be
 // read or staged is logged and left out.
 func stageFolder(ctx context.Context, dir task.Dir, env []string, hashLen int, nested []string, scan folderScan) error {
+	if err := dropCaseRenamed(ctx, dir, env); err != nil {
+		if err := loggedUnlessStopped(ctx, dir, "files renamed by case only keep their old names", err); err != nil {
+			return err
+		}
+	}
 	if err := addFolder(ctx, dir, env, nested, scan.unreadable, scan.unstageable); err != nil {
 		return err
 	}

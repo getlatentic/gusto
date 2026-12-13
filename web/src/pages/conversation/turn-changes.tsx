@@ -109,11 +109,14 @@ function Changes({
   }, [returnTo])
   const files = page.Patch?.Files ?? []
   const { landed, clear } = sender
+  // The line's button opens its box, or closes it when it is the one open.
   const onComment = useCallback(
     (to: Target) => {
       setDismissed(landed)
       clear()
-      setTarget(to)
+      setTarget((open) =>
+        open?.file === to.file && open.key === to.key ? null : to
+      )
     },
     [landed, clear]
   )

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -74,12 +75,12 @@ func Snapshot(dir task.Dir) (Start, error) {
 	if err := os.RemoveAll(objectsOf(dir)); err != nil {
 		return Start{}, err
 	}
-	head, refs := headAndRefs(ctx, dir.WorkingFolder())
-	tree, _, err := treeOf(ctx, dir, head)
+	head, refs, logs := headAndRefs(ctx, dir.WorkingFolder())
+	tree, scan, err := treeOf(ctx, dir, head, nil)
 	var top unreadableTop
 	if errors.As(err, &top) {
 		slog.Warn("the working folder cannot be staged, so the turn's changes will not be recorded", "task", dir.Path(), "err", err)
-		return Start{Head: head, Refs: refs, At: at, Unrecorded: top.name}, nil
+		return Start{Head: head, Refs: refs, At: at, Logs: logs, Unrecorded: top.name}, nil
 	}
 	if err != nil {
 		return Start{}, err
@@ -88,7 +89,8 @@ func Snapshot(dir task.Dir) (Start, error) {
 	if err != nil {
 		return Start{}, err
 	}
-	return Start{Tree: tree, Head: head, Refs: refs, At: at, Files: files}, nil
+	left := append(slices.Clip(scan.unreadable), scan.unstageable...)
+	return Start{Tree: tree, Head: head, Refs: refs, At: at, Logs: logs, Files: files, LeftOut: left[:min(len(left), mostStartLeftOut)]}, nil
 }
 
 // Diff writes what the agent changed since before: every file added,
@@ -100,7 +102,7 @@ func Diff(dir task.Dir, before Start) error {
 	if before.Unrecorded != "" {
 		return writeUnrecorded(dir, before.Unrecorded)
 	}
-	after, scan, err := treeOf(ctx, dir, before.Head)
+	after, scan, err := treeOf(ctx, dir, before.Head, before.LeftOut)
 	var top unreadableTop
 	if errors.As(err, &top) {
 		slog.Warn("the working folder cannot be staged, so the turn's changes are not recorded", "task", dir.Path(), "err", err)
@@ -268,7 +270,7 @@ func formatLen(format string) int {
 // treeOf writes the working tree, ignored files left out but those the agent tracks, as a tree object. The runner's repository
 // names objects as the working folder's repository, on head, does, so the two can be read together. scan is what was found in the
 // folder before git was let in.
-func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan folderScan, err error) {
+func treeOf(ctx context.Context, dir task.Dir, head string, alsoLeftOut []string) (tree string, scan folderScan, err error) {
 	objectLen, err := makeOwnRepository(ctx, dir, head)
 	if err != nil {
 		return "", folderScan{}, err
@@ -282,6 +284,7 @@ func treeOf(ctx context.Context, dir task.Dir, head string) (tree string, scan f
 	if err != nil {
 		return "", folderScan{}, err
 	}
+	scan.unstageable = withoutRepeats(append(scan.unstageable, alsoLeftOut...))
 	for _, folder := range scan.unreadable {
 		slog.Warn("a folder git would wait on is left out of the snapshot", "task", dir.Path(), "path", folder)
 	}

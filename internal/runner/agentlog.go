@@ -24,30 +24,72 @@ type headLog struct {
 	made map[string]bool
 }
 
-// headLogSince reads the HEAD log's entries written at or after at. A repository that keeps its refs in a reftable keeps the log
-// there too; it is listed borrowing the object directory objects.
-func (a agentRepo) headLogSince(ctx context.Context, at time.Time, objects string) headLog {
+// headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
+// then, as the start marked it. A log the start did not mark is read by the time of its entries, which the box's clock wrote and
+// so may differ from the runner's: all of it when it is new, as the start marked every log, else from the turn's start. A
+// repository that keeps its refs in a reftable keeps the log there too; it is listed borrowing the object directory objects, and
+// read by time.
+func (a agentRepo) headLogSince(ctx context.Context, before Start, objects string) headLog {
 	log := headLog{made: map[string]bool{}}
-	text, ok := a.readPlain("logs/HEAD", mostRefsFile)
-	if !ok {
-		text, ok = a.reftableLog(ctx, objects)
+	if _, err := a.root.Lstat(filepath.FromSlash("logs/HEAD")); err != nil {
+		if text, ok := a.reftableLog(ctx, objects); ok {
+			log.read(text, before.At)
+		}
 	}
-	if ok {
-		log.read(text, at)
-	}
-	var logs []string
-	for _, name := range a.worktrees() {
-		logs = append(logs, path.Join("worktrees", name, "logs", "HEAD"))
-	}
-	// Together, the logs of the worktrees and the branches are read up to mostRefsFile bytes, one at a time.
+	// Together, the logs are read up to mostRefsFile bytes, one at a time.
 	left := int64(mostRefsFile)
-	for _, name := range append(logs, a.branchLogs()...) {
+	logs, _ := a.plainLogs()
+	for _, name := range logs {
 		if text, ok := a.readPlain(name, left); ok {
 			left -= int64(len(text))
-			log.read(text, at)
+			log.readSince(text, before.Logs, name, before.At)
 		}
 	}
 	return log
+}
+
+// LogMarks is how long each of the agent's plain HEAD and branch logs was when a turn began, by its path in the repository. Every
+// says every log was marked, none passed over for the caps.
+type LogMarks struct {
+	Lengths map[string]int64
+	Every   bool
+}
+
+// logMarks is how long each of the repository's plain logs is now.
+func (a agentRepo) logMarks() LogMarks {
+	logs, every := a.plainLogs()
+	marks := LogMarks{Lengths: map[string]int64{}, Every: every}
+	for _, name := range logs {
+		if info, err := a.root.Lstat(filepath.FromSlash(name)); err == nil && info.Mode().IsRegular() {
+			marks.Lengths[name] = info.Size()
+		}
+	}
+	return marks
+}
+
+// plainLogs is the repository's HEAD log, each linked worktree's, and each branch's, and whether that is every one there is.
+func (a agentRepo) plainLogs() ([]string, bool) {
+	logs := []string{"logs/HEAD"}
+	worktrees := a.worktrees()
+	for _, name := range worktrees {
+		logs = append(logs, path.Join("worktrees", name, "logs", "HEAD"))
+	}
+	branches := a.branchLogs()
+	return append(logs, branches...), len(worktrees) < mostWorktrees && len(branches) < mostBranchLogs
+}
+
+// readSince adds what the entries of a log written since the turn began say: those past the length the marks give it, when the
+// log has grown from it; all of them when the log is new; else those whose time is at or after at.
+func (log *headLog) readSince(text []byte, marks LogMarks, name string, at time.Time) {
+	length, marked := marks.Lengths[name]
+	switch {
+	case marked && length <= int64(len(text)) && (length == 0 || text[length-1] == '\n'):
+		log.read(text[length:], time.Time{})
+	case !marked && marks.Every && marks.Lengths != nil:
+		log.read(text, time.Time{})
+	default:
+		log.read(text, at)
+	}
 }
 
 // mostBranchLogs is how many branches' logs the runner reads.

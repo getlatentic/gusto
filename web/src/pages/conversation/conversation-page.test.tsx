@@ -379,7 +379,28 @@ describe("a reply that changed files", () => {
     Removed: 1,
     LeftOut: 0,
     AlsoBrought: 0,
+    Unrecorded: 0,
+    UnrecordedAll: false,
   }
+
+  it("links to a reply's changes when the record holds nothing of the folder", async () => {
+    const page = conversationOf()
+    page.Turns = [
+      turnOf("t1", {
+        Changes: {
+          ...changes,
+          Files: 0,
+          Added: 0,
+          Removed: 0,
+          Unrecorded: 1,
+          UnrecordedAll: true,
+        },
+      }),
+    ]
+    draw(page)
+    const link = await screen.findByTestId("turn-changes-link")
+    expect(link.textContent).toBe("Changes not recorded")
+  })
 
   it("links to its changes with how much it changed", async () => {
     const page = conversationOf()

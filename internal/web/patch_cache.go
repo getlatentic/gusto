@@ -65,7 +65,8 @@ func (c *patchCache) summary(dir task.Dir, name string) patchSummary {
 func (c *patchCache) turnView(dir task.Dir) turnPatchView {
 	own, _ := stampOf(dir, runner.OwnPatch)
 	whole, _ := stampOf(dir, "diff.patch")
-	key, stamp := "view\x00"+dir.Out(), own+"\x00"+whole
+	unstaged, _ := stampOf(dir, runner.UnstagedList)
+	key, stamp := "view\x00"+dir.Out(), own+"\x00"+whole+"\x00"+unstaged
 	if kept, found := c.kept(key, stamp); found {
 		return kept.(turnPatchView)
 	}
@@ -75,12 +76,17 @@ func (c *patchCache) turnView(dir task.Dir) turnPatchView {
 }
 
 func (c *patchCache) readTurnView(dir task.Dir) turnPatchView {
+	var view turnPatchView
 	if !dir.PlainOut(runner.OwnPatch) {
-		return viewOf(c.summary(dir, "diff.patch"), nil, nil)
+		view = viewOf(c.summary(dir, "diff.patch"), nil, nil)
+	} else {
+		own := c.summary(dir, runner.OwnPatch)
+		left, mixed := againstWhole(own, c.summary(dir, "diff.patch"))
+		view = viewOf(own, left, mixed)
 	}
-	own := c.summary(dir, runner.OwnPatch)
-	left, mixed := againstWhole(own, c.summary(dir, "diff.patch"))
-	return viewOf(own, left, mixed)
+	unstaged := unstagedOf(dir)
+	view.Unrecorded, view.UnrecordedAll = unstaged.Count, unstaged.All
+	return view
 }
 
 // stampOf tells one version of a record's file from another: its size and time.

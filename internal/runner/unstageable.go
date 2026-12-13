@@ -67,6 +67,16 @@ func hfsIgnores(r rune) bool {
 	return (r >= 0x200c && r <= 0x200f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x206a && r <= 0x206f) || r == 0xfeff
 }
 
+// withoutRepeats is the paths, each once, in the order first given.
+func withoutRepeats(paths []string) []string {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(paths, func(path string) bool {
+		repeat := seen[path]
+		seen[path] = true
+		return repeat
+	})
+}
+
 // mostPathLen is how long a path git opens may be, with its last byte: PATH_MAX, and on Windows MAX_PATH, as git for Windows has
 // it unless core.longpaths is set. Git passes over what is deeper, warning, and stages the rest.
 func mostPathLen() int {

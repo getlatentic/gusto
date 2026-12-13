@@ -103,13 +103,9 @@ describe("a comment draft beside the conversation", () => {
       name: "Comment on hello.go added line 2",
     })
     fireEvent.click(screen.getByRole("tab", { name: "Changes: first" }))
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Comment on hello.go added line 2",
-      })
-    )
-    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
-      "is this right?"
-    )
+    // The first tab was kept drawn while hidden, so its box is still open with what was typed in it.
+    expect(
+      (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    ).toHaveProperty("value", "is this right?")
   })
 })

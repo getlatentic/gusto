@@ -10,6 +10,13 @@ const unaskedWords = {
     "The room is archived, so nobody can be asked about these changes until an admin brings it back.",
 }
 
+// filesWords says how many files the reply changed, as far as the record tells: nothing, when it holds nothing of the folder.
+function filesWords(page: ChangesData): string {
+  if (page.UnstagedAll) return ""
+  if (page.Files === 0) return "This reply changed no files."
+  return `${page.Files} ${plural(page.Files, "file")} changed in this reply.`
+}
+
 // Summary says what the turn was asked and how much it changed, or why there is nothing to show. When the turn's own changes are
 // shown, it names the files the whole difference also has, which the agent's repository says a pull brought, and offers the
 // whole difference, since that repository is the agent's to write.
@@ -39,9 +46,7 @@ export function Summary({
         {page.Said}
       </blockquote>
       <p className="m-0 text-xs text-muted-foreground">
-        {page.Files === 0
-          ? "This reply changed no files."
-          : `${page.Files} ${plural(page.Files, "file")} changed in this reply.`}
+        {filesWords(page)}
         {listed < page.Files && ` The first ${listed} are shown.`}
         {page.Unasked && ` ${unaskedWords[page.Unasked]}`}
       </p>

@@ -7,10 +7,13 @@ const mostListedNames = 100
 
 // turnPatchView is what a conversation shows of a turn's changes: the first files it changed by name, those of them it deleted, the
 // folders among all of them that hold a page, and counts: every file it changed, its lines added and removed, and, when a pull was
-// told apart, the files left out as brought and the files the whole difference also shows differently.
+// told apart, the files left out as brought and the files the whole difference also shows differently; and how many paths the
+// record left out, with UnrecordedAll saying it holds nothing of the folder.
 type turnPatchView struct {
 	Changed, Deleted, Previews                  []string
 	Files, Added, Removed, LeftOut, AlsoBrought int
+	Unrecorded                                  int
+	UnrecordedAll                               bool
 }
 
 // viewOf is copied out of the summary, so a view kept in the cache holds none of the summary's names past its own.

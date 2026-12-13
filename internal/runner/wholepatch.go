@@ -33,24 +33,27 @@ func writeWholePatch(ctx context.Context, dir task.Dir, env []string, before Sta
 	}
 	slog.Warn("files larger than the runner patches whole are named in diff.patch without their contents", "task", dir.Path(),
 		"files", len(huge), "first", huge[0].path)
-	toWithout, err := treeWith(ctx, g, to, entriesInfo(huge), "update-index", "-z", "--index-info")
-	if err != nil {
-		return err
+	// The large files are taken out of both sides, which never meets a folder of the same name as putting one side back would.
+	var trees [2]string
+	for at, tree := range []string{from, to} {
+		if trees[at], err = treeWith(ctx, g, tree, pathsOf(huge), "update-index", "-z", "--force-remove", "--stdin"); err != nil {
+			return err
+		}
 	}
 	var named bytes.Buffer
 	for _, entry := range huge {
 		writeNamedOnly(&named, entry)
 	}
-	return writeDiffs(ctx, dir, "diff.patch", env, -1, &named, []string{"diff", "--binary", from, toWithout})
+	return writeDiffs(ctx, dir, "diff.patch", env, -1, &named, []string{"diff", "--binary", trees[0], trees[1]})
 }
 
-// entriesInfo is update-index input setting each entry's path as it is on its first side, removing it where that side has none.
-func entriesInfo(entries []rawEntry) *bytes.Buffer {
-	var info bytes.Buffer
+// pathsOf is update-index --stdin -z input naming each entry's path.
+func pathsOf(entries []rawEntry) *bytes.Buffer {
+	var paths bytes.Buffer
 	for _, entry := range entries {
-		fmt.Fprintf(&info, "%s %s\t%s\x00", entry.mode, entry.object, entry.path)
+		paths.WriteString(entry.path + "\x00")
 	}
-	return &info
+	return &paths
 }
 
 // writeNamedOnly writes a file's section of a patch as git writes one whose contents it does not show: its header, modes and

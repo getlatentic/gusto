@@ -25,6 +25,39 @@ export function ChangesLink({
       }}
     >
       <GitCompareArrowsIcon aria-hidden="true" />
+      {changes.UnrecordedAll ? (
+        <span className="text-bad">Changes not recorded</span>
+      ) : (
+        <ChangedCounts changes={changes} />
+      )}
+      {changes.LeftOut > 0 && (
+        <span>
+          <span className="sr-only">, </span>
+          {changes.LeftOut} more {plural(changes.LeftOut, "file")} left out as
+          brought
+        </span>
+      )}
+      {changes.Unrecorded > 0 && !changes.UnrecordedAll && (
+        <span className="text-bad">
+          <span className="sr-only">, </span>
+          {changes.Unrecorded} {plural(changes.Unrecorded, "path")} not recorded
+        </span>
+      )}
+      {changes.AlsoBrought > 0 && (
+        <span>
+          <span className="sr-only">, </span>
+          {changes.AlsoBrought} {plural(changes.AlsoBrought, "file")} also
+          changed by what was brought
+        </span>
+      )}
+    </a>
+  )
+}
+
+// ChangedCounts is how many files a reply changed, and the lines it added and removed.
+function ChangedCounts({ changes }: { changes: TurnChangesLink }) {
+  return (
+    <>
       <span>
         Changes in {changes.Files} {plural(changes.Files, "file")}
       </span>
@@ -36,20 +69,6 @@ export function ChangesLink({
         −{changes.Removed}
         <span className="sr-only"> lines removed</span>
       </span>
-      {changes.LeftOut > 0 && (
-        <span>
-          <span className="sr-only">, </span>
-          {changes.LeftOut} more {plural(changes.LeftOut, "file")} left out as
-          brought
-        </span>
-      )}
-      {changes.AlsoBrought > 0 && (
-        <span>
-          <span className="sr-only">, </span>
-          {changes.AlsoBrought} {plural(changes.AlsoBrought, "file")} also
-          changed by what was brought
-        </span>
-      )}
-    </a>
+    </>
   )
 }

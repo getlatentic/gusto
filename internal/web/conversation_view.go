@@ -62,6 +62,8 @@ type turnView struct {
 type changesLink struct {
 	Href                                        string
 	Files, Added, Removed, LeftOut, AlsoBrought int
+	Unrecorded                                  int
+	UnrecordedAll                               bool
 }
 
 // cappedView is the spending limit that stopped a reply: Credit says it was gusto's free credit, used up.
@@ -166,9 +168,10 @@ func (s *Server) resultOf(view *turnView, shown turn, scene turnScene) {
 		view.Previews = shown.changes.Previews
 	}
 	view.Files = shown.Files
-	if changes := shown.changes; changes.Files > 0 || changes.LeftOut > 0 {
+	if changes := shown.changes; changes.Files > 0 || changes.LeftOut > 0 || changes.Unrecorded > 0 {
 		view.Changes = &changesLink{Href: changesHref(scene.path, shown.ID), Files: changes.Files, Added: changes.Added,
-			Removed: changes.Removed, LeftOut: changes.LeftOut, AlsoBrought: changes.AlsoBrought}
+			Removed: changes.Removed, LeftOut: changes.LeftOut, AlsoBrought: changes.AlsoBrought, Unrecorded: changes.Unrecorded,
+			UnrecordedAll: changes.UnrecordedAll}
 	}
 }
 

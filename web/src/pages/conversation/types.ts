@@ -96,6 +96,9 @@ export interface TurnChangesLink {
   Files: number
   Added: number
   Removed: number
+  // Unrecorded is how many paths the record left out; UnrecordedAll says it holds nothing of the folder.
+  Unrecorded: number
+  UnrecordedAll: boolean
 }
 
 // ChangesData is one turn's changes, as /app/api/instances/{id}/threads/{thread}/changes/{turn} gives them. Split says the turn

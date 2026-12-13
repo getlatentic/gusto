@@ -34,7 +34,15 @@ type Start struct {
 	Files int
 	// Unrecorded names the file at the top of the folder that kept it from being staged at the start, when one did.
 	Unrecorded string
+	// Logs is how long the agent's HEAD and branch logs were at the start.
+	Logs LogMarks
+	// LeftOut is each path the start's snapshot left out, up to mostStartLeftOut of them: the end's leaves them out too, or what
+	// was there all along would read as the turn's new files.
+	LeftOut []string
 }
+
+// mostStartLeftOut is how many of the paths the start's snapshot left out a Start keeps.
+const mostStartLeftOut = 1 << 16
 
 // Most commits the head may have moved onto, and most ends of what was brought, for the turn's own changes to be told apart: past
 // them the turn has only its whole difference.
@@ -43,15 +51,15 @@ const (
 	mostTips    = 32
 )
 
-// headAndRefs is the commit the working folder's repository has checked out, and the commit each of its refs names, read without
-// running git in it.
-func headAndRefs(ctx context.Context, workingFolder string) (string, []string) {
+// headAndRefs is the commit the working folder's repository has checked out, the commit each of its refs names, and how long its
+// logs are, read without running git in it.
+func headAndRefs(ctx context.Context, workingFolder string) (string, []string, LogMarks) {
 	repo, ok := openAgentRepo(workingFolder)
 	if !ok {
-		return "", nil
+		return "", nil, LogMarks{}
 	}
 	defer repo.close()
-	return repo.head(ctx), repo.tips(ctx)
+	return repo.head(ctx), repo.tips(ctx), repo.logMarks()
 }
 
 // writeOwnPatch writes OwnPatch when the repository's head moved onto commits brought from elsewhere. Not being able to tell is not
@@ -65,7 +73,7 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()
 	now, merging := repo.head(ctx), append(repo.mergeHeads(), repo.squashHeads()...)
-	if now == "" || now == before.Head && len(merging) == 0 && !repo.pulledSince(ctx, before.At) {
+	if now == "" || now == before.Head && len(merging) == 0 && !repo.pulledSince(ctx, before) {
 		return
 	}
 	if err := ownPatch(ctx, dir, repo, before, ownEnd{heads: append([]string{now}, merging...), after: after, whole: whole, scan: scan}); err != nil {
@@ -74,12 +82,12 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 }
 
 // pulledSince says whether the HEAD log says a pull or merge moved the head, or made a merge, since at.
-func (a agentRepo) pulledSince(ctx context.Context, at time.Time) bool {
+func (a agentRepo) pulledSince(ctx context.Context, before Start) bool {
 	objects, own := a.objects(ctx)
 	if !own {
 		return false
 	}
-	log := a.headLogSince(ctx, at, objects)
+	log := a.headLogSince(ctx, before, objects)
 	return len(log.movedOnto) > 0 || len(log.merges) > 0
 }
 
@@ -133,7 +141,7 @@ func borrowObjects(ctx context.Context, dir task.Dir, repo agentRepo, before Sta
 		return nil, sinceStart{}, err
 	}
 	env := withVars(ownObjects(dir), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
-	since, err := fetchedOrPulled(ctx, env, repo, before.At, objects)
+	since, err := fetchedOrPulled(ctx, env, repo, before, objects)
 	return env, since, err
 }
 
@@ -160,8 +168,8 @@ type sinceStart struct {
 	checkedOut []string
 }
 
-func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, began time.Time, objects string) (sinceStart, error) {
-	log := repo.headLogSince(ctx, began, objects)
+func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
+	log := repo.headLogSince(ctx, before, objects)
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.movedOnto...), made: log.made,
 		checkedOut: append(slices.Clip(log.movedOnto), log.merges...)}
 	if len(log.merges) == 0 {
