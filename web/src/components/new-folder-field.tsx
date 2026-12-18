@@ -2,6 +2,7 @@ import { FolderIcon } from "lucide-react"
 
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import { composing } from "@/lib/composing"
 
 // NewFolderField names a folder to make in the place open: Enter makes it, Escape leaves it, and why it could not be made is said
 // under it.
@@ -39,7 +40,7 @@ export function NewFolderField({
           className="h-8"
           onKeyDown={(event) => {
             event.stopPropagation()
-            if (event.nativeEvent.isComposing) return
+            if (composing(event)) return
             if (event.key === "Enter" && event.currentTarget.value.trim())
               onMake(event.currentTarget.value.trim())
             if (event.key === "Escape") onCancel()

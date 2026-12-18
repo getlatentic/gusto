@@ -70,7 +70,9 @@ describe("review 51: the live store", () => {
     await vi.waitFor(() => expect(opened[0].closed).toBe(true))
     expect(opened[1].closed).toBe(false)
     expect(store.getState().rooms.r).toBeDefined()
-    await expect(sayInRoom("r", "hello")).resolves.toBeUndefined()
+    await expect(
+      sayInRoom("/instances/r/threads/2", "hello")
+    ).resolves.toBeUndefined()
     second.unsubscribe()
   })
 })

@@ -180,9 +180,17 @@ function Browser({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => move({ type: "open", at: "" })}
+              onClick={() =>
+                state.at
+                  ? move({ type: "open", at: "" })
+                  : dispatch(
+                      api.util.invalidateTags([
+                        { type: "Page", id: foldersAt("") },
+                      ])
+                    )
+              }
             >
-              Go to the projects
+              {state.at ? "Go to the projects" : "Try again"}
             </Button>
             <Button variant="outline" size="sm" onClick={onClose}>
               Cancel
@@ -490,7 +498,8 @@ function Contents({
         ))}
         {shown.filesCut && (
           <p className="m-0 px-4 py-3 text-center text-xs text-subtle">
-            Only the first {shown.files?.length ?? 0} files, by name, are listed.
+            Only the first {shown.files?.length ?? 0} files, by name, are
+            listed.
           </p>
         )}
         {folders.length + files.length === 0 && !state.making && (

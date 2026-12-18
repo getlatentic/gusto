@@ -30,6 +30,7 @@ export function AddDialog({
 }) {
   const { page, submit } = useConversation()
   const [filter, setFilter] = useState("")
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   const members = page.Members
   if (!members) return null
   const runs = members.Runs
@@ -37,6 +38,9 @@ export function AddDialog({
   const shown = addable.filter((agent) =>
     agent.Name.toLowerCase().includes(filter.trim().toLowerCase())
   )
+  const hiddenTicked = addable.filter(
+    (agent) => ticked.has(agent.ID) && !shown.includes(agent)
+  ).length
   const none =
     members.RoomAgents === 0
       ? "You have no agents yet. Make one with New agent, then add it here."
@@ -90,6 +94,14 @@ export function AddDialog({
                   onChange={(event) => setFilter(event.target.value)}
                 />
               </div>
+              {hiddenTicked > 0 && (
+                <p className="m-0 text-sm text-subtle">
+                  {hiddenTicked === 1
+                    ? "1 agent you ticked is hidden by the search and is not added."
+                    : `${hiddenTicked} agents you ticked are hidden by the search and are not added.`}{" "}
+                  Clear the search to see them.
+                </p>
+              )}
               <ul
                 aria-label="Agents"
                 className="m-0 grid max-h-64 list-none gap-1.5 overflow-y-auto p-0"
@@ -103,6 +115,15 @@ export function AddDialog({
                         value={agent.ID}
                         // What the filter hides is not sent, as it is not seen.
                         disabled={!shown.includes(agent)}
+                        checked={ticked.has(agent.ID)}
+                        onChange={(event) =>
+                          setTicked((now) => {
+                            const next = new Set(now)
+                            if (event.target.checked) next.add(agent.ID)
+                            else next.delete(agent.ID)
+                            return next
+                          })
+                        }
                         className="peer sr-only"
                       />
                       <span

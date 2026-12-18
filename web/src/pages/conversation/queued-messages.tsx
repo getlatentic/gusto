@@ -10,6 +10,7 @@ import { sendForm } from "@/lib/forms"
 import type { ConversationData, QueuedView } from "@/pages/conversation/types"
 import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
 import { SeenReply } from "@/pages/conversation/seen-reply"
+import { composing } from "@/lib/composing"
 
 // QueuedMessages is what waits, in order, for the reply being written to end. Each can be changed, sent now (which stops the
 // reply, as Steer does), or taken back.
@@ -114,6 +115,7 @@ function QueuedMessage({
             rows={1}
             onChange={(event) => setText(event.currentTarget.value)}
             onKeyDown={(event) => {
+              if (composing(event)) return
               if (event.key === "Escape") cancel()
               else sendOnEnter(event)
             }}

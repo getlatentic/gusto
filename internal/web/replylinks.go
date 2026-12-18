@@ -29,6 +29,10 @@ const folderMark = "gusto-workspace:"
 // square of how many there are, and a text with more is shown as it was written.
 const mostBrackets = 2048
 
+// mostMarkdown is how long a text may be and still be drawn as Markdown: the time to draw some texts grows with the square of their
+// length, and a longer text is shown as written.
+const mostMarkdown = 48 << 10
+
 var hasScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 
 // fileLinks draws the links of one reply of one agent's conversation.
@@ -41,7 +45,7 @@ type fileLinks struct {
 
 // replyIn is a reply as HTML, with its links to the agent's files made to open them.
 func (s *Server) replyIn(text, id, dir, back string) template.HTML {
-	if strings.Count(text, "[") > mostBrackets {
+	if len(text) > mostMarkdown || strings.Count(text, "[") > mostBrackets {
 		return template.HTML("<pre>" + template.HTMLEscapeString(text) + "</pre>")
 	}
 	text = strings.ReplaceAll(text, "](/job/workspace/", "]("+folderMark)

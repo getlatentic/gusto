@@ -102,19 +102,19 @@ function ChoiceForm({
   hidden?: Record<string, string>
   testId?: string
 }) {
-  const { submit } = useConversation()
+  const { page, submit } = useConversation()
   const form = useRef<HTMLFormElement>(null)
-  // picked is the choice sent and not yet answered; once it is, what the server has is what is shown, as a refused change leaves it.
-  const [picked, setPicked] = useState<string | null>(null)
-  const chosen = picked ?? value
+  // picked is the choice made on the page as it was read then: it is shown until the page is read again, and at once not shown when
+  // the change was not sent, so what is shown is what the server has.
+  const [picked, setPicked] = useState<{ to: string; on: unknown } | null>(null)
+  const chosen = picked?.on === page ? picked.to : value
   return (
     <form
       ref={form}
       method="post"
       action={withBase(action)}
       onSubmit={async (event) => {
-        await submit(event)
-        setPicked(null)
+        if (!(await submit(event))) setPicked(null)
       }}
       className="m-0"
     >
@@ -127,7 +127,7 @@ function ChoiceForm({
         value={chosen}
         onValueChange={(next) => {
           // The form's field holds the choice once it is drawn with it, and only then is the form sent.
-          flushSync(() => setPicked(String(next ?? "")))
+          flushSync(() => setPicked({ to: String(next ?? ""), on: page }))
           form.current?.requestSubmit()
         }}
       >
@@ -137,7 +137,9 @@ function ChoiceForm({
           data-testid={testId}
           className="border-0 shadow-none"
         >
-          <SelectValue />
+          <SelectValue>
+            {choices.find((choice) => choice.value === chosen)?.label}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {choices.map((choice) => (

@@ -57,8 +57,8 @@ export function useRoomLive(page: ConversationData): RoomLive {
     typing: Object.values(typists)
       .filter((typist) => typist.until > now)
       .map((typist) => typist.name),
-    say: (text) => sayInRoom(room, text),
-    stop: (ref) => stopInRoom(room, ref),
-    typed: () => typedInRoom(room),
+    say: (text) => sayInRoom(page.Path, text),
+    stop: (ref) => stopInRoom(page.Path, ref),
+    typed: () => typedInRoom(page.Path),
   }
 }

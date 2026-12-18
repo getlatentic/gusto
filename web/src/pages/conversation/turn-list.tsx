@@ -79,9 +79,7 @@ export function TurnList({
         ) : (
           !running && <Empty page={page} onStarter={onStarter} />
         )}
-        {running && !replying && (
-          <RunningReply page={page} since={last?.Started} />
-        )}
+        {running && !replying && <RunningReply page={page} />}
         {page.Stream && (
           <p
             className="m-0 mt-2 h-5 text-xs text-subtle"

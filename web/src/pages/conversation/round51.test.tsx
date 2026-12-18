@@ -405,9 +405,11 @@ describe("review 51: the room's dialogs", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Member" }))
     await screen.findByText("A room keeps one admin")
     await new Promise((settle) => setTimeout(settle, 100))
-    expect(within(dialog).getByTestId("room-role").textContent).toMatch(
-      /^Admin/
-    )
+    // The page is drawn again at the address the server sent the person to, so the dialog on show is a new one.
+    expect(
+      within(screen.getByTestId("members-dialog")).getByTestId("room-role")
+        .textContent
+    ).toMatch(/^Admin/)
   })
 })
 

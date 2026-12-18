@@ -21,7 +21,7 @@ export interface RoomArg {
 
 export const turnsPath = (path: string) => `/app/api${path}/turns`
 
-// sockets are the open rooms' connections, by room, for what the page says and stops over them.
+// sockets are the open conversations' connections, by the conversation's address, for what the page says and stops over them.
 const sockets = new Map<string, RoomSocket>()
 
 // openIn is the conversations of each room that are open, by address: a room is closed when the last of them is let go.
@@ -93,7 +93,7 @@ export const roomApi = api.injectEndpoints({
                 ),
             }
           )
-          sockets.set(arg.room, socket)
+          sockets.set(arg.path, socket)
           socket.start()
         }
         const known = () => getCacheEntry().data?.Version
@@ -134,7 +134,7 @@ export const roomApi = api.injectEndpoints({
         window.removeEventListener("pagehide", leave)
         socket?.close()
         mine.delete(arg.path)
-        if (socket && sockets.get(arg.room) === socket) sockets.delete(arg.room)
+        if (socket && sockets.get(arg.path) === socket) sockets.delete(arg.path)
         if (mine.size === 0) {
           openIn.delete(arg.room)
           dispatch(rooms.actions.closed(arg.room))
@@ -195,19 +195,19 @@ function snapshotter(
   }
 }
 
-// say sends words to the room over its socket, and resends under the same id when the same words are sent again unanswered.
-export function sayInRoom(room: string, text: string): Promise<void> {
-  const socket = sockets.get(room)
+// say sends words to the conversation over its socket, and resends under the same id when the same words are sent again unanswered.
+export function sayInRoom(path: string, text: string): Promise<void> {
+  const socket = sockets.get(path)
   return socket
     ? socket.say(text)
     : Promise.reject(new Error("The room is not connected."))
 }
 
 // stopInRoom asks a reply to stop over the socket, and says whether the server did.
-export function stopInRoom(room: string, ref: string): Promise<boolean> {
-  return sockets.get(room)?.stop(ref) ?? Promise.resolve(false)
+export function stopInRoom(path: string, ref: string): Promise<boolean> {
+  return sockets.get(path)?.stop(ref) ?? Promise.resolve(false)
 }
 
-export function typedInRoom(room: string) {
-  sockets.get(room)?.typing()
+export function typedInRoom(path: string) {
+  sockets.get(path)?.typing()
 }

@@ -3,6 +3,7 @@ import { ArrowUpIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { composing } from "@/lib/composing"
 
 // grow fits the box to what is written in it, up to its most.
 function grow(box: HTMLTextAreaElement) {
@@ -16,7 +17,7 @@ export function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
     event.defaultPrevented ||
     event.key !== "Enter" ||
     event.shiftKey ||
-    event.nativeEvent.isComposing
+    composing(event)
   )
     return
   event.preventDefault()

@@ -13,6 +13,7 @@ import { CutNote } from "@/pages/work/cut-note"
 import { lineWords, PatchFile } from "@/pages/work/patch-file"
 import type { LineComments } from "@/pages/work/patch-file"
 import type { DiffFile, DiffLine } from "@/pages/work/types"
+import { composing } from "@/lib/composing"
 
 // isChangesHref is whether an address beside a conversation is a turn's changes rather than a file.
 export const isChangesHref = (href: string) => href.includes("/changes/")
@@ -340,8 +341,7 @@ function CommentBox({
         value={words}
         onChange={(event) => onWords(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.nativeEvent.isComposing)
-            onCancel()
+          if (event.key === "Escape" && !composing(event)) onCancel()
         }}
         className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
       />
