@@ -35,6 +35,12 @@ export function useWatch(
         said: heard(from ? "" : was.said, event.data),
       }))
     }
+    // A stream the server closed for good (a session that ended, a task that is gone) never says it ended: the page is read again.
+    stream.onerror = () => {
+      if (stream.readyState !== EventSource.CLOSED) return
+      stream.close()
+      ended()
+    }
     stream.addEventListener("ended", (event) => {
       stream.close()
       setWatched((was) => ({

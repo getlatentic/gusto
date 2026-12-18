@@ -133,8 +133,9 @@ function VerifyCommand({ command }: { command: string }) {
         size="xs"
         onClick={() =>
           void navigator.clipboard
-            .writeText(command)
+            ?.writeText(command)
             .then(() => setCopied(true))
+            .catch(() => {})
         }
       >
         {copied ? "Copied" : "Copy"}

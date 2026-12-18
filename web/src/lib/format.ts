@@ -10,7 +10,7 @@ export function usd(amount: number): string {
 // compact is a count of tokens at a glance: 950, 4.0k, 12k, 1.2M.
 export function compact(count: number): string {
   if (count >= 999_500) return `${(count / 1e6).toFixed(1)}M`
-  if (count >= 10_000) return `${(count / 1e3).toFixed(0)}k`
+  if (count >= 9_950) return `${(count / 1e3).toFixed(0)}k`
   if (count >= 1_000) return `${(count / 1e3).toFixed(1)}k`
   return String(count)
 }

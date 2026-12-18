@@ -45,7 +45,7 @@ type headLog struct {
 	rebased []rebaseStart
 	// madeSince is each commit the agent made in the log being read since the head last moved onto something else.
 	madeSince []string
-	// replayed is each commit a rebase made by replaying one.
+	// replayed is each commit a rebase or a cherry-pick made by replaying one.
 	replayed map[string]bool
 	// timed is the commits the agent made, the newest mostMadeNoted of them, each with when, in seconds, by the clock that wrote the log.
 	timed []madeCommit
@@ -268,7 +268,7 @@ func (log *headLog) undoRebase() {
 // pull stopped at a conflict or with --no-commit, which took in its other parents as a merge that committed at once did.
 func (log *headLog) noteMade(commit, message string) {
 	log.made[commit] = true
-	if strings.HasPrefix(message, "rebase") {
+	if strings.HasPrefix(message, "rebase") || strings.HasPrefix(message, "cherry-pick") {
 		log.replayed[commit] = true
 	}
 	if subject, found := strings.CutPrefix(message, "cherry-pick: "); found {

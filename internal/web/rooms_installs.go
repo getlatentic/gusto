@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ func allowanceOf(text string) (*float64, error) {
 		return nil, nil
 	}
 	dollars, err := strconv.ParseFloat(text, 64)
-	if err != nil || dollars < 0 || dollars > mostAllowance {
+	if err != nil || math.IsNaN(dollars) || dollars < 0 || dollars > mostAllowance {
 		return nil, fmt.Errorf("an allowance is dollars a month, from 0 to %.0f", mostAllowance)
 	}
 	return &dollars, nil
