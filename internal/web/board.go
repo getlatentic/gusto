@@ -127,7 +127,7 @@ func (s *Server) board(r *http.Request) board {
 // pages either side of it are.
 func (s *Server) page(shown *board, kept []tasks.Record, query url.Values) {
 	at, _ := strconv.Atoi(query.Get("page"))
-	at = max(at, 0)
+	at = min(max(at, 0), len(kept))
 	from := min(at*perPage, len(kept))
 	to := min(from+perPage, len(kept))
 	ledger, _ := s.spending()

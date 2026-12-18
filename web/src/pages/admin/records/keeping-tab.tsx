@@ -60,7 +60,7 @@ export function KeepingTab({ keeping }: { keeping: Keeping }) {
 // days is how long a policy keeps something; nothing set keeps it for good.
 const days = (count: number) =>
   count ? (
-    `${count} days`
+    `${count} ${plural(count, "day")}`
   ) : (
     <span className="text-muted-foreground">Forever</span>
   )
@@ -132,7 +132,7 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
                     {action.kind}
                   </TableCell>
                   <TableCell className="@max-md:hidden">
-                    {action.days} days ago
+                    {action.days} {plural(action.days, "day")} ago
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {action.bytes} bytes

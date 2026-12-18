@@ -267,8 +267,10 @@ func (log *headLog) undoRebase() {
 // noteMade notes a commit the agent made, and what its message says it was: a pick, or a merge the agent committed itself, after a
 // pull stopped at a conflict or with --no-commit, which took in its other parents as a merge that committed at once did.
 func (log *headLog) noteMade(commit, message string) {
+	// A commit the agent made by committing, and a pick or a replay made again with the same name, is the agent's own work.
+	again := log.made[commit]
 	log.made[commit] = true
-	if strings.HasPrefix(message, "rebase") || strings.HasPrefix(message, "cherry-pick") {
+	if !again && (strings.HasPrefix(message, "rebase") || strings.HasPrefix(message, "cherry-pick")) {
 		log.replayed[commit] = true
 	}
 	if subject, found := strings.CutPrefix(message, "cherry-pick: "); found {

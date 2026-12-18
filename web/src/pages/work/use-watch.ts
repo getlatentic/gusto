@@ -12,6 +12,10 @@ export interface Watched {
 // useWatch follows a running task's words from the server's stream as it says them, and says how it ended. The stream is a
 // subscription, opened while the task is live and closed when it ends or the page goes; onEnded is told when it ends. The page
 // that uses it is drawn afresh for each task, so what it heard is always this task's.
+// mostReopens is how many times a stream the server closed is opened again, and reopenAfter how long it waits first.
+const mostReopens = 5
+const reopenAfter = 2_000
+
 export function useWatch(
   id: string,
   live: boolean,
@@ -19,6 +23,8 @@ export function useWatch(
 ): Watched {
   const [watched, setWatched] = useState<Watched>({ said: "", ended: "" })
   const ended = useEffectEvent(onEnded)
+  // attempt counts the times a stream the server closed was opened again while the task was still live.
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!live) return
     const stream = new EventSource(withBase(`/watch/${encodeURIComponent(id)}`))
@@ -35,11 +41,15 @@ export function useWatch(
         said: heard(from ? "" : was.said, event.data),
       }))
     }
-    // A stream the server closed for good (a session that ended, a task that is gone) never says it ended: the page is read again.
+    // A stream the server closed for good (a session that ended, a task that is gone) never says it ended: the page is read again,
+    // and a task the page still says is live is followed again, a few times.
+    let retry: number | undefined
     stream.onerror = () => {
       if (stream.readyState !== EventSource.CLOSED) return
       stream.close()
       ended()
+      if (attempt < mostReopens)
+        retry = window.setTimeout(() => setAttempt(attempt + 1), reopenAfter)
     }
     stream.addEventListener("ended", (event) => {
       stream.close()
@@ -49,7 +59,10 @@ export function useWatch(
       }))
       ended()
     })
-    return () => stream.close()
-  }, [id, live])
+    return () => {
+      stream.close()
+      window.clearTimeout(retry)
+    }
+  }, [id, live, attempt])
   return watched
 }

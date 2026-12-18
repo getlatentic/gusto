@@ -52,7 +52,9 @@ async function post(
   if (!answer.ok) {
     throw new Failure(
       answer.status,
-      (await answer.text()).trim() || answer.statusText
+      (await answer.text()).trim() ||
+        answer.statusText ||
+        `The server answered ${answer.status}.`
     )
   }
   const landed = new URL(answer.url)
