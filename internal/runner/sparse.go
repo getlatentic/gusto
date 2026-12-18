@@ -112,12 +112,27 @@ func (r *indexReader) skipped(ctx context.Context, most int, paths map[string]bo
 	if err != nil {
 		return nil, err
 	}
+	under := map[string]bool{}
 	for each := range paths {
-		for folder := path.Dir(each); folder != "." && !marked[each]; folder = path.Dir(folder) {
-			marked[each] = folders[folder]
+		if !marked[each] {
+			marked[each] = markedFolder(path.Dir(each), folders, under)
 		}
 	}
 	return marked, nil
+}
+
+// markedFolder says whether a folder or one above it is marked, remembering each folder it has looked at in under, so that paths
+// that share folders look at each once.
+func markedFolder(folder string, marked, under map[string]bool) bool {
+	if folder == "." {
+		return false
+	}
+	if known, found := under[folder]; found {
+		return known
+	}
+	whether := marked[folder] || markedFolder(path.Dir(folder), marked, under)
+	under[folder] = whether
+	return whether
 }
 
 // foldersAbove is each folder above one of the paths: the only folder entries whose marks matter.

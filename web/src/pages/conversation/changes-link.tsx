@@ -1,6 +1,7 @@
 import { GitCompareArrowsIcon } from "lucide-react"
 import { useNavigate } from "react-router"
 
+import { isPlainClick } from "@/lib/clicks"
 import { withBase } from "@/lib/base"
 import { plural } from "@/lib/format"
 import type { TurnChangesLink } from "@/pages/conversation/types"
@@ -24,13 +25,7 @@ export function ChangesLink({
       className="col-start-2 mt-2 inline-flex w-fit items-center gap-2 text-xs text-muted-foreground no-underline hover:text-foreground [&>svg]:size-4"
       onClick={(event) => {
         // Where it is not opened beside the conversation it is a page of the app, which keeps what the box holds.
-        if (
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.button !== 0
-        )
-          return
+        if (!isPlainClick(event)) return
         event.preventDefault()
         if (!onOpen(changes.Href, `Changes: ${said}`)) navigate(changes.Href)
       }}

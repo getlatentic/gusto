@@ -106,6 +106,14 @@ func (f fileLinks) isFile(destination string) bool {
 	return destination != "" && !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, "#") && !hasScheme.MatchString(destination)
 }
 
+// unescaped is a destination as the name it is of, since one is written percent-encoded when it holds a space.
+func unescaped(destination string) string {
+	if plain, err := url.PathUnescape(destination); err == nil {
+		return plain
+	}
+	return destination
+}
+
 // address is where a link to the agent's file or folder goes, when it is one that is there.
 func (f fileLinks) address(destination string) (string, bool) {
 	if !f.isFile(destination) {
@@ -118,7 +126,7 @@ func (f fileLinks) address(destination string) (string, bool) {
 	if cut := strings.IndexAny(destination, "?#"); cut >= 0 {
 		destination = destination[:cut]
 	}
-	joined := path.Join(base, destination)
+	joined := path.Join(base, unescaped(destination))
 	if joined == "." || joined == ".." || strings.HasPrefix(joined, "../") {
 		return "", false
 	}

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -169,11 +170,14 @@ type stageCheck struct {
 
 // wants says whether an entry is a file in the folder that git can stage.
 func (c stageCheck) wants(entry indexEntry) bool {
-	return !entry.folder && !entry.skips && !entry.gitlink && c.allows(string(entry.name))
+	return !entry.folder && !entry.skips && !entry.gitlink && bytes.Count(entry.name, []byte("/")) <= mostFolderDepth && c.allows(string(entry.name))
 }
 
 func (c stageCheck) allows(file string) bool {
 	if file == "" || pathpkg.Clean(file) != file || !filepath.IsLocal(file) {
+		return false
+	}
+	if strings.Count(file, "/") > mostFolderDepth {
 		return false
 	}
 	folder, base := splitLast(file)

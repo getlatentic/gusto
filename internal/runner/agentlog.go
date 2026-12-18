@@ -67,8 +67,8 @@ func (a agentRepo) plainLogs() ([]string, bool) {
 	for _, name := range worktrees {
 		logs = append(logs, path.Join("worktrees", name, "logs", "HEAD"))
 	}
-	branches := a.branchLogs()
-	return append(logs, branches...), len(worktrees) < mostWorktrees && len(branches) < mostBranchLogs
+	branches, wholeBranches := a.branchLogs()
+	return append(logs, branches...), len(worktrees) < mostWorktrees && wholeBranches
 }
 
 // readSince adds what the entries of a log written since the turn began say: those past the entry the marks say ended it, wherever
@@ -97,24 +97,39 @@ const (
 
 // branchLogs is the log of each of the repository's branches, as logs/refs/heads/ keeps them: git logs a commit in its branch's
 // log in whichever worktree it was made, and that log outlives the worktree.
-func (a agentRepo) branchLogs() []string {
-	var logs []string
-	folders := []string{"logs/refs/heads"}
-	for listed := 0; len(folders) > 0 && len(logs) < mostBranchLogs && listed < mostBranchLogFolders; listed++ {
-		folder := folders[len(folders)-1]
-		folders = folders[:len(folders)-1]
-		for _, entry := range a.listFolder(folder, mostBranchLogs) {
-			name := path.Join(folder, entry.Name())
-			if entry.IsDir() {
-				if strings.Count(name, "/") < mostRefDepth {
-					folders = append(folders, name)
-				}
-			} else if entry.Type().IsRegular() && len(logs) < mostBranchLogs {
-				logs = append(logs, name)
-			}
+// It says too whether that is every log there is: not when a folder held more entries than were listed, or the caps stopped the walk.
+func (a agentRepo) branchLogs() ([]string, bool) {
+	walk := branchWalk{folders: []string{"logs/refs/heads"}, whole: true}
+	for listed := 0; len(walk.folders) > 0 && len(walk.logs) < mostBranchLogs && listed < mostBranchLogFolders; listed++ {
+		walk.list(a)
+	}
+	return walk.logs, walk.whole && len(walk.folders) == 0 && len(walk.logs) < mostBranchLogs
+}
+
+// branchWalk is a walk of the branch logs' folders, the folders still to list taken last first, and whether it has left any out.
+type branchWalk struct {
+	logs    []string
+	folders []string
+	whole   bool
+}
+
+// list adds the logs and folders in the last folder to list.
+func (w *branchWalk) list(a agentRepo) {
+	folder := w.folders[len(w.folders)-1]
+	w.folders = w.folders[:len(w.folders)-1]
+	entries := a.listFolder(folder, mostBranchLogs)
+	w.whole = w.whole && len(entries) < mostBranchLogs
+	for _, entry := range entries {
+		name := path.Join(folder, entry.Name())
+		switch {
+		case entry.IsDir() && strings.Count(name, "/") < mostRefDepth:
+			w.folders = append(w.folders, name)
+		case entry.IsDir():
+			w.whole = false
+		case entry.Type().IsRegular() && len(w.logs) < mostBranchLogs:
+			w.logs = append(w.logs, name)
 		}
 	}
-	return logs
 }
 
 // listFolder is at most most entries of a folder of the repository's, or none when it is not a folder.
@@ -128,13 +143,24 @@ func (a agentRepo) listFolder(name string, most int) []fs.DirEntry {
 	return entries
 }
 
+// mostLogLine is the longest line of a log that is read: git's own are a few hundred bytes, and a longer one is no entry.
+const mostLogLine = 64 << 10
+
+// lineEntry is logEntry of a line, unless it is too long to be one.
+func lineEntry(line []byte, at time.Time) (commit, message string) {
+	if len(line) > mostLogLine {
+		return "", ""
+	}
+	return logEntry(string(line), at)
+}
+
 // read adds what the entries of a HEAD log written at or after at say. It keeps a copy of each commit it notes, not the text.
 func (log *headLog) read(text []byte, at time.Time) {
 	var madeSince []string
 	for len(text) > 0 {
 		var line []byte
 		line, text, _ = bytes.Cut(text, []byte("\n"))
-		commit, message := logEntry(string(line), at)
+		commit, message := lineEntry(line, at)
 		commit = strings.Clone(commit)
 		switch {
 		case commit == "":
@@ -200,8 +226,11 @@ func (a agentRepo) worktrees() []string {
 // logEntry is the commit a line of the HEAD log moved onto and its message, when it was written at or after at.
 func logEntry(line string, at time.Time) (commit, message string) {
 	entry, message, found := strings.Cut(line, "\t")
+	if !found {
+		return "", ""
+	}
 	fields := strings.Fields(entry)
-	if !found || len(fields) < 4 || objectName(fields[1]) == "" {
+	if len(fields) < 4 || objectName(fields[1]) == "" {
 		return "", ""
 	}
 	if when, err := strconv.ParseInt(fields[len(fields)-2], 10, 64); err != nil || when < at.Unix() {

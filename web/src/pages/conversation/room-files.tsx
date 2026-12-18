@@ -1,3 +1,4 @@
+import { isPlainClick } from "@/lib/clicks"
 import { useState } from "react"
 import { FileTextIcon, UploadIcon } from "lucide-react"
 
@@ -114,6 +115,7 @@ export function RoomFiles({
                       title={file.Path}
                       className="flex min-h-9 items-center gap-2 rounded-md px-2 text-sm text-foreground no-underline hover:bg-muted"
                       onClick={(event) => {
+                        if (!isPlainClick(event)) return
                         event.preventDefault()
                         onOpen(href, file.Name)
                       }}

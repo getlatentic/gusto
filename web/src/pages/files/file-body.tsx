@@ -99,7 +99,7 @@ function Grid({
       <TableBody>
         {rows.map((row, at) => (
           <TableRow key={at} className="hover:bg-transparent">
-            {row.map((value, column) =>
+            {(row ?? []).map((value, column) =>
               heading && at === 0 ? (
                 <th
                   key={column}

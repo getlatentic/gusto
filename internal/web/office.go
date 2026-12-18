@@ -477,7 +477,8 @@ func (s *sheetReader) end(name string) {
 	case "t":
 		s.inline = false
 	case "row":
-		s.rows = append(s.rows, s.row)
+		// A row with no cells is an empty list, as the page draws each row of the list it is sent.
+		s.rows = append(s.rows, append([]string{}, s.row...))
 	}
 }
 
