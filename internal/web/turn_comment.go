@@ -84,6 +84,7 @@ func (c lineComment) compose() string {
 // oneLine is text from a file, its name or a line of it, as it may stand in a message the person sends: as it is when it is all
 // printable, else quoted, so no newline or other control in it can start a line that reads as the person's own.
 func oneLine(text string) string {
+	text = strings.TrimSuffix(text, "\r")
 	for _, r := range text {
 		if !unicode.IsPrint(r) && r != '\t' {
 			return strconv.Quote(text)

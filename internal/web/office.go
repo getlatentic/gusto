@@ -801,21 +801,26 @@ type xmlWalk struct {
 	tooDeep bool
 	// broken is that the part stopped being readable before its end, as a character no XML holds does.
 	broken bool
+	opened bool
 }
 
 func newWalk(reader io.Reader) *xmlWalk { return &xmlWalk{decoder: xml.NewDecoder(reader)} }
 
 // Token is the next token of the part, or an error at its end or where it goes too deep.
 // unfinished is that the part was read only in part: it is nested too deep, or it stopped being readable.
+// closed is whether the root element has been read to its end: what follows it is no part of the text.
+func (w *xmlWalk) closed() bool { return w.opened && w.depth == 0 }
+
 func (w *xmlWalk) unfinished() bool { return w.tooDeep || w.broken }
 
 func (w *xmlWalk) Token() (xml.Token, error) {
 	token, err := w.decoder.Token()
-	if err != nil && err != io.EOF {
+	if err != nil && err != io.EOF && !w.closed() {
 		w.broken = true
 	}
 	switch token.(type) {
 	case xml.StartElement:
+		w.opened = true
 		if w.depth++; w.depth > mostXMLDepth {
 			w.tooDeep = true
 			return nil, errors.New("elements nested too deep")

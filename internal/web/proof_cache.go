@@ -1,13 +1,6 @@
 package web
 
-import (
-	"fmt"
-	"os"
-	"strings"
-	"sync"
-
-	"github.com/getlatentic/gusto/pkg/task"
-)
+import "sync"
 
 // mostProofs is how many records' checked proofs are kept.
 const mostProofs = 512
@@ -25,6 +18,9 @@ type heldProof struct {
 }
 
 func (c *proofCache) get(id, state string) (*proof, bool) {
+	if state == "" {
+		return nil, false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	held, ok := c.held[id]
@@ -36,6 +32,9 @@ func (c *proofCache) get(id, state string) (*proof, bool) {
 }
 
 func (c *proofCache) put(id, state string, shown *proof) {
+	if state == "" {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.held == nil {
@@ -49,26 +48,4 @@ func (c *proofCache) put(id, state string, shown *proof) {
 	}
 	copied := *shown
 	c.held[id] = heldProof{state: state, proof: &copied}
-}
-
-// stateOf is a line that changes when a file of the record's folder or of out/ does: each one's name, kind, size and time. It reads
-// the names and what they say of the files, not the files.
-func stateOf(dir task.Dir) string {
-	var state strings.Builder
-	for _, folder := range []string{string(dir), dir.Out()} {
-		entries, err := os.ReadDir(folder)
-		if err != nil {
-			fmt.Fprintf(&state, "%s:%v;", folder, err)
-			continue
-		}
-		for _, entry := range entries {
-			info, err := entry.Info()
-			if err != nil {
-				continue
-			}
-			fmt.Fprintf(&state, "%s|%v|%d|%d;", entry.Name(), info.Mode(), info.Size(), info.ModTime().UnixNano())
-		}
-		state.WriteString("/")
-	}
-	return state.String()
 }

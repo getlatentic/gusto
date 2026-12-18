@@ -1,7 +1,9 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/getlatentic/gusto/internal/record"
@@ -41,6 +43,18 @@ func (s *Server) proofOf(id string, dir task.Dir, manifest *record.Manifest) *pr
 	return shown
 }
 
+// mostComplaints is how many things found wrong are kept to show; the rest are counted.
+const mostComplaints = 100
+
+// cappedComplaints is the first mostComplaints of what was found wrong, with a line counting the rest.
+func cappedComplaints(wrong []string) []string {
+	if len(wrong) <= mostComplaints {
+		return wrong
+	}
+	kept := slices.Clone(wrong[:mostComplaints])
+	return append(kept, fmt.Sprintf("and %d more", len(wrong)-mostComplaints))
+}
+
 // checkedProof checks a record, reading all of its files.
 func (s *Server) checkedProof(id string, dir task.Dir, manifest *record.Manifest) *proof {
 	shown := &proof{Files: len(manifest.Files), Bundle: "/jobs/" + id + "/bundle"}
@@ -48,7 +62,7 @@ func (s *Server) checkedProof(id string, dir task.Dir, manifest *record.Manifest
 	if err != nil {
 		wrong = append(wrong, err.Error())
 	}
-	shown.Wrong = wrong
+	shown.Wrong = cappedComplaints(wrong)
 	attested, err := record.Attest(dir, s.keyring)
 	if err != nil && shown.Holds() {
 		shown.Unchecked = record.SignedBy(dir, s.keyring)

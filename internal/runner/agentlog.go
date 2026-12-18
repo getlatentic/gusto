@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,13 @@ type headLog struct {
 	// unsaid is whether an entry says nothing of what moved the head, as one `git update-ref` writes with no message: whether the
 	// commit it moved onto was made or fetched is then not told.
 	unsaid bool
+	// startedMoved and startedPulled are how long movedOnto and pulled were when the last rebase began: a rebase that is aborted
+	// returns the head to where it was, so what its start moved onto was not brought.
+	startedMoved, startedPulled int
+	// rebased is where each rebase began in movedOnto, and the commit it moved the head onto.
+	rebased []rebaseStart
+	// madeSince is each commit the agent made in the log being read since the head last moved onto something else.
+	madeSince []string
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -178,35 +186,73 @@ func lineEntry(line []byte, at time.Time) (commit, message string) {
 
 // read adds what the entries of a HEAD log written at or after at say. It keeps a copy of each commit it notes, not the text.
 func (log *headLog) read(text []byte, at time.Time) {
-	var madeSince []string
+	log.madeSince = nil
 	for len(text) > 0 {
 		var line []byte
 		line, text, _ = bytes.Cut(text, []byte("\n"))
 		commit, message := lineEntry(line, at)
 		log.noteUnsaid(line, at)
-		commit = strings.Clone(commit)
-		switch {
-		case commit == "":
-		case madeByAgent(message):
-			// A merge a pull made holds what it brought, so it is no work of the agent's before a pull.
-			if pulling(message) {
-				log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
-			} else {
-				madeSince = append(madeSince, commit)
-			}
-			log.noteMade(commit, message)
-		case pulling(message) && (strings.Contains(message, "Fast-forward") || strings.Contains(message, "(start): checkout")):
-			log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
-			log.movedOnto = append(log.movedOnto, commit)
-			log.noteMergedFrom(commit, message)
-			if strings.HasPrefix(message, "pull") {
-				log.pulled = append(log.pulled, commit)
-			}
-		default:
-			// Any other move of the head, as a reset or a rebase onto what a fetch brought, takes the work made so far to before it.
-			log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
+		if commit = strings.Clone(commit); commit != "" {
+			log.entry(commit, message)
 		}
 	}
+}
+
+// entry notes one entry of a log: a commit the head was moved onto, and the message that says what moved it.
+func (log *headLog) entry(commit, message string) {
+	switch {
+	case madeByAgent(message):
+		// A merge a pull made holds what it brought, so it is no work of the agent's before a pull.
+		if pulling(message) {
+			log.settleMade()
+		} else {
+			log.madeSince = append(log.madeSince, commit)
+		}
+		log.noteMade(commit, message)
+	case movedHead(message):
+		log.settleMade()
+		log.noteMovedOnto(commit, message)
+	case strings.HasPrefix(message, "rebase") && strings.Contains(message, "(abort)"):
+		log.undoRebase()
+		log.settleMade()
+	case strings.HasPrefix(message, "checkout: moving from") && slices.Contains(log.movedOnto, commit):
+		// Going back to a commit a pull moved the head onto takes nothing from before that pull to after it: what the agent made on
+		// another branch since stays where it was made.
+	default:
+		// Any other move of the head, as a reset or a rebase onto what a fetch brought, takes the work made so far to before it.
+		log.settleMade()
+	}
+}
+
+// movedHead says whether a message is of a fast-forward, or of the start of a pull's rebase or of any rebase: the head moved onto what
+// was brought.
+func movedHead(message string) bool {
+	started := strings.Contains(message, "(start): checkout")
+	return pulling(message) && (strings.Contains(message, "Fast-forward") || started) || strings.HasPrefix(message, "rebase") && started
+}
+
+// settleMade takes the work made so far to before a move of the head.
+func (log *headLog) settleMade() {
+	log.madeBeforePull, log.madeSince = append(log.madeBeforePull, log.madeSince...), nil
+}
+
+// noteMovedOnto notes a commit a fast-forward or the start of a rebase moved the head onto, and what it was told to take in.
+func (log *headLog) noteMovedOnto(commit, message string) {
+	if strings.Contains(message, "(start): checkout") {
+		log.startedMoved, log.startedPulled = len(log.movedOnto), len(log.pulled)
+		log.rebased = append(log.rebased, rebaseStart{at: len(log.movedOnto), commit: commit})
+	}
+	log.movedOnto = append(log.movedOnto, commit)
+	log.noteMergedFrom(commit, message)
+	if strings.HasPrefix(message, "pull") {
+		log.pulled = append(log.pulled, commit)
+	}
+}
+
+// undoRebase forgets what an aborted rebase's start moved the head onto: the abort returns the head to where it was.
+func (log *headLog) undoRebase() {
+	log.movedOnto, log.pulled = log.movedOnto[:min(log.startedMoved, len(log.movedOnto))], log.pulled[:min(log.startedPulled, len(log.pulled))]
+	log.rebased = slices.DeleteFunc(log.rebased, func(each rebaseStart) bool { return each.at >= log.startedMoved })
 }
 
 // noteMade notes a commit the agent made, and what its message says it was: a pick, or a merge the agent committed itself, after a
@@ -228,6 +274,9 @@ func (log *headLog) noteMergedFrom(commit, message string) {
 		if name, _, found := strings.Cut(rest, ": "); found {
 			log.mergedFrom[commit] = strings.Clone(name)
 		}
+	}
+	if name, found := strings.CutPrefix(message, "rebase (start): checkout "); found {
+		log.mergedFrom[commit] = strings.Clone(name)
 	}
 }
 

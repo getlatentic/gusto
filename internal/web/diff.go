@@ -73,16 +73,18 @@ type diffReader struct {
 }
 
 func (r *diffReader) read(line string) {
+	// A header's carriage return belongs to the patch's line ending; one in a hunk's line is the file's.
+	header := strings.TrimSuffix(line, "\r")
 	switch {
 	case strings.HasPrefix(line, "diff "):
-		r.startFile(line)
+		r.startFile(header)
 	case r.inBinary:
 	case strings.HasPrefix(line, "@@"):
-		r.startHunk(line)
+		r.startHunk(header)
 	case r.inHunk:
 		r.hunkLine(line)
 	default:
-		r.metaLine(line)
+		r.metaLine(header)
 	}
 }
 
