@@ -2,6 +2,7 @@ package web
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/tasks"
 	"github.com/getlatentic/gusto/pkg/proxy"
@@ -94,6 +95,10 @@ func said(dir task.Dir) string {
 		return ""
 	}
 	if skipped > 0 {
+		// The cut can fall inside a character; the reply starts at the first one that is whole.
+		for len(text) > 0 && !utf8.RuneStart(text[0]) {
+			text = text[1:]
+		}
 		return "…" + string(text)
 	}
 	return string(text)

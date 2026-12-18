@@ -33,11 +33,14 @@ export function Summary({
 }) {
   if (!page.Patch) {
     return (
-      <p className="m-0 text-muted-foreground">
-        {page.Done
-          ? "Nothing was recorded."
-          : "The reply is still being written."}
-      </p>
+      <div className="grid gap-1">
+        <p className="m-0 text-muted-foreground">
+          {page.Done
+            ? "Nothing was recorded."
+            : "The reply is still being written."}
+        </p>
+        <NotRecorded page={page} />
+      </div>
     )
   }
   return (
@@ -53,19 +56,25 @@ export function Summary({
       {page.Split && (
         <WholeOrOwn page={page} onWhole={onWhole} focus={focusToggle} />
       )}
-      {page.UnstagedCount > 0 && (
-        <p className="m-0 text-xs text-bad">
-          {page.UnstagedAll
-            ? "Git could not record the folder at all, so these changes show nothing of it."
-            : "Git could not record everything in the folder, so these changes may be missing some."}
-          <Named
-            label={page.UnstagedAll ? "Because of" : "Not recorded"}
-            names={page.Unstaged}
-            count={page.UnstagedCount}
-          />
-        </p>
-      )}
+      <NotRecorded page={page} />
     </div>
+  )
+}
+
+// NotRecorded names the paths git could not record, whether or not a patch was written for the rest.
+function NotRecorded({ page }: { page: ChangesData }) {
+  if (page.UnstagedCount <= 0) return null
+  return (
+    <p className="m-0 text-xs text-bad">
+      {page.UnstagedAll
+        ? "Git could not record the folder at all, so these changes show nothing of it."
+        : "Git could not record everything in the folder, so these changes may be missing some."}
+      <Named
+        label={page.UnstagedAll ? "Because of" : "Not recorded"}
+        names={page.Unstaged}
+        count={page.UnstagedCount}
+      />
+    </p>
   )
 }
 

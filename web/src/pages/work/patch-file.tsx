@@ -39,8 +39,11 @@ export function PatchFile({
         </span>
       }
     >
-      {(file.Meta ?? []).map((meta) => (
-        <div key={meta} className="font-mono text-xs text-muted-foreground">
+      {(file.Meta ?? []).map((meta, at) => (
+        <div
+          key={`${at}:${meta}`}
+          className="font-mono text-xs text-muted-foreground"
+        >
           {meta}
         </div>
       ))}

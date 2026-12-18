@@ -51,7 +51,7 @@ func turnBase(ctx context.Context, g turnGit, before Start, end turnEnd) (string
 	if merged, err = withUnchangedAsTheyEnd(ctx, g, before, merged, end); err != nil {
 		return "", err
 	}
-	return withOwnWorkAsTheyStarted(ctx, g, before, merged, end)
+	return withOwnWorkAsTheyStarted(ctx, g, merged, end)
 }
 
 // withUnchangedAsTheyEnd takes each path the turn's start and end hold alike as it ends, where what was brought for it never

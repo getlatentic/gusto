@@ -10,14 +10,15 @@ export function ChangesPage() {
   const address = useLocation().pathname
   const navigate = useNavigate()
   const conversation = conversationOf(address)
-  // here says the page is still the one shown: a comment that lands after the person went elsewhere does not take them back.
-  const here = useRef(true)
+  // shown is the turn's changes the page shows now, or null once it is left: a comment that lands after the person went to
+  // another turn's changes, or elsewhere, does not take them back.
+  const shown = useRef<string | null>(address)
   useEffect(() => {
-    here.current = true
+    shown.current = address
     return () => {
-      here.current = false
+      shown.current = null
     }
-  }, [])
+  }, [address])
   return (
     <>
       <PageBar
@@ -31,7 +32,8 @@ export function ChangesPage() {
           href={address}
           // Words typed while the comment was sending stay here to be sent, rather than lost with the page.
           onSent={(landed, left) => {
-            if (here.current && !left.trim()) navigate(landed || conversation)
+            if (shown.current === address && !left.trim())
+              navigate(landed || conversation)
           }}
         />
       </PageBody>

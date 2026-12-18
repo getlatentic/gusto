@@ -1,79 +1,105 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 )
 
-// mostMadeCommits is how many of the agent's own commits made before a pull are read to find the one it stood on.
-const mostMadeCommits = 4096
+// mostMadeCommits is how many of the agent's own commits made before a pull are looked at one by one.
+const mostMadeCommits = 128
 
 // withOwnWorkAsTheyStarted takes the agent's own work back out of what was brought. An upstream that squash-merged the agent's
-// pushed work brings a commit holding the agent's change, so the base holds it; it is the turn's, as the agent made it. The base is
-// three-way merged back toward the turn's start from the agent's own commit before the pull: that commit's change is undone in the
-// base, where the base holds it as the agent made it or as a copy, and left alone where it does not, as a change both sides made
-// alike merges to one. What others changed in the same files stays. A merge that conflicts cannot tell the agent's work from what was brought, so no turn.patch is written.
-func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, before Start, base string, end turnEnd) (string, error) {
+// pushed work brings a commit holding the agent's change, so the base holds it; it is the turn's, as the agent made it. Each commit
+// the agent made before a pull is looked at on its own: where the base already holds its change, the change is undone there, by a
+// three-way merge that leaves what others changed in the same files. Where the base does not hold it, nothing is undone.
+func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end turnEnd) (string, error) {
 	if len(end.made) == 0 {
 		return base, nil
 	}
 	if len(end.made) > mostMadeCommits {
 		return "", fmt.Errorf("the agent made %d commits before a pull, more than the %d the runner reads", len(end.made), mostMadeCommits)
 	}
-	own, err := withoutDescendantsOf(ctx, g, end.made, end.tips)
+	lines, err := commitLines(ctx, g.env, strings.NewReader(strings.Join(end.made, "\n")+"\n"), "rev-list", "--no-walk=unsorted",
+		"--parents", "--ignore-missing", "--stdin")
 	if err != nil {
 		return "", err
 	}
-	tip, err := latestOf(ctx, g, own)
-	if err != nil || tip == "" {
-		return base, err
+	for _, line := range lines {
+		// A merge's change is not one change; the commit the agent made to resolve a pull is not work a pull copied.
+		if fields := strings.Fields(line); len(fields) == 2 {
+			if base, err = withCommitUndone(ctx, g, base, fields[0], fields[1], end.after); err != nil {
+				return "", err
+			}
+		}
 	}
-	tree, err := gitOut(ctx, g.env, nil, "rev-parse", "--verify", "--quiet", tip+"^{tree}")
-	if err != nil {
-		return base, nil
-	}
-	merged, conflicted, err := mergeTree(ctx, g, base, before.Tree, end.after, strings.TrimSpace(string(tree)))
-	if err != nil {
-		return "", err
-	}
-	if len(conflicted) > 0 {
-		return "", fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", conflicted[0])
-	}
-	return merged, nil
+	return base, nil
 }
 
-// withoutDescendantsOf is the commits that do not stand on one of the brought tips: a commit the agent made after taking in what
-// was brought, as the merge that resolved a conflicting pull is, holds it.
-func withoutDescendantsOf(ctx context.Context, g turnGit, commits, tips []string) ([]string, error) {
-	if len(tips) == 0 {
-		return commits, nil
+// withCommitUndone is the base with the change the commit made from its parent undone at each path where the base holds it.
+func withCommitUndone(ctx context.Context, g turnGit, base, commit, parent, after string) (string, error) {
+	trees, err := gitOut(ctx, g.env, nil, "rev-parse", commit+"^{tree}", parent+"^{tree}")
+	names := strings.Fields(string(trees))
+	if err != nil || len(names) != 2 {
+		return base, nil
 	}
-	var asked strings.Builder
-	for _, commit := range commits {
-		asked.WriteString(commit + "\n")
+	copied, err := pathsCopiedIn(ctx, g, base, names[0], names[1], after)
+	if err != nil || len(copied) == 0 {
+		return base, err
 	}
-	for _, tip := range tips {
-		asked.WriteString("^" + tip + "\n")
+	undone, conflicted, err := mergeTree(ctx, g, base, names[1], after, names[0])
+	if err != nil {
+		return "", err
 	}
-	output, err := gitOut(ctx, g.env, strings.NewReader(asked.String()), "rev-list", "--ancestry-path", "--ignore-missing", "--stdin")
+	for _, path := range conflicted {
+		if copied[path] {
+			return "", fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", path)
+		}
+	}
+	return withPathsOf(ctx, g, base, undone, copied)
+}
+
+// pathsCopiedIn is each path the commit's tree changed from its parent's that the base already holds as the commit made it: applying
+// the change to the base leaves the path as it is. A change that does not merge cleanly into the base is not held in it.
+func pathsCopiedIn(ctx context.Context, g turnGit, base, tree, parent, after string) (map[string]bool, error) {
+	made, err := g.changes(ctx, parent, tree)
+	if err != nil || len(made) == 0 {
+		return nil, err
+	}
+	applied, conflicted, err := mergeTree(ctx, g, base, tree, after, parent)
+	if err != nil || len(conflicted) > 0 {
+		return nil, err
+	}
+	moved, err := g.changes(ctx, base, applied)
 	if err != nil {
 		return nil, err
 	}
-	standing := map[string]bool{}
-	for _, name := range strings.Fields(string(output)) {
-		standing[name] = true
+	copied := map[string]bool{}
+	for _, entry := range made {
+		copied[entry.path] = true
 	}
-	return slices.DeleteFunc(slices.Clone(commits), func(commit string) bool { return standing[commit] }), nil
+	for _, entry := range moved {
+		delete(copied, entry.path)
+	}
+	return copied, nil
 }
 
-// latestOf is the one of commits that no other of them is a descendant of, when git lists them newest first; else nothing.
-func latestOf(ctx context.Context, g turnGit, commits []string) (string, error) {
-	output, err := gitOut(ctx, g.env, strings.NewReader(strings.Join(commits, "\n")+"\n"), "rev-list", "--topo-order",
-		"--max-count=1", "--ignore-missing", "--stdin")
+// withPathsOf is the base with each of paths as the other tree holds it.
+func withPathsOf(ctx context.Context, g turnGit, base, other string, paths map[string]bool) (string, error) {
+	differing, err := g.changes(ctx, base, other)
 	if err != nil {
-		return "", nil
+		return "", err
 	}
-	return strings.TrimSpace(string(output)), nil
+	var info bytes.Buffer
+	for _, entry := range differing {
+		if paths[entry.path] {
+			// Where the other tree holds no path, git writes mode 000000, which takes it out.
+			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, entry.newObject, entry.path)
+		}
+	}
+	if info.Len() == 0 {
+		return base, nil
+	}
+	return treeWith(ctx, g, base, &info, "update-index", "-z", "--index-info")
 }

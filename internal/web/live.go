@@ -69,7 +69,7 @@ func timelineOf(dir task.Dir) liveTurn {
 			shown := describe(each)
 			live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail})
 		}
-		if text := strings.TrimSpace(said); text != "" {
+		if text := readable(said); text != "" {
 			live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
 		}
 		return live
@@ -80,17 +80,23 @@ func timelineOf(dir task.Dir) liveTurn {
 		for end > at && end < len(said) && !utf8.RuneStart(said[end]) {
 			end++
 		}
-		if text := strings.TrimSpace(said[at:end]); text != "" {
+		if text := readable(said[at:end]); text != "" {
 			live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
 		}
 		at = end
 		shown := describe(each)
 		live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail})
 	}
-	if text := strings.TrimSpace(said[at:]); text != "" {
+	if text := readable(said[at:]); text != "" {
 		live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
 	}
 	return live
+}
+
+// readable is the words of a piece of the transcript with stray bytes that are not text left out. They are left out here, not
+// from the transcript, since a step's place is a byte count into the transcript as it was written.
+func readable(piece string) string {
+	return strings.TrimSpace(strings.ToValidUTF8(piece, ""))
 }
 
 // dropped is how many bytes of the start of the transcript were left out.
@@ -112,5 +118,5 @@ func transcriptOf(dir task.Dir) (string, dropped) {
 			skip++
 		}
 	}
-	return strings.ToValidUTF8(string(text[skip:]), ""), dropped{dropped: int(unread) + skip}
+	return string(text[skip:]), dropped{dropped: int(unread) + skip}
 }
