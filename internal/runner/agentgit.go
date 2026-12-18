@@ -225,6 +225,9 @@ func (a agentRepo) looseRefs(ctx context.Context, folder string) []namedRef {
 		if ctx.Err() != nil {
 			return fs.SkipAll
 		}
+		if err == nil && entry.IsDir() && strings.Count(name, "/") >= mostRefDepth {
+			return fs.SkipDir
+		}
 		if err != nil || !entry.Type().IsRegular() || !counted.room(name) {
 			return nil
 		}

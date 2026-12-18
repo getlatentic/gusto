@@ -164,6 +164,11 @@ func (s *Server) addRoutine(w http.ResponseWriter, r *http.Request) {
 		s.turnAway(w, r, where, "a routine needs a title and what to ask")
 		return
 	}
+	// The title is the subject of the mail about each run, and a subject is one line.
+	if strings.ContainsAny(routine.Title, "\r\n") {
+		s.turnAway(w, r, where, "a routine's title is one line")
+		return
+	}
 	if _, err := s.instances.AddRoutine(held.ID, routine); err != nil {
 		s.turnAway(w, r, where, err.Error())
 		return

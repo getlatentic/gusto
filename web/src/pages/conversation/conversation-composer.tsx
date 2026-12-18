@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { attach, sizeWords } from "@/domain/live-room"
 import { sendForm } from "@/lib/forms"
 import { ChoiceSelect } from "@/pages/chat/choice-select"
+import { afterSent } from "@/pages/conversation/comment-send"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
@@ -59,26 +60,29 @@ export function ConversationComposer({
   // While a reply is written, Send queues the message for when it ends, and Steer takes it up now.
   const replying = !room && page.Waiting
   const refresh = useRefreshAll()
-  const sent = () => {
-    setText("")
-    setAttached([])
+  // sent clears what was sent, and keeps what the person typed after pressing Send while it was on its way.
+  const sent = (said: string, files: File[]) => {
+    setText((now) => afterSent(now, said))
+    setAttached((now) => now.filter((file) => !files.includes(file)))
     setUnsent("")
   }
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (sending || (!text.trim() && attached.length === 0)) return
+    const said = text
+    const files = attached
     setSending(true)
     try {
       if (room && live.online && attached.length === 0) {
         await live.say(text.trim())
-        sent()
+        sent(said, files)
       } else {
         const landed = await sendForm(
           event.currentTarget,
           attached,
           (event.nativeEvent as SubmitEvent).submitter
         )
-        sent()
+        sent(said, files)
         refresh()
         // A note from an earlier send rides in the address; landing on the page without it drops the note.
         if (landed && (landed.split("#")[0] !== page.Path || search !== ""))

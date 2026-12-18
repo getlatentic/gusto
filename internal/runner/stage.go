@@ -191,7 +191,11 @@ func (c stageCheck) folderAllowed(folder string) bool {
 		return known
 	}
 	parent, base := splitLast(folder)
-	allowed := !c.left[folder] && !strings.EqualFold(base, ".git") && c.folderAllowed(parent)
+	if !c.folderAllowed(parent) {
+		// Not kept: what lies below a folder that is not allowed is not looked at, and the map holds only the folders that were.
+		return false
+	}
+	allowed := !c.left[folder] && !strings.EqualFold(base, ".git")
 	if allowed {
 		info, err := c.root.Lstat(filepath.FromSlash(folder))
 		allowed = err == nil && info.IsDir()

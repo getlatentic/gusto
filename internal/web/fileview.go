@@ -77,6 +77,29 @@ type viewedFile struct {
 
 const tableRows = 300
 
+// fillTable reads the first rows of a table file, and says when there are more than are drawn.
+func fillTable(file *viewedFile, resolved string, size int64) {
+	text, _ := readSome(resolved, mostShown)
+	reader := csv.NewReader(strings.NewReader(string(text)))
+	reader.FieldsPerRecord = -1
+	reader.LazyQuotes = true
+	if strings.EqualFold(filepath.Ext(file.Name), ".tsv") {
+		reader.Comma = '\t'
+	}
+	for len(file.Rows) < tableRows {
+		row, err := reader.Read()
+		if err != nil {
+			break
+		}
+		file.Rows = append(file.Rows, row)
+	}
+	_, more := reader.Read()
+	file.Cut = size > mostShown || len(file.Rows) == tableRows && more == nil
+	if len(file.Rows) == 0 {
+		file.Kind = kindText
+	}
+}
+
 // fill reads what the kind of file needs of it.
 func (s *Server) fill(file *viewedFile, resolved string, size int64) {
 	switch file.Kind {
@@ -85,24 +108,7 @@ func (s *Server) fill(file *viewedFile, resolved string, size int64) {
 		file.Text, file.Cut = strings.ToValidUTF8(string(text), ""), size > mostShown
 		file.Language, file.Lines = languageOf(file.Name), linesIn(file.Text)
 	case kindTable:
-		text, _ := readSome(resolved, mostShown)
-		reader := csv.NewReader(strings.NewReader(string(text)))
-		reader.FieldsPerRecord = -1
-		reader.LazyQuotes = true
-		if strings.EqualFold(filepath.Ext(file.Name), ".tsv") {
-			reader.Comma = '\t'
-		}
-		for len(file.Rows) < tableRows {
-			row, err := reader.Read()
-			if err != nil {
-				break
-			}
-			file.Rows = append(file.Rows, row)
-		}
-		file.Cut = size > mostShown
-		if len(file.Rows) == 0 {
-			file.Kind = kindText
-		}
+		fillTable(file, resolved, size)
 	case kindOffice:
 		parts, ok := readOffice(resolved, strings.ToLower(filepath.Ext(file.Name)))
 		if !ok {
@@ -110,6 +116,9 @@ func (s *Server) fill(file *viewedFile, resolved string, size int64) {
 			return
 		}
 		file.Parts = parts
+		for _, part := range parts {
+			file.Cut = file.Cut || part.Cut
+		}
 	}
 }
 

@@ -86,21 +86,29 @@ func (log *headLog) readSince(text []byte, marks LogMarks, name string, at time.
 	}
 }
 
-// mostBranchLogs is how many branches' logs the runner reads.
-const mostBranchLogs = 256
+// mostBranchLogs is how many branches' logs the runner reads, mostBranchLogFolders how many folders of them it lists, and
+// mostRefDepth how many folders deep a ref's name may go: git's own names are a few folders deep, and a deeper chain costs each
+// look at it the length of the chain.
+const (
+	mostBranchLogs       = 256
+	mostBranchLogFolders = 1024
+	mostRefDepth         = 64
+)
 
 // branchLogs is the log of each of the repository's branches, as logs/refs/heads/ keeps them: git logs a commit in its branch's
 // log in whichever worktree it was made, and that log outlives the worktree.
 func (a agentRepo) branchLogs() []string {
 	var logs []string
 	folders := []string{"logs/refs/heads"}
-	for len(folders) > 0 && len(logs) < mostBranchLogs {
+	for listed := 0; len(folders) > 0 && len(logs) < mostBranchLogs && listed < mostBranchLogFolders; listed++ {
 		folder := folders[0]
 		folders = folders[1:]
 		for _, entry := range a.listFolder(folder, mostBranchLogs) {
 			name := path.Join(folder, entry.Name())
 			if entry.IsDir() {
-				folders = append(folders, name)
+				if strings.Count(name, "/") < mostRefDepth {
+					folders = append(folders, name)
+				}
 			} else if entry.Type().IsRegular() && len(logs) < mostBranchLogs {
 				logs = append(logs, name)
 			}

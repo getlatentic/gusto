@@ -33,6 +33,8 @@ type officePart struct {
 	Title string
 	Lines []officeLine
 	Rows  [][]string
+	// Cut says some of the part's words were left out, to keep what a page is given to what it draws.
+	Cut bool
 }
 
 // officeLine is one paragraph, with the style it was written in when that says it is a heading.
@@ -84,7 +86,7 @@ func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
 	for i := range parts {
 		for at, line := range parts[i].Lines {
 			if left -= len(line.Text) + officeLineCost; left < 0 {
-				parts[i].Lines, parts = parts[i].Lines[:at], parts[:i+1]
+				parts[i].Lines, parts[i].Cut, parts = parts[i].Lines[:at], true, parts[:i+1]
 				return parts, ok
 			}
 		}
@@ -93,7 +95,7 @@ func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
 				left -= len(cell) + officeLineCost
 			}
 			if left < 0 {
-				parts[i].Rows, parts = parts[i].Rows[:at], parts[:i+1]
+				parts[i].Rows, parts[i].Cut, parts = parts[i].Rows[:at], true, parts[:i+1]
 				return parts, ok
 			}
 		}
