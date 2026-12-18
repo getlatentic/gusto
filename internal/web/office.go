@@ -652,15 +652,19 @@ func entriesWithin(file io.ReaderAt, from, until int64, most int) bool {
 	return !truncated || at < len(directory)
 }
 
-// endOf is what the end record at tail[at:] says, or what the larger record a locator before it names says. It fails for a file that
-// says a number is in a larger record that is not there.
+// endOf is what the end record at tail[at:] says, or, when it holds a number only the larger record can, which is how the reader
+// goes to that record, what the larger record a locator before it names says. It fails for a file that says a number is in a larger
+// record that is not there.
 func endOf(file io.ReaderAt, size int64, tail []byte, at int) (largeEnd, bool) {
 	end := largeEnd{int64(binary.LittleEndian.Uint16(tail[at+10:])), int64(binary.LittleEndian.Uint32(tail[at+12:])),
 		int64(binary.LittleEndian.Uint32(tail[at+16:])), size - int64(len(tail)) + int64(at)}
+	if end.count != 0xFFFF && end.size != 0xFFFF && end.offset != 0xFFFFFFFF {
+		return end, true
+	}
 	if at >= 20 && bytes.HasPrefix(tail[at-20:], []byte("PK\x06\x07")) {
 		return largerRecord(file, size, binary.LittleEndian.Uint64(tail[at-20+8:]))
 	}
-	return end, end.count != 0xFFFF && end.size != 0xFFFF && end.offset != 0xFFFFFFFF
+	return end, false
 }
 
 // largeEnd is what the larger end record of a zip says: how many entries, how big the directory, where it starts, and where the record is.

@@ -148,12 +148,12 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 	if end.bases != nil {
 		return withPicked(ctx, g, merged, start, end)
 	}
-	tree := start
+	tree, first := start, merged
 	for _, tip := range end.tips {
 		if tip, err = mergeable(ctx, g, head, tip, end.now, merged); err != nil {
 			return "", err
 		}
-		if tree, err = takeIn(ctx, g, merged, tip, "", end); err != nil {
+		if tree, err = takeIn(ctx, g, merged, tip, "", first, end); err != nil {
 			return "", fmt.Errorf("merging in %s: %w", tip, err)
 		}
 		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-p", tip, "-m", "brought"); err != nil {
@@ -178,7 +178,7 @@ func withPicked(ctx context.Context, g turnGit, merged, start string, end turnEn
 			}
 		}
 		var err error
-		if tree, err = takeIn(ctx, g, merged, pick, parent, end); err != nil {
+		if tree, err = takeIn(ctx, g, merged, pick, parent, "", end); err != nil {
 			return "", fmt.Errorf("taking in %s: %w", pick, err)
 		}
 		if merged, err = gitLine(ctx, g.env, "commit-tree", tree, "-p", merged, "-m", "picked"); err != nil {

@@ -259,6 +259,10 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before S
 	return since, nil
 }
 
+// mostShallowNames is how many commits a shallow file may name: a shallow clone names a few, and git's cost for more grows faster than
+// their number.
+const mostShallowNames = 1000
+
 // borrowShallow gives the runner's repository the shallow clone's list of commits whose parents it lacks, so git stops there
 // instead of failing on a parent it cannot read.
 func borrowShallow(dir task.Dir, repo agentRepo) error {
@@ -267,6 +271,9 @@ func borrowShallow(dir task.Dir, repo agentRepo) error {
 		return nil
 	}
 	names := objectNames(text)
+	if len(names) > mostShallowNames {
+		return fmt.Errorf("the shallow file names %d commits, more than the %d the runner reads", len(names), mostShallowNames)
+	}
 	return os.WriteFile(filepath.Join(objectsOf(dir), "shallow"), []byte(strings.Join(names, "\n")+"\n"), 0o644)
 }
 

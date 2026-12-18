@@ -16,15 +16,47 @@ const mostConflicts = 1000
 // takeIn merges tip into merged, three ways, from base when one is given, else from where they meet, and gives the tree. A file
 // the merge conflicts on is taken as the agent resolved it: as its merge commit naming tip holds it, or as the turn ends when it
 // committed none. Resolving a pull's conflict is part of taking the pull in, so it is not shown as the turn's change.
-func takeIn(ctx context.Context, g turnGit, merged, tip, base string, end turnEnd) (string, error) {
+func takeIn(ctx context.Context, g turnGit, merged, tip, base, first string, end turnEnd) (string, error) {
 	tree, conflicted, err := mergeTree(ctx, g, merged, tip, end.after, base)
 	if err != nil || len(conflicted) == 0 {
 		return tree, err
+	}
+	if first != merged {
+		if tree, conflicted, err = withNewestOfTips(ctx, g, tree, conflicted, tip, base, first, end.after); err != nil || len(conflicted) == 0 {
+			return tree, err
+		}
 	}
 	if len(conflicted) > mostConflicts {
 		return "", fmt.Errorf("merging in %s conflicts on %d files, more than %d", tip, len(conflicted), mostConflicts)
 	}
 	return withVersionsFrom(ctx, g, tree, resolutionOf(ctx, g, tip, end), conflicted)
+}
+
+// withNewestOfTips settles a conflict between brought commits, which no agent resolved: a file that conflicts with what an earlier
+// tip brought and not with the start, first, which is the commit the merges began from, is as the tip being merged holds it, since a
+// later tip is what upstream holds now, as after upstream rewrote a commit that was pulled. It gives the tree and the files left
+// that conflict with the start itself, which are as the agent resolved them.
+func withNewestOfTips(ctx context.Context, g turnGit, tree string, conflicted []string, tip, base, first, after string) (string, []string, error) {
+	if first == "" {
+		return tree, conflicted, nil
+	}
+	_, alone, err := mergeTree(ctx, g, first, tip, after, base)
+	if err != nil {
+		return "", nil, err
+	}
+	var between, rest []string
+	for _, path := range conflicted {
+		if slices.Contains(alone, path) {
+			rest = append(rest, path)
+		} else {
+			between = append(between, path)
+		}
+	}
+	if len(between) == 0 {
+		return tree, conflicted, nil
+	}
+	tree, err = withVersionsFrom(ctx, g, tree, tip, between)
+	return tree, rest, err
 }
 
 // mergeTree merges tip into merged and gives the tree and each file it conflicts on. The runner's trees hold files as git cleans

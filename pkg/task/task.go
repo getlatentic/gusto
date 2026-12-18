@@ -231,10 +231,18 @@ func (d Dir) CreateOut(n string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	if err := removeAll(root, n); err != nil {
-		return nil, err
+	// A process of the agent's still writing into out/ may put the name back between the removal and the open, so the pair is tried
+	// again a few times.
+	for range 5 {
+		if err := removeAll(root, n); err != nil {
+			return nil, err
+		}
+		file, err := root.OpenFile(n, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if !errors.Is(err, fs.ErrExist) {
+			return file, err
+		}
 	}
-	return root.OpenFile(n, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	return nil, fmt.Errorf("%s keeps being made again", d.OutFile(n))
 }
 
 // WriteOut writes out/n afresh, as CreateOut makes it.
@@ -331,6 +339,10 @@ func (d Dir) writableOutRoot() (*os.Root, error) {
 	defer task.Close()
 	info, err := task.Lstat("out")
 	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := task.Mkdir("out", 0o755); err != nil {
+			return nil, err
+		}
 	case err != nil:
 		return nil, fmt.Errorf("%s is not a folder", d.Out())
 	case !info.IsDir():
