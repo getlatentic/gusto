@@ -44,11 +44,13 @@ type shownFolders struct {
 	Crumbs  []crumb       `json:"crumbs"`
 	Folders []shownFolder `json:"folders"`
 	Files   []shownFile   `json:"files"`
+	// FilesCut says the folder holds more files than are listed.
+	FilesCut bool `json:"filesCut"`
 	// Harness is what works in this place, when it is inside an agent's folder.
 	Harness string `json:"harness,omitempty"`
 }
 
-const filesShown = 60
+const filesShown = 1000
 
 // splitAt separates "id/some/path" into the agent and the path in its folder.
 func splitAt(at string) (id, dir string) {
@@ -63,6 +65,13 @@ func (s *Server) folderAgent(r *http.Request, id string) (instance.Instance, boo
 		return instance.Instance{}, false
 	}
 	return held, true
+}
+
+// ownFolderAgent is folderAgent for a place a person writes in or starts a chat in: not a room's folder, whose conversation and
+// files are its people's, and which is kept as it was once archived.
+func (s *Server) ownFolderAgent(r *http.Request, id string) (instance.Instance, bool) {
+	held, found := s.folderAgent(r, id)
+	return held, found && !held.Room
 }
 
 // agentFolderDir is the folder inside an agent's folder that a path names, resolved so that a link inside the folder cannot lead out of it.
@@ -142,6 +151,8 @@ func (s *Server) insideFolders(held instance.Instance, dir, here string) shownFo
 			shown.Folders = append(shown.Folders, shownFolder{Name: entry.Name(), At: path.Join(held.ID, dir, entry.Name()), Modified: info.ModTime().Unix()})
 		case entry.Type().IsRegular() && len(shown.Files) < filesShown:
 			shown.Files = append(shown.Files, shownFile{Name: entry.Name(), Size: info.Size(), Modified: info.ModTime().Unix()})
+		case entry.Type().IsRegular():
+			shown.FilesCut = true
 		}
 	}
 	sort.Slice(shown.Folders, func(a, b int) bool { return shown.Folders[a].Name < shown.Folders[b].Name })
@@ -174,7 +185,7 @@ func (s *Server) newChatFolder(w http.ResponseWriter, r *http.Request) {
 		s.newTopFolder(w, r, name)
 		return
 	}
-	if _, found := s.folderAgent(r, id); !found {
+	if _, found := s.ownFolderAgent(r, id); !found {
 		http.NotFound(w, r)
 		return
 	}
@@ -202,7 +213,7 @@ func (s *Server) newTopFolder(w http.ResponseWriter, r *http.Request, name strin
 // cloudFolderThread is the agent and the conversation a chat in a folder of the cloud computer goes to, on the model chosen.
 func (s *Server) cloudFolderThread(r *http.Request, at, model string) (instance.Instance, instance.Thread, string) {
 	id, dir := splitAt(at)
-	held, found := s.folderAgent(r, id)
+	held, found := s.ownFolderAgent(r, id)
 	if !found {
 		return held, instance.Thread{}, "that folder is not one of yours"
 	}

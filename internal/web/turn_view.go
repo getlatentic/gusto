@@ -19,7 +19,7 @@ type turnPatchView struct {
 // viewOf is copied out of the summary, so a view kept in the cache holds none of the summary's names past its own.
 func viewOf(shown patchSummary, left, mixed []string) turnPatchView {
 	view := turnPatchView{
-		Changed: slices.Clone(shown.Names[:min(len(shown.Names), mostListedNames)]), Previews: previewsOf(shown.Names, mostListedNames),
+		Changed: slices.Clone(shown.Names[:min(len(shown.Names), mostListedNames)]), Previews: previewsOf(slices.DeleteFunc(slices.Clone(shown.Names), func(name string) bool { return slices.Contains(shown.Deleted, name) }), mostListedNames),
 		Files: len(shown.Names), Added: shown.Added, Removed: shown.Removed, LeftOut: len(left), AlsoBrought: len(mixed),
 	}
 	listed := map[string]bool{}

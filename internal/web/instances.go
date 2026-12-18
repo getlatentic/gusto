@@ -176,6 +176,10 @@ func (s *Server) openThread(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
+	if held.Archived != 0 {
+		s.turnAway(w, r, "/instances/"+held.ID, "an archived room is kept as it was")
+		return
+	}
 	thread, err := s.instances.NewThread(held.ID, strings.TrimSpace(r.FormValue("title")))
 	if err != nil {
 		s.turnAway(w, r, "/instances/"+held.ID, err.Error())

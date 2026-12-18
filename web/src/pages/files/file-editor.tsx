@@ -12,14 +12,21 @@ export interface Opened {
 }
 
 // saveText sends what the person wrote, and gives why it was not saved when it was not.
-async function saveText(save: string, form: HTMLFormElement): Promise<string> {
+async function saveText(
+  save: string,
+  form: HTMLFormElement,
+  crlf: boolean
+): Promise<string> {
+  const body = new URLSearchParams(
+    new FormData(form) as unknown as Record<string, string>
+  )
+  // A text box holds its line ends as LF; a file written with CRLF is saved with CRLF, as it was.
+  if (crlf) body.set("text", (body.get("text") ?? "").replace(/\r?\n/g, "\r\n"))
   const answer = await fetch(withBase(save), {
     method: "POST",
     credentials: "same-origin",
     headers: { Accept: "application/json" },
-    body: new URLSearchParams(
-      new FormData(form) as unknown as Record<string, string>
-    ),
+    body,
   })
   if (answer.ok) return ""
   const said = (await answer.json().catch(() => ({}))) as { error?: string }
@@ -47,7 +54,11 @@ export function FileEditor({
     setSaving(true)
     setWhy("")
     try {
-      const refused = await saveText(save, event.currentTarget)
+      const refused = await saveText(
+        save,
+        event.currentTarget,
+        opened.text.includes("\r\n") && !/(^|[^\r])\n/.test(opened.text)
+      )
       if (refused) setWhy(refused)
       else onSaved()
     } catch (err) {

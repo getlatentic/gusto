@@ -77,7 +77,7 @@ export function dayFromISO(text: string | null): Date | undefined {
 // bytes is a file's size at a glance: 512 B, 12 KB, 3.4 MB.
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`
-  if (n < 1_048_576) return `${Math.round(n / 1024)} KB`
+  if (n < 1_048_576) return `${Math.min(1023, Math.round(n / 1024))} KB`
   return `${(n / 1_048_576).toFixed(1)} MB`
 }
 

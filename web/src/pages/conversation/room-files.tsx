@@ -143,7 +143,7 @@ export function RoomFiles({
       )}
       {data.Cut && (
         <p className="m-0 text-xs text-subtle">
-          Only the newest files are listed.
+          Only the first files, by name, are listed.
         </p>
       )}
       <a

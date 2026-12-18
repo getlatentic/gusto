@@ -457,6 +457,11 @@ function Contents({
             </span>
           </div>
         ))}
+        {shown.filesCut && (
+          <p className="m-0 px-4 py-3 text-center text-xs text-subtle">
+            Only the first {files.length} files, by name, are listed.
+          </p>
+        )}
         {folders.length + files.length === 0 && !state.making && (
           <p className="m-0 px-4 py-12 text-center text-sm text-subtle">
             {emptyWords(shown, state.filter)}

@@ -50,7 +50,8 @@ export function typingWords(names: string[]): string {
 
 export function sizeWords(bytes: number): string {
   if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(1)} MB`
-  if (bytes >= 1 << 10) return `${Math.round(bytes / (1 << 10))} KB`
+  if (bytes >= 1 << 10)
+    return `${Math.min(1023, Math.round(bytes / (1 << 10)))} KB`
   return bytes === 1 ? "1 byte" : `${bytes} bytes`
 }
 

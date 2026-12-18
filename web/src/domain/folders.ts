@@ -12,6 +12,7 @@ export interface ShownFolders {
   folders:
     { name: string; at: string; harness?: string; modified: number }[] | null
   files: { name: string; size: number; modified: number }[] | null
+  filesCut?: boolean
   harness?: string
 }
 
