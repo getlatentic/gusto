@@ -59,7 +59,7 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 func timelineOf(dir task.Dir) liveTurn {
 	said, cut := transcriptOf(dir)
 	ran, steps := ranByCounted(dir)
-	live := liveTurn{Items: []liveItem{}, Steps: steps, Cut: cut.dropped > 0 || steps > len(ran)}
+	live := liveTurn{Items: []liveItem{}, Steps: steps, Cut: leftOut(cut, steps, len(ran))}
 	placed := true
 	for _, each := range ran {
 		placed = placed && each.At != nil
@@ -97,6 +97,11 @@ func timelineOf(dir task.Dir) liveTurn {
 // from the transcript, since a step's place is a byte count into the transcript as it was written.
 func readable(piece string) string {
 	return strings.TrimSpace(strings.ToValidUTF8(piece, ""))
+}
+
+// leftOut is whether the start of a turn is not shown: some of the transcript, or some of the steps, were dropped.
+func leftOut(cut dropped, steps, shown int) bool {
+	return cut.dropped > 0 || steps > shown
 }
 
 // dropped is how many bytes of the start of the transcript were left out.
