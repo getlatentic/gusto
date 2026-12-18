@@ -134,7 +134,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 		return err
 	}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, bases: bases, merges: since.merges,
-		made: since.madeBeforePull, after: end.after})
+		made: since.madeBeforePull, replayed: since.replayed, after: end.after})
 	if err != nil {
 		return err
 	}
@@ -225,6 +225,8 @@ type sinceStart struct {
 	picked []string
 	// rebased is where each rebase began in the commits a pull moved the head onto, and the commit it moved the head onto.
 	rebased []rebaseStart
+	// replayed is each commit a rebase made by replaying one.
+	replayed map[string]bool
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
@@ -233,7 +235,7 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before S
 		return sinceStart{}, errors.New("an entry of the HEAD log says nothing of what moved the head")
 	}
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made, madeBeforePull: log.madeBeforePull,
-		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked, rebased: log.rebased}
+		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked, rebased: log.rebased, replayed: log.replayed}
 	fetchHeads := repo.fetchHeadSet()
 	for _, onto := range log.movedOnto {
 		if name, named := log.mergedFrom[onto]; named && repo.fetchedSource(name, fetchHeads) {

@@ -40,9 +40,10 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 	// A commit's change is looked at again from an earlier own commit at most once per commit on the whole, so what is read stays
 	// linear in the commits however they conflict.
 	retries := mostMadeCommits
+	replays := replaysOfBrought(ctx, g, parents, end)
 	for _, line := range lines {
 		// A merge's change is not one change; the commit the agent made to resolve a pull is not work a pull copied.
-		if fields := strings.Fields(line); len(fields) == 2 {
+		if fields := strings.Fields(line); len(fields) == 2 && !replays[fields[0]] {
 			if base, err = withCommitUndone(ctx, g, base, end.start, fields[0], parents, end.after, &retries); err != nil {
 				return "", err
 			}
@@ -205,4 +206,29 @@ func uniqueInOrder(names []string) []string {
 		}
 	}
 	return unique
+}
+
+// mostReplayChecks is how many times git is asked whether a commit of the agent's replays a brought one, over the whole turn.
+const mostReplayChecks = 256
+
+// replaysOfBrought is each commit a rebase made by replaying one, whose change is the same as that of a commit a tip took in: a commit
+// that was pulled and replayed is the pull's and not the agent's work. A turn with more commits and tips than can be asked about is
+// told of none.
+func replaysOfBrought(ctx context.Context, g turnGit, made map[string]string, end turnEnd) map[string]bool {
+	replays := map[string]bool{}
+	if len(end.replayed)*len(end.tips) > mostReplayChecks {
+		return replays
+	}
+	for commit := range made {
+		if !end.replayed[commit] {
+			continue
+		}
+		for _, tip := range end.tips {
+			lines, err := commitLines(ctx, g.env, nil, "rev-list", mostListed(), "--left-right", "--cherry-mark", commit+"..."+tip)
+			if err == nil && slices.Contains(lines, "="+commit) {
+				replays[commit] = true
+			}
+		}
+	}
+	return replays
 }

@@ -193,7 +193,7 @@ var kinds = map[byte]string{'+': addedLine, '-': removedLine, ' ': contextLine, 
 // context line whose leading space was stripped on the way, which some editors
 // and mail clients do.
 func classify(line string) diffLine {
-	if line == "" {
+	if line == "" || line == "\r" {
 		return diffLine{Kind: contextLine}
 	}
 	kind, known := kinds[line[0]]

@@ -45,6 +45,8 @@ type headLog struct {
 	rebased []rebaseStart
 	// madeSince is each commit the agent made in the log being read since the head last moved onto something else.
 	madeSince []string
+	// replayed is each commit a rebase made by replaying one.
+	replayed map[string]bool
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -53,7 +55,7 @@ type headLog struct {
 // repository that keeps its refs in a reftable keeps the log there too; it is listed borrowing the object directory objects, and
 // read by time.
 func (a agentRepo) headLogSince(ctx context.Context, before Start, objects string) headLog {
-	log := headLog{made: map[string]bool{}, mergedFrom: map[string]string{}}
+	log := headLog{made: map[string]bool{}, replayed: map[string]bool{}, mergedFrom: map[string]string{}}
 	if _, err := a.root.Lstat(filepath.FromSlash("logs/HEAD")); err != nil {
 		if text, ok := a.reftableLog(ctx, objects); ok {
 			log.read(text, before.At)
@@ -259,6 +261,9 @@ func (log *headLog) undoRebase() {
 // pull stopped at a conflict or with --no-commit, which took in its other parents as a merge that committed at once did.
 func (log *headLog) noteMade(commit, message string) {
 	log.made[commit] = true
+	if strings.HasPrefix(message, "rebase") {
+		log.replayed[commit] = true
+	}
 	if subject, found := strings.CutPrefix(message, "cherry-pick: "); found {
 		log.picked = append(log.picked, strings.Clone(subject))
 	}

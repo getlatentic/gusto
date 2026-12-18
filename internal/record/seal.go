@@ -115,6 +115,6 @@ func sealed(dir task.Dir) (signing.Signature, []byte, bool, error) {
 	if err != nil {
 		return signing.Signature{}, nil, false, err
 	}
-	manifest, err := os.ReadFile(dir.OutFile("manifest.json"))
+	manifest, err := dir.ReadOut("manifest.json", mostManifest)
 	return signature, manifest, err == nil, err
 }

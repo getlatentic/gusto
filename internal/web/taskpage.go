@@ -171,17 +171,22 @@ type hashedFile struct {
 	SHA256 string
 }
 
-// hashed pairs what is on disk with what the manifest says. No hash means the
-// manifest does not name the file: manifest.json, which cannot hash itself, and
-// anything that appeared after the run, which `gusto verify` reports.
+// mostHashed is how many files of a record the page lists with their fingerprints; the proof says how many there are.
+const mostHashed = 1000
+
+// hashed pairs what is on disk with what the manifest says, for the files the manifest names, at most mostHashed of them. A file it
+// does not name, as manifest.json, which cannot hash itself, or anything that appeared after the run, which `gusto verify` reports,
+// is not listed.
 func hashed(names []string, manifest *record.Manifest) []hashedFile {
 	claimed := map[string]string{}
 	for _, entry := range entriesOf(manifest) {
 		claimed[entry.Name] = entry.SHA256
 	}
-	files := make([]hashedFile, 0, len(names))
+	files := make([]hashedFile, 0, min(len(names), mostHashed))
 	for _, name := range names {
-		files = append(files, hashedFile{Name: name, SHA256: claimed[name]})
+		if sum := claimed[name]; sum != "" && len(files) < mostHashed {
+			files = append(files, hashedFile{Name: name, SHA256: sum})
+		}
 	}
 	return files
 }

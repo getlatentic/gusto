@@ -23,8 +23,10 @@ type turnEnd struct {
 	merges []string
 	// made is each commit the agent made this turn before a pull or merge, whose paths are the turn's even where what that brought
 	// holds the same change.
-	made  []string
-	after string
+	made []string
+	// replayed is each commit a rebase made by replaying one.
+	replayed map[string]bool
+	after    string
 	// start is the working folder as the turn found it, as a tree.
 	start string
 }

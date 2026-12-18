@@ -41,7 +41,9 @@ export function ConversationPage() {
   const loaded = usePageData<ConversationData>({
     pollingInterval: cached?.Starting ? 3_000 : 0,
   })
-  if (loaded.state === "failed") {
+  // A read that fails after the page was read keeps the page and its box on screen; only a page never read, or gone, is the error.
+  const page = loaded.state === "failed" ? cached : loaded.data
+  if (loaded.state === "failed" && (loaded.status === 404 || !page)) {
     return (
       <>
         <PageBar title="Conversation" />
@@ -53,8 +55,8 @@ export function ConversationPage() {
       </>
     )
   }
-  if (!loaded.data) return <PageBar title="Conversation" />
-  return <Conversation key={loaded.data.Path} page={loaded.data} />
+  if (!page) return <PageBar title="Conversation" />
+  return <Conversation key={page.Path} page={page} />
 }
 
 // wide is whether files open beside the conversation rather than in a page of their own.

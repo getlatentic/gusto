@@ -814,8 +814,11 @@ func (w *xmlWalk) closed() bool { return w.opened && w.depth == 0 }
 func (w *xmlWalk) unfinished() bool { return w.tooDeep || w.broken }
 
 func (w *xmlWalk) Token() (xml.Token, error) {
+	if w.closed() {
+		return nil, io.EOF
+	}
 	token, err := w.decoder.Token()
-	if err != nil && err != io.EOF && !w.closed() {
+	if err != nil && err != io.EOF {
 		w.broken = true
 	}
 	switch token.(type) {
