@@ -19,9 +19,11 @@ import (
 const (
 	// mostPartRead is the most that is read of one part of such a file, which is a zip and can be made to be a great deal larger than it is.
 	mostPartRead = 8 << 20
-	mostParts    = 600
-	mostRows     = 200
-	mostColumns  = 26
+	// mostOfficeRead is the most that is read of all the parts of one file together.
+	mostOfficeRead = 16 << 20
+	mostParts      = 600
+	mostRows       = 200
+	mostColumns    = 26
 	// mostOfficeText is how many bytes of words a page is given of one file, as a text file is cut at mostShown.
 	mostOfficeText = 2 * mostShown
 )
@@ -60,9 +62,10 @@ func readOffice(path, ext string) ([]officePart, bool) {
 	if !ok {
 		return nil, false
 	}
-	parts := map[string]*zip.File{}
+	left := int64(mostOfficeRead)
+	parts := map[string]partFile{}
 	for _, file := range archive.File {
-		parts[file.Name] = file
+		parts[file.Name] = partFile{File: file, left: &left}
 	}
 	switch ext {
 	case ".docx":
@@ -101,36 +104,50 @@ func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
 // officeLineCost is what a paragraph or a cell costs of the page beyond its words.
 const officeLineCost = 32
 
-func partReader(file *zip.File) io.ReadCloser {
-	if file == nil {
+func partReader(file partFile) io.ReadCloser {
+	if file.File == nil || *file.left <= 0 {
 		return nil
 	}
-	opened, err := file.Open()
+	opened, err := file.File.Open()
 	if err != nil {
 		return nil
 	}
 	return struct {
 		io.Reader
 		io.Closer
-	}{io.LimitReader(opened, mostPartRead), opened}
+	}{&countedReader{reader: io.LimitReader(opened, min(mostPartRead, *file.left)), left: file.left}, opened}
+}
+
+// partFile is a part of a document with how many more bytes may be read, across all of the document's parts.
+type partFile struct {
+	File *zip.File
+	left *int64
+}
+
+// countedReader takes what it reads from the bytes left to read of a document.
+type countedReader struct {
+	reader io.Reader
+	left   *int64
+}
+
+func (c *countedReader) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	*c.left -= int64(n)
+	return n, err
 }
 
 var headingStyle = regexp.MustCompile(`(?i)^(title|heading\s*([1-6]))$`)
 
 // docxParts is the paragraphs of a document, in order, with the ones styled as headings marked.
-func docxParts(parts map[string]*zip.File) ([]officePart, bool) {
-	file := parts["word/document.xml"]
-	if file == nil {
-		return nil, false
-	}
-	reader := partReader(file)
+func docxParts(parts map[string]partFile) ([]officePart, bool) {
+	reader := partReader(parts["word/document.xml"])
 	if reader == nil {
 		return nil, false
 	}
 	defer reader.Close()
 	var lines []officeLine
-	var text strings.Builder
-	heading, inText := 0, false
+	var open []*paragraph
+	inText := false
 	decoder := xml.NewDecoder(reader)
 	for {
 		token, err := decoder.Token()
@@ -141,46 +158,64 @@ func docxParts(parts map[string]*zip.File) ([]officePart, bool) {
 		case xml.StartElement:
 			switch element.Name.Local {
 			case "p":
-				text.Reset()
-				heading = 0
+				open = append(open, &paragraph{})
 			case "pStyle":
-				for _, attribute := range element.Attr {
-					if match := headingStyle.FindStringSubmatch(attribute.Value); match != nil {
-						heading = 1
-						if level, err := strconv.Atoi(match[2]); err == nil {
-							heading = level
-						}
-					}
+				if len(open) > 0 {
+					open[len(open)-1].styled(element)
 				}
 			case "t":
 				inText = true
-			case "tab":
-				text.WriteString("\t")
-			case "br":
-				text.WriteString("\n")
+			case "tab", "br":
+				if len(open) > 0 {
+					open[len(open)-1].text.WriteString(map[string]string{"tab": "\t", "br": "\n"}[element.Name.Local])
+				}
 			}
 		case xml.CharData:
-			if inText {
-				text.Write(element)
+			if inText && len(open) > 0 {
+				open[len(open)-1].text.Write(element)
 			}
 		case xml.EndElement:
-			switch element.Name.Local {
-			case "t":
-				inText = false
-			case "p":
-				if line := strings.TrimSpace(text.String()); line != "" {
-					lines = append(lines, officeLine{Text: line, Heading: heading})
-				}
+			inText = inText && element.Name.Local != "t"
+			if element.Name.Local == "p" && len(open) > 0 {
+				lines = open[len(open)-1].addTo(lines)
+				open = open[:len(open)-1]
 			}
 		}
 	}
 	return []officePart{{Lines: lines}}, len(lines) > 0
 }
 
+// paragraph is a paragraph of a document as it is read. A text box is a paragraph inside another, so those still being read are
+// kept as a stack, and the words before a box and after it stay in the one they are in.
+type paragraph struct {
+	text    strings.Builder
+	heading int
+}
+
+// styled notes the heading level a paragraph style names.
+func (p *paragraph) styled(element xml.StartElement) {
+	for _, attribute := range element.Attr {
+		if match := headingStyle.FindStringSubmatch(attribute.Value); match != nil {
+			p.heading = 1
+			if level, err := strconv.Atoi(match[2]); err == nil {
+				p.heading = level
+			}
+		}
+	}
+}
+
+// addTo adds the paragraph to the lines, when it has any words.
+func (p *paragraph) addTo(lines []officeLine) []officeLine {
+	if line := strings.TrimSpace(p.text.String()); line != "" {
+		return append(lines, officeLine{Text: line, Heading: p.heading})
+	}
+	return lines
+}
+
 var slideName = regexp.MustCompile(`^ppt/slides/slide(\d+)\.xml$`)
 
 // pptxParts is the text of each slide, the first line of it as the slide's title.
-func pptxParts(parts map[string]*zip.File) ([]officePart, bool) {
+func pptxParts(parts map[string]partFile) ([]officePart, bool) {
 	byNumber := map[int]string{}
 	var numbered []int
 	for name := range parts {
@@ -209,7 +244,7 @@ func pptxParts(parts map[string]*zip.File) ([]officePart, bool) {
 }
 
 // xlsxParts is the cells of each sheet as rows, the first rows and columns of it.
-func xlsxParts(parts map[string]*zip.File) ([]officePart, bool) {
+func xlsxParts(parts map[string]partFile) ([]officePart, bool) {
 	shared := sharedStrings(parts["xl/sharedStrings.xml"])
 	var names []string
 	for name := range parts {
@@ -238,44 +273,58 @@ func sheetNumber(name string) int {
 	return n
 }
 
-func sharedStrings(file *zip.File) []string {
-	if file == nil {
-		return nil
-	}
+func sharedStrings(file partFile) []string {
 	reader := partReader(file)
 	if reader == nil {
 		return nil
 	}
 	defer reader.Close()
 	var all []string
-	var text strings.Builder
-	inText := false
+	var words wordCollector
 	decoder := xml.NewDecoder(reader)
 	for {
 		token, err := decoder.Token()
 		if err != nil {
-			break
+			return all
 		}
 		switch element := token.(type) {
 		case xml.StartElement:
 			if element.Name.Local == "si" {
-				text.Reset()
+				words.text.Reset()
 			}
-			inText = element.Name.Local == "t"
+			words.start(element.Name.Local)
 		case xml.CharData:
-			if inText {
-				text.Write(element)
-			}
+			words.chars(element)
 		case xml.EndElement:
-			if element.Name.Local == "t" {
-				inText = false
-			}
+			words.end(element.Name.Local)
 			if element.Name.Local == "si" {
-				all = append(all, text.String())
+				all = append(all, words.text.String())
 			}
 		}
 	}
-	return all
+}
+
+// wordCollector gathers the words of the text elements of a part, leaving out a phonetic guide, which a spreadsheet keeps beside
+// the text it says how to read.
+type wordCollector struct {
+	text            strings.Builder
+	inText, inGuide bool
+}
+
+func (w *wordCollector) start(name string) {
+	w.inGuide = w.inGuide || name == "rPh"
+	w.inText = name == "t"
+}
+
+func (w *wordCollector) chars(data []byte) {
+	if w.inText && !w.inGuide {
+		w.text.Write(data)
+	}
+}
+
+func (w *wordCollector) end(name string) {
+	w.inText = w.inText && name != "t"
+	w.inGuide = w.inGuide && name != "rPh"
 }
 
 var cellColumn = regexp.MustCompile(`^[A-Z]+`)
@@ -353,8 +402,7 @@ func slideBytes(slide officePart) int {
 // slideOf is the paragraphs of one slide's XML, under the title "Slide n".
 func slideOf(reader io.Reader, n int) officePart {
 	slide := officePart{Title: "Slide " + strconv.Itoa(n)}
-	var text strings.Builder
-	inText := false
+	var words wordCollector
 	decoder := xml.NewDecoder(reader)
 	for {
 		token, err := decoder.Token()
@@ -363,18 +411,19 @@ func slideOf(reader io.Reader, n int) officePart {
 		}
 		switch element := token.(type) {
 		case xml.StartElement:
-			if element.Name.Local == "p" {
-				text.Reset()
+			switch element.Name.Local {
+			case "p":
+				words.text.Reset()
+			case "br":
+				words.text.WriteString("\n")
 			}
-			inText = element.Name.Local == "t"
+			words.start(element.Name.Local)
 		case xml.CharData:
-			if inText {
-				text.Write(element)
-			}
+			words.chars(element)
 		case xml.EndElement:
-			inText = inText && element.Name.Local != "t"
+			words.end(element.Name.Local)
 			if element.Name.Local == "p" {
-				slide.addParagraph(text.String())
+				slide.addParagraph(words.text.String())
 			}
 		}
 	}

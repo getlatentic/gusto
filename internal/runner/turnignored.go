@@ -89,13 +89,9 @@ func underRealFolders(g turnGit, paths []string) ([]string, error) {
 		return nil, err
 	}
 	defer root.Close()
-	real := map[string]bool{}
+	chain := newRealChain(root)
 	return slices.DeleteFunc(slices.Clone(paths), func(file string) bool {
-		folder := path.Dir(file)
-		if _, known := real[folder]; !known {
-			real[folder] = realFolders(root, folder)
-		}
-		return !g.readable(file) || !real[folder]
+		return !g.readable(file) || !chain.folders(path.Dir(file))
 	}), nil
 }
 

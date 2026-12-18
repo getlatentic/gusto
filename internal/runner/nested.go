@@ -93,7 +93,11 @@ func holdsRepository(dir task.Dir, path string) bool {
 		return false
 	}
 	defer root.Close()
-	return holdsRepositoryAt(root, path)
+	repo, ok := repositoryIn(root, path)
+	if ok {
+		repo.close()
+	}
+	return ok
 }
 
 // unstage takes gitlinks out of the runner's index, so `git add` takes what is in their folders now, if anything, as plain files.
@@ -142,11 +146,12 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 	defer root.Close()
 	var info bytes.Buffer
 	packedBudget := int64(mostNestedPackedBytes)
+	chain := newRealChain(root)
 	for _, path := range nested {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		head := nestedHead(ctx, root, path, &packedBudget)
+		head := nestedHead(ctx, root, path, &packedBudget, chain)
 		if len(head) != objectLen {
 			slog.Warn("a nested repository's commit cannot be read, so it is left as it was", "task", dir.Path(), "path", path)
 			head = ""
@@ -162,8 +167,11 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 
 // nestedHead is the commit a nested repository's HEAD names, read through root, so neither its .git nor the file naming where it is
 // kept can lead outside the working folder.
-func nestedHead(ctx context.Context, root *os.Root, path string, packedBudget *int64) string {
-	repo, ok := repositoryIn(root, path)
+func nestedHead(ctx context.Context, root *os.Root, path string, packedBudget *int64, chain *realChain) string {
+	if !chain.folders(path) {
+		return ""
+	}
+	repo, ok := repositoryAt(root, path)
 	if !ok {
 		return ""
 	}
@@ -179,6 +187,12 @@ func repositoryIn(root *os.Root, folder string) (agentRepo, bool) {
 	if !realFolders(root, folder) {
 		return agentRepo{}, false
 	}
+	return repositoryAt(root, folder)
+}
+
+// repositoryAt is repositoryIn for a folder already known to be reached through real folders, as one the scan came to by going down
+// into them is.
+func repositoryAt(root *os.Root, folder string) (agentRepo, bool) {
 	gitDir, ok := gitDirOf(root, folder)
 	if !ok {
 		return agentRepo{}, false
@@ -221,12 +235,35 @@ func gitDirOf(root *os.Root, folder string) (string, bool) {
 // realFolders says whether a slash-separated path and each folder above it inside root is a folder, not a link: a root follows links
 // inside it, and git refuses a path through one.
 func realFolders(root *os.Root, folder string) bool {
-	for at := folder; at != "." && at != "/"; at = pathpkg.Dir(at) {
-		if info, err := root.Lstat(filepath.FromSlash(at)); err != nil || !info.IsDir() {
-			return false
-		}
+	return newRealChain(root).folders(folder)
+}
+
+// realChain remembers which folders it has found real, so that folders that share the folders above them look at each of those once.
+type realChain struct {
+	root  *os.Root
+	known map[string]bool
+}
+
+func newRealChain(root *os.Root) *realChain {
+	return &realChain{root: root, known: map[string]bool{}}
+}
+
+// folders says whether a slash-separated path and each folder above it is a folder, not a link.
+func (c *realChain) folders(folder string) bool {
+	if folder == "." || folder == "/" || folder == "" {
+		return true
 	}
-	return true
+	if known, found := c.known[folder]; found {
+		return known
+	}
+	parent, _ := splitLast(folder)
+	real := c.folders(parent)
+	if real {
+		info, err := c.root.Lstat(filepath.FromSlash(folder))
+		real = err == nil && info.IsDir()
+	}
+	c.known[folder] = real
+	return real
 }
 
 // commonDir is where a linked worktree's commondir file says its repository is, as a path inside the working folder, or nothing.

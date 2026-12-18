@@ -63,7 +63,7 @@ type folderScanner struct {
 }
 
 // mostFolderDepth is how many folders deep the runner looks into the working folder; one below it is left out and named as unreadable.
-const mostFolderDepth = 128
+const mostFolderDepth = 64
 
 // stops says whether the scan does not go into a folder, and why when it is an error: the deadline has passed, or the folder is past
 // the depth the runner reads and is noted as unreadable. Such a folder is not a project's, and reading each folder through the root
@@ -347,9 +347,9 @@ func safeInRepository(root *os.Root, name string) bool {
 	return err == nil && (info.Mode().IsRegular() || info.IsDir())
 }
 
-// holdsRepositoryAt says whether a folder holds a repository git would stage as one, and not a .git it would pass over.
+// holdsRepositoryAt says, of a folder the scan went down into, whether it holds a repository git would stage as one, and not a .git it would pass over.
 func holdsRepositoryAt(root *os.Root, folder string) bool {
-	repo, ok := repositoryIn(root, folder)
+	repo, ok := repositoryAt(root, folder)
 	if ok {
 		repo.close()
 	}
