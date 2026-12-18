@@ -187,6 +187,9 @@ func hashed(names []string, manifest *record.Manifest) []hashedFile {
 }
 
 func listing(dir task.Dir) []string {
+	if info, err := os.Lstat(dir.Out()); err != nil || !info.IsDir() {
+		return nil
+	}
 	entries, err := os.ReadDir(dir.Out())
 	if err != nil {
 		return nil

@@ -454,12 +454,13 @@ type sheetReader struct {
 	kind            string
 	inValue, inline bool
 	cut, done       bool
+	skipping        bool
 }
 
 func (s *sheetReader) start(element xml.StartElement) {
 	switch element.Name.Local {
 	case "row":
-		s.row = nil
+		s.row, s.skipping = nil, false
 		s.padTo(element)
 	case "c":
 		s.kind, s.column = "", len(s.row)
@@ -487,7 +488,7 @@ func (s *sheetReader) padTo(row xml.StartElement) {
 		}
 		number, err := strconv.Atoi(attribute.Value)
 		if err != nil || number > mostRows {
-			s.cut, s.done = true, true
+			s.skipping = true
 			return
 		}
 		for len(s.rows)+1 < number {
@@ -498,6 +499,10 @@ func (s *sheetReader) padTo(row xml.StartElement) {
 
 func (s *sheetReader) chars(text string) {
 	if !s.inValue && !s.inline {
+		return
+	}
+	if s.skipping {
+		s.cut, s.done = true, true
 		return
 	}
 	if s.column >= mostColumns {
@@ -518,6 +523,9 @@ func (s *sheetReader) end(name string) {
 	case "t":
 		s.inline = false
 	case "row":
+		if s.skipping {
+			return
+		}
 		// A row with no cells is an empty list, as the page draws each row of the list it is sent.
 		s.rows = append(s.rows, append([]string{}, s.row...))
 	}
@@ -589,41 +597,59 @@ const mostEntryBytes = 4096
 // fewEntries says whether a zip file holds at most most entries, as the record at its end says, before its directory is read into
 // memory: a file that says it holds more, in the larger form or the smaller, is not read.
 func fewEntries(file io.ReaderAt, size int64, most int) bool {
-	const endRecord, longest = 22, 22 + 65535
+	const longest = 22 + 65535
 	tail := make([]byte, min(size, longest))
 	if _, err := file.ReadAt(tail, size-int64(len(tail))); err != nil && err != io.EOF {
 		return false
 	}
-	at := bytes.LastIndex(tail, []byte("PK\x05\x06"))
-	if at < 0 || at+endRecord > len(tail) {
+	at := endRecordIn(tail)
+	if at < 0 {
 		return false
 	}
 	end, ok := endOf(file, size, tail, at)
-	// The reader takes entries from the directory until one is not an entry, whatever the count says, so the directory is to end
-	// where the record starts and to be no larger than the entries it is said to hold could be; and what lies from the offset to the
-	// record is bounded too. Data before the zip adds a little to it.
+	// The reader takes entries from the directory until one is not an entry, whatever the count says. It starts the directory a size
+	// before the end record, or at the offset when an entry is there; from either start the entries are counted by their headers,
+	// which makes no entry of each, and a run that goes on past what is read is refused.
 	room := int64(most) * mostEntryBytes
-	return ok && end.count <= int64(most) && end.size <= room && end.offset <= end.at && end.at-end.offset <= room &&
-		entriesWithin(file, end, most)
+	return ok && end.count <= int64(most) && end.size <= room && end.offset <= end.at && end.at >= end.size &&
+		entriesWithin(file, end.at-end.size, end.at, most) && entriesWithin(file, end.offset, end.at, most)
 }
 
-// entriesWithin is whether the directory, which the reader takes to start its size before the end record, holds at most most entries
-// by their own headers, which are counted without making an entry of each: the smallest entry is far smaller than the room it is allowed.
-func entriesWithin(file io.ReaderAt, end largeEnd, most int) bool {
+// endRecordIn is where the end record of a zip is in its tail, found as the reader finds it: the last signature at least a record
+// from the end whose comment length fits what follows it; -1 for none.
+func endRecordIn(tail []byte) int {
+	const endRecord = 22
+	for at := len(tail) - endRecord; at >= 0; at-- {
+		if string(tail[at:at+4]) == "PK\x05\x06" && at+endRecord+int(binary.LittleEndian.Uint16(tail[at+20:])) <= len(tail) {
+			return at
+		}
+	}
+	return -1
+}
+
+// entriesWithin is whether the directory entries that run from a start to the end record are at most most, counted by their own
+// headers. At most the room for most entries is read; a run of entries that goes on past it is refused.
+func entriesWithin(file io.ReaderAt, from, until int64, most int) bool {
 	const header, signature = 46, "PK\x01\x02"
-	directory := make([]byte, end.size)
-	if _, err := file.ReadAt(directory, end.at-end.size); err != nil && err != io.EOF {
+	room := int64(most) * mostEntryBytes
+	window := min(until-from, room)
+	if from < 0 || window < 0 {
 		return false
 	}
-	entries := 0
-	for at := 0; at+header <= len(directory) && string(directory[at:at+4]) == signature; entries++ {
-		if entries == most {
+	directory := make([]byte, window)
+	if _, err := file.ReadAt(directory, from); err != nil && err != io.EOF {
+		return false
+	}
+	entries, at := 0, 0
+	for at+header <= len(directory) && string(directory[at:at+4]) == signature {
+		if entries++; entries > most {
 			return false
 		}
 		at += header + int(binary.LittleEndian.Uint16(directory[at+28:])) + int(binary.LittleEndian.Uint16(directory[at+30:])) +
 			int(binary.LittleEndian.Uint16(directory[at+32:]))
 	}
-	return true
+	truncated := window < until-from
+	return !truncated || at < len(directory)
 }
 
 // endOf is what the end record at tail[at:] says, or what the larger record a locator before it names says. It fails for a file that

@@ -203,7 +203,7 @@ func shownAsPage(path string) bool {
 // recordFileData is one of a run's files as the viewer draws it: as text, whatever it is, under the record it is part of.
 func (s *Server) recordFileData(r *http.Request) (map[string]any, error) {
 	record, dir, name, found := s.recordFileAsked(r)
-	if !found || !shownAsPage(dir.OutFile(name)) {
+	if !found || !dir.PlainOut(name) || !shownAsPage(dir.OutFile(name)) {
 		return nil, failed{http.StatusNotFound, "there is no such file"}
 	}
 	path, err := filepath.EvalSymlinks(dir.OutFile(name))
