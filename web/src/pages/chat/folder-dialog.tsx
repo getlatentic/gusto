@@ -119,7 +119,10 @@ function Browser({
       })
   }
   // make makes a folder here, then reads this place and the projects again, with the new folder chosen.
+  const making = useRef(false)
   const make = async (name: string) => {
+    if (making.current) return
+    making.current = true
     const form = new FormData()
     form.set("at", state.at)
     form.set("name", name)
@@ -141,6 +144,8 @@ function Browser({
           (err instanceof Error && err.message) ||
           "That folder could not be made.",
       })
+    } finally {
+      making.current = false
     }
   }
   const shown = here.shown

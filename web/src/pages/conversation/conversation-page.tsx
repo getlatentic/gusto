@@ -44,7 +44,10 @@ export function ConversationPage() {
   // What is on screen is the page of this address: read, or still held while it is read again or the read failed. A page of another
   // address is not shown under this one. Only a page never read, or gone, is the error.
   const page = loaded.state === "ready" ? loaded.data : cached
-  if (loaded.state === "failed" && (loaded.status === 404 || !page)) {
+  if (
+    loaded.state === "failed" &&
+    ([401, 403, 404].includes(loaded.status) || !page)
+  ) {
     return (
       <>
         <PageBar title="Conversation" />

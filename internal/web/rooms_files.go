@@ -229,6 +229,10 @@ func freePath(root, name string) (string, error) {
 		}
 		full, err := folderPath(root, candidate)
 		if err != nil {
+			// A link at the name is a name that is taken.
+			if _, linked := os.Lstat(filepath.Join(root, candidate)); linked == nil && errors.Is(err, errPath) {
+				continue
+			}
 			return "", err
 		}
 		if _, err := os.Lstat(full); os.IsNotExist(err) {

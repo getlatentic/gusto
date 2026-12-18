@@ -225,6 +225,8 @@ func (log *headLog) entry(commit, message string) {
 	case strings.HasPrefix(message, "checkout: moving from") && slices.Contains(log.movedOnto, commit):
 		// Going back to a commit a pull moved the head onto takes nothing from before that pull to after it: what the agent made on
 		// another branch since stays where it was made.
+	case message == "reset: moving to HEAD":
+		// A reset to where the head is, as a stash does, moves nothing.
 	default:
 		// Any other move of the head, as a reset or a rebase onto what a fetch brought, takes the work made so far to before it.
 		log.settleMade()

@@ -56,10 +56,8 @@ describe("review 51: the conversation page", () => {
   // The person comes back to the window and the conversation is read again; the read fails. The old page stays, and nothing on
   // it says that it could not be refreshed, so it may be shown for as long as the server stays down (or the person's access was
   // taken away: a 403 keeps the page of a room they may no longer see) as if it were current.
-  it.each([
-    [503, "busy"],
-    [403, "not yours"],
-  ])(
+  // A 403 is the server saying no, and the page is then not kept: see review 54.
+  it.each([[503, "busy"]])(
     "says when the conversation could not be read again (%i)",
     async (status, words) => {
       const page = conversationOf()

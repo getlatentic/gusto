@@ -2,7 +2,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { Navigate } from "react-router"
 
 import { AppLink } from "@/components/app-link"
-import { Loading } from "@/components/controls"
+import { Loading, StaleNote } from "@/components/controls"
 import { PageBar, PageBody } from "@/components/page"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { dataOf, usePageData, useRefreshPage } from "@/lib/api"
@@ -36,7 +36,12 @@ export function TaskPage() {
       </>
     )
   }
-  return <TaskRun key={page.Job.ID} page={page} />
+  return (
+    <>
+      <StaleNote loaded={loaded} />
+      <TaskRun key={page.Job.ID} page={page} />
+    </>
+  )
 }
 
 function TaskRun({ page }: { page: TaskData }) {

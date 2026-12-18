@@ -22,8 +22,11 @@ export function useWatch(
   useEffect(() => {
     if (!live) return
     const stream = new EventSource(withBase(`/watch/${encodeURIComponent(id)}`))
-    // A stream starts the task's words from their beginning, so the first line it gives starts what is shown.
+    // A stream starts the task's words from their beginning, each time it connects, so the first line it gives starts what is shown.
     let first = true
+    stream.onopen = () => {
+      first = true
+    }
     stream.onmessage = (event: MessageEvent<string>) => {
       const from = first
       first = false

@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { useLocation } from "react-router"
 
@@ -55,6 +55,12 @@ export function FormSelect({
   const refusedNow = new URLSearchParams(place.search).has("refused")
   const chosen =
     picked && (picked.at === place.key || !refusedNow) ? picked.to : value
+  useEffect(() => {
+    const form = trigger.current?.closest("form")
+    const forget = () => setPicked(null)
+    form?.addEventListener("sendfailed", forget)
+    return () => form?.removeEventListener("sendfailed", forget)
+  }, [])
   const choose = (next: unknown) => {
     // The form's field holds the choice once it is drawn with it, and only then is the form sent.
     flushSync(() => setPicked({ to: String(next ?? ""), at: place.key }))
