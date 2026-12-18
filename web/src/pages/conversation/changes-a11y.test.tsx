@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router"
 import { describe, expect, it } from "vitest"
 
 import { ChangesLink } from "@/pages/conversation/changes-link"
@@ -61,20 +62,22 @@ describe("the changes, read aloud,", () => {
   // The link's parts are read as one run of text: "−0" and "1 more file" must not run together as "−01 more file".
   it("the changes link reads its counts apart", () => {
     render(
-      <ChangesLink
-        changes={{
-          Href: href,
-          Files: 0,
-          Added: 0,
-          Removed: 0,
-          LeftOut: 1,
-          AlsoBrought: 0,
-          Unrecorded: 0,
-          UnrecordedAll: false,
-        }}
-        said="pull"
-        onOpen={() => false}
-      />
+      <MemoryRouter>
+        <ChangesLink
+          changes={{
+            Href: href,
+            Files: 0,
+            Added: 0,
+            Removed: 0,
+            LeftOut: 1,
+            AlsoBrought: 0,
+            Unrecorded: 0,
+            UnrecordedAll: false,
+          }}
+          said="pull"
+          onOpen={() => false}
+        />
+      </MemoryRouter>
     )
     expect(screen.queryByRole("link", { name: /−01 more/ })).toBeNull()
   })

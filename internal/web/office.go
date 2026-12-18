@@ -64,20 +64,27 @@ func readOffice(path, ext string) ([]officePart, bool) {
 	if !ok {
 		return nil, false
 	}
-	left := int64(mostOfficeRead)
+	left, cut := int64(mostOfficeRead), false
 	parts := map[string]partFile{}
 	for _, file := range archive.File {
-		parts[file.Name] = partFile{File: file, left: &left}
+		parts[file.Name] = partFile{File: file, left: &left, cut: &cut}
 	}
+	var read []officePart
+	var fine bool
 	switch ext {
 	case ".docx":
-		return withinOfficeText(docxParts(parts))
+		read, fine = docxParts(parts)
 	case ".pptx":
-		return withinOfficeText(pptxParts(parts))
+		read, fine = pptxParts(parts)
 	case ".xlsx":
-		return withinOfficeText(xlsxParts(parts))
+		read, fine = xlsxParts(parts)
+	default:
+		return nil, false
 	}
-	return nil, false
+	if cut && len(read) > 0 {
+		read[len(read)-1].Cut = true
+	}
+	return withinOfficeText(read, fine)
 }
 
 // withinOfficeText keeps the paragraphs and rows of the parts until what the page is given reaches mostOfficeText, and drops the rest.
@@ -107,33 +114,57 @@ func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
 const officeLineCost = 32
 
 func partReader(file partFile) io.ReadCloser {
-	if file.File == nil || *file.left <= 0 {
+	if file.File == nil {
+		return nil
+	}
+	if *file.left <= 0 {
+		*file.cut = true
 		return nil
 	}
 	opened, err := file.File.Open()
 	if err != nil {
 		return nil
 	}
+	reader := &countedReader{reader: opened, limit: min(mostPartRead, *file.left), left: file.left, cut: file.cut}
 	return struct {
 		io.Reader
 		io.Closer
-	}{&countedReader{reader: io.LimitReader(opened, min(mostPartRead, *file.left)), left: file.left}, opened}
+	}{reader, opened}
 }
 
-// partFile is a part of a document with how many more bytes may be read, across all of the document's parts.
+// partFile is a part of a document with how many more bytes may be read, across all of the document's parts, and whether any
+// of the document was left unread.
 type partFile struct {
 	File *zip.File
 	left *int64
+	cut  *bool
 }
 
-// countedReader takes what it reads from the bytes left to read of a document.
+// noteCut notes that some of the document was not read.
+func (f partFile) noteCut() { *f.cut = true }
+
+// countedReader reads up to its limit of a part, takes what it reads from the bytes left to read of a document, and notes when the
+// part had more.
 type countedReader struct {
 	reader io.Reader
+	limit  int64
 	left   *int64
+	cut    *bool
 }
 
 func (c *countedReader) Read(p []byte) (int, error) {
+	if c.limit <= 0 {
+		var one [1]byte
+		if n, _ := c.reader.Read(one[:]); n > 0 {
+			*c.cut = true
+		}
+		return 0, io.EOF
+	}
+	if int64(len(p)) > c.limit {
+		p = p[:c.limit]
+	}
 	n, err := c.reader.Read(p)
+	c.limit -= int64(n)
 	*c.left -= int64(n)
 	return n, err
 }
@@ -147,9 +178,7 @@ func docxParts(parts map[string]partFile) ([]officePart, bool) {
 		return nil, false
 	}
 	defer reader.Close()
-	var lines []officeLine
-	var open []*paragraph
-	inText := false
+	var doc docxReader
 	decoder := xml.NewDecoder(reader)
 	for {
 		token, err := decoder.Token()
@@ -158,33 +187,66 @@ func docxParts(parts map[string]partFile) ([]officePart, bool) {
 		}
 		switch element := token.(type) {
 		case xml.StartElement:
-			switch element.Name.Local {
-			case "p":
-				open = append(open, &paragraph{})
-			case "pStyle":
-				if len(open) > 0 {
-					open[len(open)-1].styled(element)
-				}
-			case "t":
-				inText = true
-			case "tab", "br":
-				if len(open) > 0 {
-					open[len(open)-1].text.WriteString(map[string]string{"tab": "\t", "br": "\n"}[element.Name.Local])
-				}
-			}
+			doc.start(element)
 		case xml.CharData:
-			if inText && len(open) > 0 {
-				open[len(open)-1].text.Write(element)
+			if doc.inText && len(doc.open) > 0 {
+				doc.top().text.Write(element)
 			}
 		case xml.EndElement:
-			inText = inText && element.Name.Local != "t"
-			if element.Name.Local == "p" && len(open) > 0 {
-				lines = open[len(open)-1].addTo(lines)
-				open = open[:len(open)-1]
-			}
+			doc.end(element.Name.Local)
 		}
 	}
-	return []officePart{{Lines: lines}}, len(lines) > 0
+	return []officePart{{Lines: doc.lines}}, len(doc.lines) > 0
+}
+
+// docxReader is where the reading of a document is: the lines so far, the paragraphs still open, and whether it is in words.
+type docxReader struct {
+	lines    []officeLine
+	open     []*paragraph
+	inText   bool
+	inChange bool
+}
+
+func (d *docxReader) top() *paragraph { return d.open[len(d.open)-1] }
+
+func (d *docxReader) start(element xml.StartElement) {
+	switch element.Name.Local {
+	case "p":
+		d.open = append(d.open, &paragraph{})
+	case "pPrChange":
+		d.inChange = true
+	case "pStyle":
+		// Inside a tracked change the style is the one the paragraph had before, not the one it has.
+		if len(d.open) > 0 && !d.inChange {
+			d.top().styled(element)
+		}
+	case "t":
+		d.inText = true
+	case "tab":
+		d.write("\t")
+	case "br":
+		d.write("\n")
+	}
+}
+
+func (d *docxReader) write(text string) {
+	if len(d.open) > 0 {
+		d.top().text.WriteString(text)
+	}
+}
+
+func (d *docxReader) end(name string) {
+	switch name {
+	case "t":
+		d.inText = false
+	case "pPrChange":
+		d.inChange = false
+	case "p":
+		if len(d.open) > 0 {
+			d.lines = d.top().addTo(d.lines)
+			d.open = d.open[:len(d.open)-1]
+		}
+	}
 }
 
 // paragraph is a paragraph of a document as it is read. A text box is a paragraph inside another, so those still being read are
@@ -239,6 +301,7 @@ func pptxParts(parts map[string]partFile) ([]officePart, bool) {
 		reader.Close()
 		slides = append(slides, slide)
 		if kept += slideBytes(slide); kept > mostOfficeText {
+			parts[byNumber[n]].noteCut()
 			break
 		}
 	}
@@ -262,7 +325,7 @@ func xlsxParts(parts map[string]partFile) ([]officePart, bool) {
 			continue
 		}
 		sheet := officePart{Title: "Sheet " + strconv.Itoa(sheetNumber(name))}
-		sheet.Rows = sheetRows(reader, shared)
+		sheet.Rows, sheet.Cut = sheetRows(reader, shared)
 		reader.Close()
 		sheets = append(sheets, sheet)
 	}
@@ -340,56 +403,95 @@ func columnNumber(reference string) int {
 	return n - 1
 }
 
-func sheetRows(reader io.Reader, shared []string) [][]string {
-	var rows [][]string
-	var row []string
-	column, kind := 0, ""
-	inValue, inline := false, false
+func sheetRows(reader io.Reader, shared []string) ([][]string, bool) {
+	sheet := sheetReader{shared: shared}
 	decoder := xml.NewDecoder(reader)
-	for len(rows) < mostRows {
+	for len(sheet.rows) < mostRows {
 		token, err := decoder.Token()
 		if err != nil {
 			break
 		}
 		switch element := token.(type) {
 		case xml.StartElement:
-			switch element.Name.Local {
-			case "row":
-				row = nil
-			case "c":
-				kind, column = "", len(row)
-				for _, attribute := range element.Attr {
-					switch attribute.Name.Local {
-					case "t":
-						kind = attribute.Value
-					case "r":
-						column = columnNumber(attribute.Value)
-					}
-				}
-			case "v":
-				inValue = true
-			case "t":
-				inline = kind == "inlineStr"
-			}
+			sheet.start(element)
 		case xml.CharData:
-			if (inValue || inline) && column >= 0 && column < mostColumns {
-				for len(row) <= column {
-					row = append(row, "")
-				}
-				row[column] += cellText(string(element), kind, shared)
-			}
+			sheet.chars(string(element))
 		case xml.EndElement:
-			switch element.Name.Local {
-			case "v":
-				inValue = false
-			case "t":
-				inline = false
-			case "row":
-				rows = append(rows, row)
-			}
+			sheet.end(element.Name.Local)
 		}
 	}
-	return rows
+	return sheet.rows, sheet.cut || len(sheet.rows) == mostRows && moreRows(decoder)
+}
+
+// sheetReader is where the reading of a sheet is: the rows so far, the row and cell it is in, and whether cells were left out.
+type sheetReader struct {
+	shared          []string
+	rows            [][]string
+	row             []string
+	column          int
+	kind            string
+	inValue, inline bool
+	cut             bool
+}
+
+func (s *sheetReader) start(element xml.StartElement) {
+	switch element.Name.Local {
+	case "row":
+		s.row = nil
+	case "c":
+		s.kind, s.column = "", len(s.row)
+		for _, attribute := range element.Attr {
+			switch attribute.Name.Local {
+			case "t":
+				s.kind = attribute.Value
+			case "r":
+				s.column = columnNumber(attribute.Value)
+			}
+		}
+	case "v":
+		s.inValue = true
+	case "t":
+		s.inline = s.kind == "inlineStr"
+	}
+}
+
+func (s *sheetReader) chars(text string) {
+	if !s.inValue && !s.inline {
+		return
+	}
+	if s.column >= mostColumns {
+		s.cut = true
+	}
+	if s.column >= 0 && s.column < mostColumns {
+		for len(s.row) <= s.column {
+			s.row = append(s.row, "")
+		}
+		s.row[s.column] += cellText(text, s.kind, s.shared)
+	}
+}
+
+func (s *sheetReader) end(name string) {
+	switch name {
+	case "v":
+		s.inValue = false
+	case "t":
+		s.inline = false
+	case "row":
+		s.rows = append(s.rows, s.row)
+	}
+}
+
+// moreRows says whether the sheet has a row after those read.
+func moreRows(decoder *xml.Decoder) bool {
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		if element, ok := token.(xml.StartElement); ok && element.Name.Local == "row" {
+			return true
+		}
+	}
 }
 
 // slideBytes is how many bytes of words a slide holds, with what each paragraph costs.

@@ -1,4 +1,5 @@
 import { GitCompareArrowsIcon } from "lucide-react"
+import { useNavigate } from "react-router"
 
 import { withBase } from "@/lib/base"
 import { plural } from "@/lib/format"
@@ -15,13 +16,23 @@ export function ChangesLink({
   said: string
   onOpen: (href: string, name: string) => boolean
 }) {
+  const navigate = useNavigate()
   return (
     <a
       href={withBase(changes.Href)}
       data-testid="turn-changes-link"
       className="col-start-2 mt-2 inline-flex w-fit items-center gap-2 text-xs text-muted-foreground no-underline hover:text-foreground [&>svg]:size-4"
       onClick={(event) => {
-        if (onOpen(changes.Href, `Changes: ${said}`)) event.preventDefault()
+        // Where it is not opened beside the conversation it is a page of the app, which keeps what the box holds.
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.button !== 0
+        )
+          return
+        event.preventDefault()
+        if (!onOpen(changes.Href, `Changes: ${said}`)) navigate(changes.Href)
       }}
     >
       <GitCompareArrowsIcon aria-hidden="true" />

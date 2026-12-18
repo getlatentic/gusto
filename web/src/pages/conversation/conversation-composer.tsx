@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -60,7 +61,16 @@ export function ConversationComposer({
   // While a reply is written, Send queues the message for when it ends, and Steer takes it up now.
   const replying = !room && page.Waiting
   const refresh = useRefreshAll()
-  // sent clears what was sent, and keeps what the person typed after pressing Send while it was on its way.
+  // here is the conversation the box is in now, so that a send that lands after the person left it does not take them back.
+  const here = useRef({ path: page.Path, mounted: true })
+  useEffect(() => {
+    const now = here.current
+    now.path = page.Path
+    now.mounted = true
+    return () => {
+      now.mounted = false
+    }
+  }, [page.Path])
   const sent = (said: string, files: File[]) => {
     setText((now) => afterSent(now, said))
     setAttached((now) => now.filter((file) => !files.includes(file)))
@@ -70,6 +80,7 @@ export function ConversationComposer({
     event.preventDefault()
     if (sending || (!text.trim() && attached.length === 0)) return
     const said = text
+    const sentFrom = page.Path
     const files = attached
     setSending(true)
     try {
@@ -85,7 +96,12 @@ export function ConversationComposer({
         sent(said, files)
         refresh()
         // A note from an earlier send rides in the address; landing on the page without it drops the note.
-        if (landed && (landed.split("#")[0] !== page.Path || search !== ""))
+        if (
+          landed &&
+          here.current.mounted &&
+          here.current.path === sentFrom &&
+          (landed.split("#")[0] !== page.Path || search !== "")
+        )
           navigate(landed)
       }
     } catch (err) {

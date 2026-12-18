@@ -101,8 +101,8 @@ func (a agentRepo) branchLogs() []string {
 	var logs []string
 	folders := []string{"logs/refs/heads"}
 	for listed := 0; len(folders) > 0 && len(logs) < mostBranchLogs && listed < mostBranchLogFolders; listed++ {
-		folder := folders[0]
-		folders = folders[1:]
+		folder := folders[len(folders)-1]
+		folders = folders[:len(folders)-1]
 		for _, entry := range a.listFolder(folder, mostBranchLogs) {
 			name := path.Join(folder, entry.Name())
 			if entry.IsDir() {
