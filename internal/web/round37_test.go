@@ -13,7 +13,7 @@ func officeFill(t *testing.T, name string, parts map[string]string) viewedFile {
 	path := filepath.Join(t.TempDir(), name)
 	zipOf(t, path, parts)
 	file := viewedFile{Name: name, Kind: kindOffice}
-	(&Server{}).fill(&file, path, 1<<20)
+	(&Server{}).fill(&file, resolvedPath(t, path), 1<<20)
 	return file
 }
 

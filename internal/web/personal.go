@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -159,7 +158,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.OpenFile(resolved, os.O_RDONLY|noBlock, 0)
+	file, err := openInside(resolved)
 	if err != nil {
 		http.NotFound(w, r)
 		return

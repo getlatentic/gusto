@@ -188,7 +188,11 @@ func shownAsPage(path string) bool {
 	if err != nil || info.IsDir() {
 		return false
 	}
-	head, _ := readSome(path, 8<<10)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	head, _ := readSome(resolved, 8<<10)
 	switch kindOf(filepath.Base(path), head) {
 	case kindText, kindMarkdown, kindTable, kindHTML:
 		return true

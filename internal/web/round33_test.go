@@ -69,7 +69,7 @@ func TestOfficeViewerCutsWhatItReadsToWhatAPageDraws(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "big.docx")
 	body := `<w:document xmlns:w="w"><w:body>` + strings.Repeat(`<w:p><w:t>x</w:t></w:p>`, 300000) + `</w:body></w:document>`
 	zipOf(t, path, map[string]string{"word/document.xml": body})
-	parts, ok := readOffice(path, ".docx")
+	parts, ok := readOffice(resolvedPath(t, path), ".docx")
 	if !ok {
 		t.Fatal("not read")
 	}

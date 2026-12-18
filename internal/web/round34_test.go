@@ -44,7 +44,7 @@ func TestOfficeReaderSurvivesOddCells(t *testing.T) {
 					t.Fatalf("readOffice panicked: %v", got)
 				}
 			}()
-			readOffice(writeXlsx(t, cell), ".xlsx")
+			readOffice(resolvedPath(t, writeXlsx(t, cell)), ".xlsx")
 		})
 	}
 }
@@ -107,7 +107,7 @@ func TestOfficeReaderDoesNotLoadAHugeDirectory(t *testing.T) {
 	out.Close()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	if _, ok := readOffice(path, ".docx"); ok {
+	if _, ok := readOffice(resolvedPath(t, path), ".docx"); ok {
 		t.Fatal("read as a document")
 	}
 	runtime.ReadMemStats(&after)
@@ -134,5 +134,5 @@ func TestOfficeReaderSurvivesASlideNamedWithALeadingZero(t *testing.T) {
 			t.Fatalf("readOffice panicked: %v", got)
 		}
 	}()
-	readOffice(path, ".pptx")
+	readOffice(resolvedPath(t, path), ".pptx")
 }

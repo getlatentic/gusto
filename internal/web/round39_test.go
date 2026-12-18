@@ -31,7 +31,7 @@ func TestDocxTextBoxFallbackNotRepeated(t *testing.T) {
 	const w = `xmlns:w="w" xmlns:mc="mc"`
 	body := `<w:document ` + w + `><w:body><w:p><w:r><mc:AlternateContent><mc:Choice><w:txbxContent><w:p><w:r><w:t>Boxed words</w:t></w:r></w:p></w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent><w:p><w:r><w:t>Boxed words</w:t></w:r></w:p></w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>`
 	path := review39Zip(t, "a.docx", map[string]string{"word/document.xml": body})
-	parts, ok := readOffice(path, ".docx")
+	parts, ok := readOffice(resolvedPath(t, path), ".docx")
 	if !ok {
 		t.Fatal("not read")
 	}
@@ -53,7 +53,7 @@ func TestDocxDeepNestingMemory(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	readOffice(path, ".docx")
+	readOffice(resolvedPath(t, path), ".docx")
 	runtime.ReadMemStats(&after)
 	got := (after.TotalAlloc - before.TotalAlloc) >> 20
 	if got > 100 {
@@ -70,7 +70,7 @@ func TestPptxSlidesNumberedAlikeAreBothRead(t *testing.T) {
 		"ppt/slides/slide1.xml":  slide("first"),
 		"ppt/slides/slide01.xml": slide("second"),
 	})
-	parts, ok := readOffice(path, ".pptx")
+	parts, ok := readOffice(resolvedPath(t, path), ".pptx")
 	if !ok {
 		t.Fatal("not read")
 	}

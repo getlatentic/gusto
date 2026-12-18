@@ -14,7 +14,7 @@ func TestEmptySheetRowIsNotNull(t *testing.T) {
 	zipOf(t, path, map[string]string{
 		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2"/><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`,
 	})
-	parts, ok := readOffice(path, ".xlsx")
+	parts, ok := readOffice(resolvedPath(t, path), ".xlsx")
 	if !ok {
 		t.Fatal("not read")
 	}

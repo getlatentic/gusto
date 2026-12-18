@@ -56,7 +56,7 @@ func archiveOf(file *os.File) (*zip.Reader, bool) {
 
 // readOffice reads a .docx, .pptx or .xlsx. It says nothing for a file it cannot read as one.
 func readOffice(path, ext string) ([]officePart, bool) {
-	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
+	file, err := openInside(path)
 	if err != nil {
 		return nil, false
 	}
@@ -483,7 +483,11 @@ func (s *sheetReader) start(element xml.StartElement) {
 func (s *sheetReader) padTo(row xml.StartElement) {
 	for _, attribute := range row.Attr {
 		if number, err := strconv.Atoi(attribute.Value); err == nil && attribute.Name.Local == "r" {
-			for len(s.rows)+1 < number && len(s.rows) < mostRows {
+			if number > mostRows {
+				s.cut = true
+				continue
+			}
+			for len(s.rows)+1 < number {
 				s.rows = append(s.rows, []string{})
 			}
 		}
@@ -592,19 +596,45 @@ func fewEntries(file io.ReaderAt, size int64, most int) bool {
 	if at < 0 || at+endRecord > len(tail) {
 		return false
 	}
-	entries := int(binary.LittleEndian.Uint16(tail[at+10:]))
-	// 0xFFFF says the count is in the larger record, which is more than a document holds.
-	if entries == 0xFFFF || entries > most {
-		return false
-	}
+	end, ok := endOf(file, size, tail, at)
 	// The reader takes entries from the directory until one is not an entry, whatever the count says, so the directory is to end
-	// where this record starts and to be no larger than the entries it is said to hold could be.
-	directory, offset := int64(binary.LittleEndian.Uint32(tail[at+12:])), int64(binary.LittleEndian.Uint32(tail[at+16:]))
-	endAt := size - int64(len(tail)) + int64(at)
-	// The reader starts at the offset when there is an entry there, whatever the size says, and goes on while there are entries; so
-	// what lies from there to this record is bounded too. Data before the zip, or the larger records, add a little to it.
+	// where the record starts and to be no larger than the entries it is said to hold could be; and what lies from the offset to the
+	// record is bounded too. Data before the zip adds a little to it.
 	room := int64(most) * mostEntryBytes
-	return directory <= room && offset <= endAt && endAt-offset <= room
+	return ok && end.count <= int64(most) && end.size <= room && end.offset <= end.at && end.at-end.offset <= room
+}
+
+// endOf is what the end record at tail[at:] says, or what the larger record a locator before it names says. It fails for a file that
+// says a number is in a larger record that is not there.
+func endOf(file io.ReaderAt, size int64, tail []byte, at int) (largeEnd, bool) {
+	end := largeEnd{int64(binary.LittleEndian.Uint16(tail[at+10:])), int64(binary.LittleEndian.Uint32(tail[at+12:])),
+		int64(binary.LittleEndian.Uint32(tail[at+16:])), size - int64(len(tail)) + int64(at)}
+	if at >= 20 && bytes.HasPrefix(tail[at-20:], []byte("PK\x06\x07")) {
+		return largerRecord(file, size, binary.LittleEndian.Uint64(tail[at-20+8:]))
+	}
+	return end, end.count != 0xFFFF && end.size != 0xFFFF && end.offset != 0xFFFFFFFF
+}
+
+// largeEnd is what the larger end record of a zip says: how many entries, how big the directory, where it starts, and where the record is.
+type largeEnd struct{ count, size, offset, at int64 }
+
+// largerRecord reads the zip64 end record a locator names, when it is there and says numbers a file can have.
+func largerRecord(file io.ReaderAt, size int64, at uint64) (largeEnd, bool) {
+	const length = 56
+	if at > uint64(size)-length {
+		return largeEnd{}, false
+	}
+	record := make([]byte, length)
+	if _, err := file.ReadAt(record, int64(at)); err != nil || !bytes.HasPrefix(record, []byte("PK\x06\x06")) {
+		return largeEnd{}, false
+	}
+	numbers := [3]uint64{binary.LittleEndian.Uint64(record[32:]), binary.LittleEndian.Uint64(record[40:]), binary.LittleEndian.Uint64(record[48:])}
+	for _, number := range numbers {
+		if number > uint64(size) {
+			return largeEnd{}, false
+		}
+	}
+	return largeEnd{int64(numbers[0]), int64(numbers[1]), int64(numbers[2]), int64(at)}, true
 }
 
 // cellText is what a cell's value says: the shared string it names when it is one, as the cell's kind says, and its text otherwise.

@@ -21,7 +21,7 @@ func TestTableCutAtRowsSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := viewedFile{Name: "rows.csv", Kind: kindTable}
-	(&Server{}).fill(&file, path, int64(csv.Len()))
+	(&Server{}).fill(&file, resolvedPath(t, path), int64(csv.Len()))
 	if len(file.Rows) != tableRows {
 		t.Fatalf("rows drawn = %d", len(file.Rows))
 	}
@@ -37,7 +37,7 @@ func TestOfficeCutSaysSo(t *testing.T) {
 	body := `<w:document xmlns:w="w"><w:body>` + strings.Repeat(`<w:p><w:t>some words in a paragraph</w:t></w:p>`, 100000) + `</w:body></w:document>`
 	zipOf(t, path, map[string]string{"word/document.xml": body})
 	file := viewedFile{Name: "big.docx", Kind: kindOffice}
-	(&Server{}).fill(&file, path, 1<<20)
+	(&Server{}).fill(&file, resolvedPath(t, path), 1<<20)
 	if len(file.Parts) != 1 || len(file.Parts[0].Lines) >= 100000 {
 		t.Fatalf("the document was not cut: %d parts", len(file.Parts))
 	}

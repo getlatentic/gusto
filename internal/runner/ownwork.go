@@ -37,10 +37,13 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 			parents[fields[0]] = fields[1]
 		}
 	}
+	// A commit's change is looked at again from an earlier own commit at most once per commit on the whole, so what is read stays
+	// linear in the commits however they conflict.
+	retries := mostMadeCommits
 	for _, line := range lines {
 		// A merge's change is not one change; the commit the agent made to resolve a pull is not work a pull copied.
 		if fields := strings.Fields(line); len(fields) == 2 {
-			if base, err = withCommitUndone(ctx, g, base, fields[0], parents, end.after); err != nil {
+			if base, err = withCommitUndone(ctx, g, base, fields[0], parents, end.after, &retries); err != nil {
 				return "", err
 			}
 		}
@@ -51,7 +54,7 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 // withCommitUndone is the base with the change the commit made undone at each path where the base holds it. The change is the
 // commit's from its parent. Where the base holds none of the agent's earlier commits that the parent holds, and so lacks what the
 // change builds on, it is the change from the agent's commit before that, and so on back through the agent's own commits.
-func withCommitUndone(ctx context.Context, g turnGit, base, commit string, parents map[string]string, after string) (string, error) {
+func withCommitUndone(ctx context.Context, g turnGit, base, commit string, parents map[string]string, after string, retries *int) (string, error) {
 	tree, err := treeOfCommit(ctx, g, commit)
 	if err != nil || tree == "" {
 		return base, err
@@ -62,7 +65,8 @@ func withCommitUndone(ctx context.Context, g turnGit, base, commit string, paren
 			return base, err
 		}
 		undone, err := undoChange(ctx, g, base, tree, parentTree, after)
-		if errors.Is(err, errTellApart) && parents[from] != "" {
+		if errors.Is(err, errTellApart) && parents[from] != "" && *retries > 0 {
+			*retries--
 			from = parents[from]
 			continue
 		}

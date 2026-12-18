@@ -52,10 +52,27 @@ func inGitDirectory(rooted string) bool {
 	return false
 }
 
+// openInside opens a file at a path that resolveInFolder gave, and refuses it when what was opened is not what the path names now,
+// as a link swapped in after the path was resolved leaves it: the path is to have no link in it still, and to name the file opened.
+func openInside(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := file.Stat()
+	named, namedErr := os.Lstat(path)
+	again, againErr := filepath.EvalSymlinks(path)
+	if err != nil || namedErr != nil || againErr != nil || again != path || !os.SameFile(opened, named) {
+		file.Close()
+		return nil, fs.ErrNotExist
+	}
+	return file, nil
+}
+
 // readRegular is a whole regular file of at most most bytes. A pipe or a device is not opened for a writer, and a file longer than most
 // is refused.
 func readRegular(path string, most int) ([]byte, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
+	file, err := openInside(path)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +89,7 @@ func readRegular(path string, most int) ([]byte, error) {
 
 // readSome is the first most bytes of a regular file. A file an agent made a pipe or a device is not read, and not waited for.
 func readSome(path string, most int) ([]byte, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
+	file, err := openInside(path)
 	if err != nil {
 		return nil, err
 	}

@@ -53,7 +53,7 @@ func TestOfficeReadIsBoundedAcrossParts(t *testing.T) {
 		}
 	}
 	path := officeFile(t, "wide.xlsx", parts)
-	read, _ := readOffice(path, ".xlsx")
+	read, _ := readOffice(resolvedPath(t, path), ".xlsx")
 	if most := mostOfficeRead/size + 1; len(read) > most {
 		t.Errorf("a workbook of %d sheets of %d bytes gave %d sheets, more than the %d its budget reads", sheets, size, len(read), most)
 	}
@@ -64,7 +64,7 @@ func TestOfficeReadIsBoundedAcrossParts(t *testing.T) {
 func TestDocxTextBoxKeepsTheWordsAroundIt(t *testing.T) {
 	path := officeFile(t, "box.docx", map[string]func(*strings.Builder){"word/document.xml": fixedPart(
 		`<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>before the box</w:t></w:r><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>inside the box</w:t></w:r></w:p></w:txbxContent></w:pict></w:r><w:r><w:t> after the box</w:t></w:r></w:p></w:body></w:document>`)})
-	parts, ok := readOffice(path, ".docx")
+	parts, ok := readOffice(resolvedPath(t, path), ".docx")
 	if !ok {
 		t.Fatal("not read as a document")
 	}
@@ -83,7 +83,7 @@ func TestPhoneticGuideIsNotCellText(t *testing.T) {
 		"xl/sharedStrings.xml":     fixedPart(`<sst><si><t>漢字</t><rPh sb="0" eb="2"><t>カンジ</t></rPh></si></sst>`),
 		"xl/worksheets/sheet1.xml": fixedPart(`<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`),
 	})
-	parts, ok := readOffice(path, ".xlsx")
+	parts, ok := readOffice(resolvedPath(t, path), ".xlsx")
 	if !ok {
 		t.Fatal("not read as a workbook")
 	}
@@ -96,7 +96,7 @@ func TestPhoneticGuideIsNotCellText(t *testing.T) {
 func TestSlideLineBreakSeparatesWords(t *testing.T) {
 	path := officeFile(t, "deck.pptx", map[string]func(*strings.Builder){"ppt/slides/slide1.xml": fixedPart(
 		`<p:sld xmlns:a="a" xmlns:p="p"><a:p><a:r><a:t>line one</a:t></a:r><a:br/><a:r><a:t>line two</a:t></a:r></a:p></p:sld>`)})
-	parts, ok := readOffice(path, ".pptx")
+	parts, ok := readOffice(resolvedPath(t, path), ".pptx")
 	if !ok {
 		t.Fatal("not read as a deck")
 	}

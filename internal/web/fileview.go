@@ -4,7 +4,6 @@ import (
 	"encoding/csv"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -136,7 +135,7 @@ func (s *Server) folderRaw(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.OpenFile(resolved, os.O_RDONLY|noBlock, 0)
+	file, err := openInside(resolved)
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -39,7 +39,7 @@ func review42Read(t *testing.T, data []byte) bool {
 	if _, err := zip.NewReader(bytes.NewReader(data), int64(len(data))); err != nil {
 		t.Fatalf("test zip is not valid for archive/zip: %v", err)
 	}
-	_, ok := readOffice(path, ".docx")
+	_, ok := readOffice(resolvedPath(t, path), ".docx")
 	return ok
 }
 

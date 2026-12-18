@@ -203,7 +203,7 @@ func TestAZipThatSaysOneEntryButHoldsMoreThanMostPartsIsNotReadIntoMemory(t *tes
 	info, _ := os.Stat(path)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	readOffice(path, ".xlsx")
+	readOffice(resolvedPath(t, path), ".xlsx")
 	runtime.ReadMemStats(&after)
 	if grown := after.TotalAlloc - before.TotalAlloc; grown > 8<<20 {
 		t.Fatalf("reading a %d KB file allocated %d MB: its directory was read whole although mostParts is %d", info.Size()>>10, grown>>20, mostParts)
