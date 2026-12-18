@@ -204,7 +204,8 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.FormValue("now") == "1" {
 		if note := s.steer(r, record, who, seenIn(r)); note != "" {
-			s.turnAway(w, r, threadPath(thread), note)
+			// The message is queued; the note is for the person and is not a refusal, which the page says with queued=1.
+			http.Redirect(w, r, s.withMessage(threadPath(thread), "refused", note)+"&queued=1", http.StatusSeeOther)
 			return
 		}
 	}

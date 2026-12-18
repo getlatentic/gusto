@@ -97,14 +97,23 @@ export const roomApi = api.injectEndpoints({
           socket.start()
         }
         const known = () => getCacheEntry().data?.Version
+        let asking = false
         const check = async () => {
-          if (document.hidden) return
-          const answer = await fetch(withBase(`${arg.path}/version`), {
-            credentials: "same-origin",
-            cache: "no-store",
-          }).catch(() => null)
-          if (answer?.ok && (await answer.text()) !== known())
-            void snapshot.take()
+          if (document.hidden || asking) return
+          asking = true
+          try {
+            const answer = await fetch(withBase(`${arg.path}/version`), {
+              credentials: "same-origin",
+              cache: "no-store",
+              signal: AbortSignal.timeout(5_000),
+            }).catch(() => null)
+            if (answer?.ok && (await answer.text()) !== known())
+              void snapshot.take()
+          } catch {
+            // The next tick asks again.
+          } finally {
+            asking = false
+          }
         }
         let ticks = 0
         const every = window.setInterval(() => {

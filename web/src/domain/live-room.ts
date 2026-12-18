@@ -2,6 +2,7 @@
 // others, whose agent replied, who is typing, and what may be attached to a message. Nothing here draws or connects.
 
 import type { LiveFrame, TurnView } from "@/pages/conversation/types"
+import { plural } from "@/lib/format"
 
 export type Meaning =
   | { kind: "put"; turn: TurnView }
@@ -87,7 +88,7 @@ export function attach(
     } else if (file.name.includes("@")) {
       refused = `${file.name} has an @ in its name, which the room would read as a mention. Rename it to attach it.`
     } else if (kept.length >= most) {
-      refused = `A message takes at most ${most} files.`
+      refused = `A message takes at most ${most} ${plural(most, "file")}.`
     } else {
       kept.push(file)
     }

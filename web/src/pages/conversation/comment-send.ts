@@ -7,8 +7,9 @@ import { commentNotes } from "@/store/comment-notes"
 
 // refusalIn is why the server refused a message, which it says in the address it sends the person on to.
 export function refusalIn(landed: string): string {
-  const query = landed.split("#")[0].split("?")[1] ?? ""
-  return new URLSearchParams(query).get("refused") ?? ""
+  const query = new URLSearchParams(landed.split("#")[0].split("?")[1] ?? "")
+  // A note on a message that was queued is not a refusal of it.
+  return query.has("queued") ? "" : (query.get("refused") ?? "")
 }
 
 // afterSent is the draft once the words sent have landed: what the person typed after them while they were sending.

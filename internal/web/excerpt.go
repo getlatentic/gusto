@@ -89,5 +89,5 @@ func measure(size int64) string {
 	case size >= 1<<10:
 		return fmt.Sprintf("%.1f KiB", float64(size)/(1<<10))
 	}
-	return fmt.Sprintf("%d bytes", size)
+	return fmt.Sprintf("%d %s", size, plural(int(size), "byte"))
 }

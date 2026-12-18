@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/pkg/task"
@@ -162,7 +163,7 @@ func (s *Server) insideFolders(held instance.Instance, dir, here string) shownFo
 
 // plainFolderName is a name for one folder: a single part, which is not hidden and holds nothing a path would.
 func plainFolderName(name string) bool {
-	if name == "" || len(name) > 80 || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\`) {
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\`) {
 		return false
 	}
 	for _, c := range name {

@@ -111,7 +111,7 @@ func costOfRun(shown run) *costView {
 		return &costView{Text: shown.Spent.Money()}
 	case shown.Metered:
 		return &costView{Text: compact(shown.Spent.InputTokens+shown.Spent.OutputTokens) + " tokens",
-			Title: fmt.Sprintf("%d calls, and no price for this model", shown.Spent.Calls)}
+			Title: fmt.Sprintf("%d %s, and no price for this model", shown.Spent.Calls, plural(int(shown.Spent.Calls), "call"))}
 	case shown.Cost != nil:
 		return &costView{Text: fmt.Sprintf("$%.4f", *shown.Cost), Title: "the agent's own figure"}
 	}
