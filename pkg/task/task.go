@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path"
@@ -228,7 +229,7 @@ func (d Dir) CreateOut(n string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	if err := root.RemoveAll(n); err != nil {
+	if err := removeAll(root, n); err != nil {
 		return nil, err
 	}
 	return root.OpenFile(n, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -254,7 +255,48 @@ func (d Dir) RemoveOut(n string) error {
 		return err
 	}
 	defer root.Close()
+	return removeAll(root, n)
+}
+
+// removeAll removes whatever is at n in root. A folder an agent left there with no permissions to be removed is given them first, as
+// the agent that left it could give them itself.
+func removeAll(root *os.Root, n string) error {
+	err := root.RemoveAll(n)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	allowTree(root, n, 0)
 	return root.RemoveAll(n)
+}
+
+// mostRemovedDepth and mostRemovedEntries bound how far allowTree goes into a folder it is to remove.
+const (
+	mostRemovedDepth   = 64
+	mostRemovedEntries = 4096
+)
+
+// allowTree gives the owner every permission on a folder and the folders in it.
+func allowTree(root *os.Root, name string, depth int) {
+	if info, err := root.Lstat(name); err != nil || !info.IsDir() || depth > mostRemovedDepth {
+		return
+	}
+	_ = root.Chmod(name, 0o700)
+	sub, err := root.OpenRoot(name)
+	if err != nil {
+		return
+	}
+	defer sub.Close()
+	dir, err := sub.Open(".")
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	entries, _ := dir.ReadDir(mostRemovedEntries)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			allowTree(sub, entry.Name(), depth+1)
+		}
+	}
 }
 
 func (d Dir) outRoot() (*os.Root, error) {

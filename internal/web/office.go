@@ -564,6 +564,9 @@ func (slide *officePart) addParagraph(words string) {
 	}
 }
 
+// mostEntryBytes is the most a directory entry of a document is taken to take: a name, and the fields that go with it.
+const mostEntryBytes = 4096
+
 // fewEntries says whether a zip file holds at most most entries, as the record at its end says, before its directory is read into
 // memory: a file that says it holds more, in the larger form or the smaller, is not read.
 func fewEntries(file io.ReaderAt, size int64, most int) bool {
@@ -578,7 +581,14 @@ func fewEntries(file io.ReaderAt, size int64, most int) bool {
 	}
 	entries := int(binary.LittleEndian.Uint16(tail[at+10:]))
 	// 0xFFFF says the count is in the larger record, which is more than a document holds.
-	return entries != 0xFFFF && entries <= most
+	if entries == 0xFFFF || entries > most {
+		return false
+	}
+	// The reader takes entries from the directory until one is not an entry, whatever the count says, so the directory is to end
+	// where this record starts and to be no larger than the entries it is said to hold could be.
+	directory, offset := int64(binary.LittleEndian.Uint32(tail[at+12:])), int64(binary.LittleEndian.Uint32(tail[at+16:]))
+	endAt := size - int64(len(tail)) + int64(at)
+	return directory <= int64(most)*mostEntryBytes && offset+directory == endAt
 }
 
 // cellText is what a cell's value says: the shared string it names when it is one, as the cell's kind says, and its text otherwise.

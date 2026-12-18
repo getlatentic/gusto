@@ -148,7 +148,7 @@ func (a agentRepo) listFolder(name string, most int) []fs.DirEntry {
 
 // noteUnsaid notes a line that is an entry with no message.
 func (log *headLog) noteUnsaid(line []byte, at time.Time) {
-	if len(line) > mostLogLine || bytes.IndexByte(line, '\t') >= 0 || startsWithNullCommit(line) {
+	if len(line) > mostLogLine || bytes.IndexByte(line, '\t') >= 0 || movesNothing(line) {
 		return
 	}
 	// With a tab added it reads as an entry with no message.
@@ -157,11 +157,12 @@ func (log *headLog) noteUnsaid(line []byte, at time.Time) {
 	}
 }
 
-// startsWithNullCommit says whether a log line moves from no commit, as the line git writes when a branch is made for a new
-// worktree does: it names the commit the branch was made at, which moved no head onto anything brought.
-func startsWithNullCommit(line []byte) bool {
-	first, _, _ := bytes.Cut(line, []byte(" "))
-	return len(first) > 0 && len(bytes.Trim(first, "0")) == 0
+// movesNothing says whether a log line moves from no commit or onto the one it moves from: the line git writes when a branch is made
+// for a new worktree, or when HEAD is pointed at another branch of the same commit. It moved no head onto anything brought.
+func movesNothing(line []byte) bool {
+	first, rest, _ := bytes.Cut(line, []byte(" "))
+	second, _, _ := bytes.Cut(rest, []byte(" "))
+	return len(first) > 0 && (len(bytes.Trim(first, "0")) == 0 || bytes.Equal(first, second))
 }
 
 // mostLogLine is the longest line of a log that is read: git's own are a few hundred bytes, and a longer one is no entry.

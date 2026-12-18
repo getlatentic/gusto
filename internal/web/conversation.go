@@ -272,6 +272,9 @@ func (s *Server) stopFor(r *http.Request, record tasks.Record, by string) string
 // task that same asker made with it, and gives that one back, so a send that was retried is one turn. It says whether the
 // task was already there. Sends with an id go one at a time, so two of them arriving together cannot both find nothing.
 func (s *Server) startTurn(asked string, held instance.Instance, thread instance.Thread, brief, key string) (tasks.Record, bool, error) {
+	if held.Room && held.Archived != 0 {
+		return tasks.Record{}, false, errors.New(roomArchivedWords)
+	}
 	if key != "" {
 		s.keyed.Lock()
 		defer s.keyed.Unlock()

@@ -32,13 +32,13 @@ func (s *Server) roomRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /instances/{id}/threads/{thread}/version", s.guard(s.turnsVersion))
 	mux.HandleFunc("GET /instances/{id}/threads/{thread}/progress", s.guard(s.roomProgress))
 	mux.HandleFunc("POST /rooms/{id}/files", s.guard(s.uploadToRoom))
-	mux.HandleFunc("POST /rooms/{id}/members/add", s.guard(s.addRoomMembers))
-	mux.HandleFunc("POST /rooms/{id}/members/role", s.guard(s.changeRoomRole))
-	mux.HandleFunc("POST /rooms/{id}/members", s.guard(s.setRoomMember))
-	mux.HandleFunc("POST /rooms/{id}/members/remove", s.guard(s.removeRoomMember))
-	mux.HandleFunc("POST /rooms/{id}/agents/{agent}/remove", s.guard(s.removeRoomAgent))
-	mux.HandleFunc("POST /rooms/{id}/agents/{agent}/accept", s.guard(s.acceptRoomAgent))
-	mux.HandleFunc("POST /rooms/{id}/agents/{agent}/allowance", s.guard(s.setRoomAgentAllowance))
+	mux.HandleFunc("POST /rooms/{id}/members/add", s.guard(s.unarchived(s.addRoomMembers)))
+	mux.HandleFunc("POST /rooms/{id}/members/role", s.guard(s.unarchived(s.changeRoomRole)))
+	mux.HandleFunc("POST /rooms/{id}/members", s.guard(s.unarchived(s.setRoomMember)))
+	mux.HandleFunc("POST /rooms/{id}/members/remove", s.guard(s.unarchived(s.removeRoomMember)))
+	mux.HandleFunc("POST /rooms/{id}/agents/{agent}/remove", s.guard(s.unarchived(s.removeRoomAgent)))
+	mux.HandleFunc("POST /rooms/{id}/agents/{agent}/accept", s.guard(s.unarchived(s.acceptRoomAgent)))
+	mux.HandleFunc("POST /rooms/{id}/agents/{agent}/allowance", s.guard(s.unarchived(s.setRoomAgentAllowance)))
 }
 
 // newRoomData is the page that makes a room, with why the last name was refused.
