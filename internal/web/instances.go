@@ -85,6 +85,10 @@ func (s *Server) startInstance(w http.ResponseWriter, r *http.Request) {
 		Title:   strings.TrimSpace(r.FormValue("title")),
 		Who:     s.keeper.who(r),
 	}
+	if !within(wanted.Title, mostTitle) {
+		s.turnAway(w, r, "/", "a title is at most 120 characters")
+		return
+	}
 	started, back, why := s.beginInstance(r, wanted)
 	if why != "" {
 		s.turnAway(w, r, back, why)

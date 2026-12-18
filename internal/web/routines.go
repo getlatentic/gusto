@@ -169,6 +169,10 @@ func (s *Server) addRoutine(w http.ResponseWriter, r *http.Request) {
 		s.turnAway(w, r, where, "a routine's title is one line")
 		return
 	}
+	if !within(routine.Title, mostTitle) || !within(routine.Prompt, mostPrompt) {
+		s.turnAway(w, r, where, "a routine's title is at most 120 characters, and what to ask at most 20,000")
+		return
+	}
 	if _, err := s.instances.AddRoutine(held.ID, routine); err != nil {
 		s.turnAway(w, r, where, err.Error())
 		return

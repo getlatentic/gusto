@@ -153,6 +153,9 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 	if end.bases != nil {
 		return withPicked(ctx, g, merged, start, end)
 	}
+	if err := droppedByRebase(ctx, g, head, end); err != nil {
+		return "", err
+	}
 	tree, first := start, merged
 	for _, tip := range end.tips {
 		if tip, err = mergeable(ctx, g, head, tip, end.now, merged); err != nil {
@@ -166,6 +169,43 @@ func withBrought(ctx context.Context, g turnGit, head, start string, end turnEnd
 		}
 	}
 	return tree, nil
+}
+
+// droppedByRebase is an error when the turn ended above a brought tip and the head the turn began on held a commit the end lacks
+// and holds no replay of: an upstream that rewrote history dropped it, and the base, which merges the tip into the start, would
+// keep what it held and show its removal as the turn's. Nothing tells that from the agent dropping a commit of its own.
+func droppedByRebase(ctx context.Context, g turnGit, head string, end turnEnd) error {
+	// A turn that ended on the tip itself is merged as a change from the start, which takes the dropped commit out of the base.
+	if head == "" || end.now == "" || end.now == head || slices.Contains(end.tips, end.now) {
+		return nil
+	}
+	if below, err := anyTipBelow(ctx, g, end); err != nil || !below {
+		return err
+	}
+	output, err := gitOut(ctx, g.env, nil, "cherry", end.now, head)
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		if strings.HasPrefix(line, "+") {
+			return fmt.Errorf("%w: a commit of the start was left out by a rebase", errTellApart)
+		}
+	}
+	return nil
+}
+
+// anyTipBelow is whether the turn's end holds a brought tip.
+func anyTipBelow(ctx context.Context, g turnGit, end turnEnd) (bool, error) {
+	for _, tip := range end.tips {
+		_, err := gitOut(ctx, g.env, nil, "merge-base", "--is-ancestor", tip, end.now)
+		if err == nil {
+			return true, nil
+		}
+		if !exitedWith(err, 1) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // withPicked takes each brought commit into the start as the change it makes to its base, as cherry-pick does, so the agent's own

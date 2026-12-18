@@ -98,6 +98,7 @@ export const roomApi = api.injectEndpoints({
         }
         const known = () => getCacheEntry().data?.Version
         let asking = false
+        let open = true
         const check = async () => {
           if (document.hidden || asking) return
           asking = true
@@ -107,7 +108,7 @@ export const roomApi = api.injectEndpoints({
               cache: "no-store",
               signal: AbortSignal.timeout(5_000),
             }).catch(() => null)
-            if (answer?.ok && (await answer.text()) !== known())
+            if (answer?.ok && (await answer.text()) !== known() && open)
               void snapshot.take()
           } catch {
             // The next tick asks again.
@@ -137,6 +138,7 @@ export const roomApi = api.injectEndpoints({
         window.addEventListener("online", back)
         window.addEventListener("pagehide", leave)
         await cacheEntryRemoved
+        open = false
         window.clearInterval(every)
         document.removeEventListener("visibilitychange", back)
         window.removeEventListener("online", back)
