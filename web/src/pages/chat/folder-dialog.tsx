@@ -490,7 +490,7 @@ function Contents({
         ))}
         {shown.filesCut && (
           <p className="m-0 px-4 py-3 text-center text-xs text-subtle">
-            Only the first {shown.files.length} files, by name, are listed.
+            Only the first {shown.files?.length ?? 0} files, by name, are listed.
           </p>
         )}
         {folders.length + files.length === 0 && !state.making && (

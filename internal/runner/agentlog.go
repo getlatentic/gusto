@@ -49,6 +49,8 @@ type headLog struct {
 	replayed map[string]bool
 	// lastMade is when the agent last made a commit, in seconds, by the clock that wrote the log.
 	lastMade int64
+	// lastCommit is that commit.
+	lastCommit string
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -198,7 +200,9 @@ func (log *headLog) read(text []byte, at time.Time) {
 		log.noteUnsaid(line, at)
 		if commit = strings.Clone(commit); commit != "" {
 			if madeByAgent(message) {
-				log.lastMade = max(log.lastMade, entryTime(line))
+				if made := entryTime(line); made >= log.lastMade {
+					log.lastMade, log.lastCommit = made, commit
+				}
 			}
 			log.entry(commit, message)
 		}

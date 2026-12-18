@@ -131,7 +131,7 @@ export function FolderList({
                 colSpan={3}
                 className="px-4 py-3 text-center text-xs whitespace-normal text-subtle"
               >
-                Only the first {shown.files.length} files, by name, are listed.
+                Only the first {shown.files?.length ?? 0} files, by name, are listed.
               </TableCell>
             </TableRow>
           )}

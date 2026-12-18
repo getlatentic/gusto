@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // The agent writes its working folder's .git, and on a shared host the runner reads a copy fetched back from the box. Running git
@@ -398,9 +399,22 @@ func (a agentRepo) findPacked(ref string) string {
 // fetchedBeforeLastCommit is each commit the last fetch marked for merging, when the agent made a commit after that fetch, as a
 // squash merge of what it fetched is; else none. A fetch alone, after the agent's last commit, merged nothing, and a commit upstream
 // took a copy of is not a squash merge of fetched work.
-func (a agentRepo) fetchedBeforeLastCommit(lastMade int64) []string {
-	if info, err := a.root.Lstat("FETCH_HEAD"); err == nil && lastMade < info.ModTime().Unix() {
+func (a agentRepo) fetchedBeforeLastCommit(lastMade int64, lastCommit string) []string {
+	if info, err := a.root.Lstat("FETCH_HEAD"); err == nil && !a.madeAfter(info.ModTime(), lastMade, lastCommit) {
 		return nil
 	}
 	return a.headsForMerge()
+}
+
+// madeAfter is whether the commit, made at second made, was written after the moment fetched. The log's clock is in seconds, so
+// within that second the commit's own file says; a commit with no file of its own is taken as made before.
+func (a agentRepo) madeAfter(fetched time.Time, made int64, commit string) bool {
+	if made != fetched.Unix() {
+		return made > fetched.Unix()
+	}
+	if len(commit) < 4 {
+		return false
+	}
+	info, err := a.root.Lstat("objects/" + commit[:2] + "/" + commit[2:])
+	return err == nil && info.ModTime().After(fetched)
 }
