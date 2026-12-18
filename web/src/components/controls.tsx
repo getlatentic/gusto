@@ -2,6 +2,7 @@ import { type ReactNode } from "react"
 import { Link } from "react-router"
 
 import { AppLink } from "@/components/app-link"
+import { Notice } from "@/components/page"
 import { buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -163,6 +164,14 @@ export function Loading<T>({
     )
   }
   return (
-    <div aria-busy={loaded.state === "loading"}>{children(loaded.data)}</div>
+    <div aria-busy={loaded.state === "loading"}>
+      {loaded.state === "ready" && loaded.stale && (
+        <Notice>
+          The latest changes did not load ({loaded.stale}). What is shown may be
+          out of date.
+        </Notice>
+      )}
+      {children(loaded.data)}
+    </div>
   )
 }

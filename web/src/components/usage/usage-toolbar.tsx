@@ -223,6 +223,16 @@ function DateRangeButton({
           }
           selected={picking}
           disabled={{ after: today }}
+          // A day clicked twice is that one day: the range holds it as both its ends only once a second day is picked.
+          onDayClick={(day) => {
+            const held = picking?.from
+            if (
+              held &&
+              isoDay(held) === isoDay(day) &&
+              (!picking.to || isoDay(picking.to) === isoDay(day))
+            )
+              choose({ from: day, to: day })
+          }}
           onSelect={(range) => {
             setPicking(range)
             if (

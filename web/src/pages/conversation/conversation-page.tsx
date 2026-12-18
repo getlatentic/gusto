@@ -57,12 +57,18 @@ export function ConversationPage() {
     )
   }
   if (!page) return <PageBar title="Conversation" />
+  const stale =
+    loaded.state === "failed"
+      ? loaded.message
+      : loaded.state === "ready"
+        ? loaded.stale
+        : undefined
   return (
     <>
-      {loaded.state === "failed" && (
+      {stale && (
         <Notice>
-          The latest changes did not load ({loaded.message}). What is shown may
-          be out of date.
+          The latest changes did not load ({stale}). What is shown may be out of
+          date.
         </Notice>
       )}
       <Conversation key={page.Path} page={page} />

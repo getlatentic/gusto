@@ -14,7 +14,8 @@ export function useWorkForm() {
   const refreshAll = useRefreshAll()
   const [failed, setFailed] = useState("")
   const [sending, setSending] = useState(false)
-  const send = async (form: HTMLFormElement) => {
+  // send gives where the server sent the person, or nothing when the form was turned away outright.
+  const send = async (form: HTMLFormElement): Promise<string> => {
     let landed: string
     setFailed("")
     setSending(true)
@@ -22,18 +23,19 @@ export function useWorkForm() {
       landed = await sendForm(form)
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
-      return
+      return ""
     } finally {
       setSending(false)
     }
     refreshAll()
-    if (!landed) return
+    if (!landed) return ""
     if (isAppPage(landed)) navigate(landed)
     else window.location.assign(withBase(landed))
+    return landed
   }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    void send(event.currentTarget)
+    return send(event.currentTarget)
   }
   return { submit, send, failed, sending }
 }

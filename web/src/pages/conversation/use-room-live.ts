@@ -52,7 +52,8 @@ export function useRoomLive(page: ConversationData): RoomLive {
       Version: page.Version,
       Settings: page.Settings.Mark,
     },
-    online: state?.connection === "live",
+    // The conversation has its own connection once its turns are read; the room being live is another conversation's say nothing of it.
+    online: state?.connection === "live" && read.currentData !== undefined,
     here: state?.here ?? [],
     typing: Object.values(typists)
       .filter((typist) => typist.until > now)

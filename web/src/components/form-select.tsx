@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { useLocation } from "react-router"
 
 import {
   Select,
@@ -47,10 +48,16 @@ export function FormSelect({
   testId?: string
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
-  const [chosen, setChosen] = useState(value)
+  // picked is the choice and the place the page was at when it was made. A refusal sends the person to a place that says so, and
+  // the choice is then not shown: the server kept what it held.
+  const place = useLocation()
+  const [picked, setPicked] = useState<{ to: string; at: string } | null>(null)
+  const refusedNow = new URLSearchParams(place.search).has("refused")
+  const chosen =
+    picked && (picked.at === place.key || !refusedNow) ? picked.to : value
   const choose = (next: unknown) => {
     // The form's field holds the choice once it is drawn with it, and only then is the form sent.
-    flushSync(() => setChosen(String(next ?? "")))
+    flushSync(() => setPicked({ to: String(next ?? ""), at: place.key }))
     if (sendOnChoose) trigger.current?.closest("form")?.requestSubmit()
   }
   return (

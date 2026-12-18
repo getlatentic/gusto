@@ -497,7 +497,7 @@ type sheetReader struct {
 	inValue, inline bool
 	cut, done       bool
 	skipping        bool
-	// crowded is a row that names more cells than are read: empty cells past that cost nothing, and the first words of one end the sheet.
+	// crowded is a row that names more cells than are read: what the cells past that say is left out, and said to be.
 	crowded bool
 	// next is the column of the next cell that names none, and cell the words of the cell being read, put in its row at its end.
 	next int
@@ -514,7 +514,10 @@ func (s *sheetReader) start(element xml.StartElement) {
 	case "c":
 		s.kind, s.column = "", s.next
 		if s.cells++; s.cells > mostCellsInRow {
-			s.crowded, s.cut = true, true
+			s.crowded = true
+		}
+		if s.cells > 2*mostCellsInRow {
+			s.cut, s.done = true, true
 		}
 		for _, attribute := range element.Attr {
 			switch attribute.Name.Local {
@@ -558,7 +561,7 @@ func (s *sheetReader) chars(text string) {
 		return
 	}
 	if s.crowded {
-		s.cut, s.done = true, true
+		s.cut = true
 		return
 	}
 	if s.column >= mostColumns {

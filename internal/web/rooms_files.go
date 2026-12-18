@@ -156,13 +156,23 @@ func (s *Server) keepUploads(r *http.Request, held instance.Instance, sent []*mu
 		return nil, http.StatusServiceUnavailable, fmt.Errorf("the room's folder is busy: %w", err)
 	}
 	defer done(true)
-	names := make([]string, 0, len(sent))
+	// A message with files is kept whole or not at all: what can be refused is refused before any file is written, and files kept
+	// when a later one fails are taken away again.
 	for _, each := range sent {
 		if each.Size > mostFileBytes {
 			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("%s is too big", each.Filename)
 		}
+		if uploadName(each) == "" {
+			return nil, http.StatusInternalServerError, fmt.Errorf("%s could not be kept: that name cannot be used", each.Filename)
+		}
+	}
+	names := make([]string, 0, len(sent))
+	for _, each := range sent {
 		name, err := keepUpload(root, each)
 		if err != nil {
+			for _, kept := range names {
+				os.Remove(filepath.Join(root, kept))
+			}
 			return nil, http.StatusInternalServerError, fmt.Errorf("%s could not be kept: %w", each.Filename, err)
 		}
 		names = append(names, name)
@@ -170,11 +180,20 @@ func (s *Server) keepUploads(r *http.Request, held instance.Instance, sent []*mu
 	return names, 0, nil
 }
 
+// uploadName is the name an uploaded file would be kept under, or nothing when it cannot be kept.
+func uploadName(sent *multipart.FileHeader) string {
+	name := filepath.Base(strings.ReplaceAll(sent.Filename, "\\", "/"))
+	if name == "." || name == "/" || strings.HasPrefix(name, ".") {
+		return ""
+	}
+	return name
+}
+
 // keepUpload writes one uploaded file at the top of the folder under its own name, numbering the name when it is taken, and gives
 // the name it was kept under.
 func keepUpload(root string, sent *multipart.FileHeader) (string, error) {
-	name := filepath.Base(strings.ReplaceAll(sent.Filename, "\\", "/"))
-	if name == "." || name == "/" || strings.HasPrefix(name, ".") {
+	name := uploadName(sent)
+	if name == "" {
 		return "", fmt.Errorf("that name cannot be used")
 	}
 	full, err := freePath(root, name)

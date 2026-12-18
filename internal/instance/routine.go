@@ -59,6 +59,9 @@ func (r Routine) Untold() []Ran {
 	return untold
 }
 
+// mostEveryHours is the longest a routine waits between runs, a year; a number of hours any larger overflows the seconds it is measured in.
+const mostEveryHours = 24 * 366
+
 // Schedule checks the routine's schedule: a time of day as HH:MM, or a number of hours, and not both.
 func (r Routine) Schedule() error {
 	switch {
@@ -66,6 +69,8 @@ func (r Routine) Schedule() error {
 		return errors.New("a routine runs daily at a time or every so many hours, not both")
 	case r.Every < 0:
 		return errors.New("every so many hours is a number above zero")
+	case r.Every > mostEveryHours:
+		return fmt.Errorf("every so many hours is at most %d", mostEveryHours)
 	case r.Every > 0:
 		return nil
 	case r.Daily == "":

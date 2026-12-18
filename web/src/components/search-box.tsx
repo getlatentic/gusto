@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { SearchIcon } from "lucide-react"
 
+import { composing } from "@/lib/composing"
 import {
   InputGroup,
   InputGroupAddon,
@@ -45,7 +46,11 @@ export function SearchBox({
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && text !== sent.current) {
+          if (
+            event.key === "Enter" &&
+            !composing(event) &&
+            text !== sent.current
+          ) {
             sent.current = text
             onSearch(text)
           }
