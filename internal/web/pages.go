@@ -206,7 +206,10 @@ func (s *Server) recordFileData(r *http.Request) (map[string]any, error) {
 	if !found || !shownAsPage(dir.OutFile(name)) {
 		return nil, failed{http.StatusNotFound, "there is no such file"}
 	}
-	path := dir.OutFile(name)
+	path, err := filepath.EvalSymlinks(dir.OutFile(name))
+	if err != nil {
+		return nil, failed{http.StatusNotFound, "there is no such file"}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, failed{http.StatusNotFound, "there is no such file"}

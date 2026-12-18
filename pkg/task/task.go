@@ -17,7 +17,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/getlatentic/gusto/internal/atomicfile"
 )
@@ -266,7 +268,13 @@ func removeAll(root *os.Root, n string) error {
 		return err
 	}
 	allowTree(root, n, 0)
-	return root.RemoveAll(n)
+	err = root.RemoveAll(n)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	// A tree too deep or too wide to be given its permissions is moved aside, so the name is free for the record; it is the agent's
+	// own, and goes with the task's folder.
+	return root.Rename(n, ".removed-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 }
 
 // mostRemovedDepth and mostRemovedEntries bound how far allowTree goes into a folder it is to remove.
@@ -300,33 +308,44 @@ func allowTree(root *os.Root, name string, depth int) {
 }
 
 func (d Dir) outRoot() (*os.Root, error) {
-	if info, err := os.Lstat(d.Out()); err != nil || !info.IsDir() {
+	task, err := os.OpenRoot(string(d))
+	if err != nil {
+		return nil, err
+	}
+	defer task.Close()
+	if info, err := task.Lstat("out"); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a folder", d.Out())
 	}
-	return os.OpenRoot(d.Out())
+	return task.OpenRoot("out")
 }
 
 // writableOutRoot is outRoot for the runner to write in. An agent that can write beside out/ may have put a link or a file in its
 // place, or taken its permissions away; the runner owns the record, so the link or file is removed (not followed) and a folder is
-// made, and a folder is given its owner's permissions back.
+// made, and a folder is given its owner's permissions back. Every step goes through the task's folder, which no link leaves, so a
+// link swapped in between the steps leads nowhere outside the task.
 func (d Dir) writableOutRoot() (*os.Root, error) {
-	info, err := os.Lstat(d.Out())
+	task, err := os.OpenRoot(string(d))
+	if err != nil {
+		return nil, err
+	}
+	defer task.Close()
+	info, err := task.Lstat("out")
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("%s is not a folder", d.Out())
 	case !info.IsDir():
-		if err := os.Remove(d.Out()); err != nil {
+		if err := task.Remove("out"); err != nil {
 			return nil, err
 		}
-		if err := os.Mkdir(d.Out(), 0o755); err != nil {
+		if err := task.Mkdir("out", 0o755); err != nil {
 			return nil, err
 		}
 	case info.Mode().Perm()&0o700 != 0o700:
-		if err := os.Chmod(d.Out(), 0o755); err != nil {
+		if err := task.Chmod("out", 0o755); err != nil {
 			return nil, err
 		}
 	}
-	return os.OpenRoot(d.Out())
+	return task.OpenRoot("out")
 }
 
 // SetupDir is where a task's skills and server definitions wait for the

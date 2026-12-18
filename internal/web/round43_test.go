@@ -78,12 +78,6 @@ func TestSheetCutAtPaddingSaysSo(t *testing.T) {
 
 var _ = zip.Store
 
-func TestSheetProbe(t *testing.T) {
-	xml := `<worksheet><sheetData><row r="1000000"><c r="A1000000"><v>x</v></c></row></sheetData></worksheet>`
-	rows, cut := sheetRows(strings.NewReader(xml), nil)
-	t.Logf("rows=%d cut=%v last=%v", len(rows), cut, rows[len(rows)-1])
-}
-
 // fileBytes resolves a name inside the folder, then opens the resolved path and follows a link there: an agent that swaps a
 // plain file for a link between the two reads what is outside its folder.
 func TestFileBytesRaceWithALink(t *testing.T) {

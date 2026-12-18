@@ -428,7 +428,7 @@ func columnNumber(reference string) int {
 func sheetRows(reader io.Reader, shared []string) ([][]string, bool) {
 	sheet := sheetReader{shared: shared}
 	decoder := newWalk(reader)
-	for len(sheet.rows) < mostRows {
+	for len(sheet.rows) < mostRows && !sheet.done {
 		token, err := decoder.Token()
 		if err != nil {
 			break
@@ -453,7 +453,7 @@ type sheetReader struct {
 	column          int
 	kind            string
 	inValue, inline bool
-	cut             bool
+	cut, done       bool
 }
 
 func (s *sheetReader) start(element xml.StartElement) {
@@ -479,17 +479,19 @@ func (s *sheetReader) start(element xml.StartElement) {
 }
 
 // padTo adds the empty rows that lie before the row it is at, as a sheet leaves out a row with nothing in it and says which row
-// each is by its number.
+// each is by its number. A row numbered past the rows that are drawn, or by a number that is no number, ends the reading of the sheet.
 func (s *sheetReader) padTo(row xml.StartElement) {
 	for _, attribute := range row.Attr {
-		if number, err := strconv.Atoi(attribute.Value); err == nil && attribute.Name.Local == "r" {
-			if number > mostRows {
-				s.cut = true
-				continue
-			}
-			for len(s.rows)+1 < number {
-				s.rows = append(s.rows, []string{})
-			}
+		if attribute.Name.Local != "r" {
+			continue
+		}
+		number, err := strconv.Atoi(attribute.Value)
+		if err != nil || number > mostRows {
+			s.cut, s.done = true, true
+			return
+		}
+		for len(s.rows)+1 < number {
+			s.rows = append(s.rows, []string{})
 		}
 	}
 }
@@ -601,7 +603,27 @@ func fewEntries(file io.ReaderAt, size int64, most int) bool {
 	// where the record starts and to be no larger than the entries it is said to hold could be; and what lies from the offset to the
 	// record is bounded too. Data before the zip adds a little to it.
 	room := int64(most) * mostEntryBytes
-	return ok && end.count <= int64(most) && end.size <= room && end.offset <= end.at && end.at-end.offset <= room
+	return ok && end.count <= int64(most) && end.size <= room && end.offset <= end.at && end.at-end.offset <= room &&
+		entriesWithin(file, end, most)
+}
+
+// entriesWithin is whether the directory, which the reader takes to start its size before the end record, holds at most most entries
+// by their own headers, which are counted without making an entry of each: the smallest entry is far smaller than the room it is allowed.
+func entriesWithin(file io.ReaderAt, end largeEnd, most int) bool {
+	const header, signature = 46, "PK\x01\x02"
+	directory := make([]byte, end.size)
+	if _, err := file.ReadAt(directory, end.at-end.size); err != nil && err != io.EOF {
+		return false
+	}
+	entries := 0
+	for at := 0; at+header <= len(directory) && string(directory[at:at+4]) == signature; entries++ {
+		if entries == most {
+			return false
+		}
+		at += header + int(binary.LittleEndian.Uint16(directory[at+28:])) + int(binary.LittleEndian.Uint16(directory[at+30:])) +
+			int(binary.LittleEndian.Uint16(directory[at+32:]))
+	}
+	return true
 }
 
 // endOf is what the end record at tail[at:] says, or what the larger record a locator before it names says. It fails for a file that
