@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // What a Word, PowerPoint or Excel file says, read from the text in the file's own XML. It is a reading of the words, not a drawing of the
@@ -89,26 +90,61 @@ func readOffice(path, ext string) ([]officePart, bool) {
 }
 
 // withinOfficeText keeps the paragraphs and rows of the parts until what the page is given reaches mostOfficeText, and drops the rest.
+// When the very first one is larger than the page is given, its start is kept, as a text file's is.
 func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
-	left := mostOfficeText
+	left, kept := mostOfficeText, false
 	for i := range parts {
 		for at, line := range parts[i].Lines {
 			if left -= len(line.Text) + officeLineCost; left < 0 {
 				parts[i].Lines, parts[i].Cut, parts = parts[i].Lines[:at], true, parts[:i+1]
+				if !kept {
+					parts[i].Lines = []officeLine{{Text: startOf(line.Text, left+len(line.Text)), Heading: line.Heading}}
+				}
 				return parts, ok
 			}
+			kept = true
 		}
 		for at, row := range parts[i].Rows {
+			before := left
 			for _, cell := range row {
 				left -= len(cell) + officeLineCost
 			}
 			if left < 0 {
 				parts[i].Rows, parts[i].Cut, parts = parts[i].Rows[:at], true, parts[:i+1]
+				if !kept {
+					parts[i].Rows = [][]string{startOfRow(row, before)}
+				}
 				return parts, ok
 			}
+			kept = true
 		}
 	}
 	return parts, ok
+}
+
+// startOf is the first most bytes of text, ended at a whole character.
+func startOf(text string, most int) string {
+	if most >= len(text) {
+		return text
+	}
+	most = max(most, 0)
+	for most > 0 && !utf8.RuneStart(text[most]) {
+		most--
+	}
+	return text[:most]
+}
+
+// startOfRow is the cells of a row that fit in the room, the last of them cut at what is left.
+func startOfRow(row []string, room int) []string {
+	var kept []string
+	for _, cell := range row {
+		if room -= officeLineCost; room <= 0 {
+			break
+		}
+		cell = startOf(cell, room)
+		kept, room = append(kept, cell), room-len(cell)
+	}
+	return kept
 }
 
 // officeLineCost is what a paragraph or a cell costs of the page beyond its words.
@@ -197,7 +233,7 @@ func docxParts(parts map[string]partFile) ([]officePart, bool) {
 			doc.end(element.Name.Local)
 		}
 	}
-	return []officePart{{Lines: doc.lines, Cut: decoder.tooDeep}}, len(doc.lines) > 0
+	return []officePart{{Lines: doc.lines, Cut: decoder.unfinished()}}, len(doc.lines) > 0
 }
 
 // docxReader is where the reading of a document is: the lines so far, the paragraphs still open, and whether it is in words.
@@ -339,7 +375,10 @@ func xlsxParts(parts map[string]partFile) ([]officePart, bool) {
 			names = append(names, name)
 		}
 	}
-	sort.Slice(names, func(a, b int) bool { return sheetNumber(names[a]) < sheetNumber(names[b]) })
+	// Two names can hold one number, as sheet1 and sheet01 do.
+	sort.Slice(names, func(a, b int) bool {
+		return sheetNumber(names[a]) < sheetNumber(names[b]) || sheetNumber(names[a]) == sheetNumber(names[b]) && names[a] < names[b]
+	})
 	var sheets []officePart
 	for _, name := range names {
 		reader := partReader(parts[name])
@@ -372,6 +411,9 @@ func sharedStrings(file partFile) []string {
 	for {
 		token, err := decoder.Token()
 		if err != nil {
+			if decoder.unfinished() {
+				file.noteCut()
+			}
 			return all
 		}
 		switch element := token.(type) {
@@ -442,7 +484,7 @@ func sheetRows(reader io.Reader, shared []string) ([][]string, bool) {
 			sheet.end(element.Name.Local)
 		}
 	}
-	return sheet.rows, sheet.cut || decoder.tooDeep || len(sheet.rows) == mostRows && moreRows(decoder)
+	return sheet.rows, sheet.cut || decoder.unfinished() || len(sheet.rows) == mostRows && moreRows(decoder)
 }
 
 // sheetReader is where the reading of a sheet is: the rows so far, the row and cell it is in, and whether cells were left out.
@@ -455,15 +497,18 @@ type sheetReader struct {
 	inValue, inline bool
 	cut, done       bool
 	skipping        bool
+	// next is the column of the next cell that names none, and cell the words of the cell being read, put in its row at its end.
+	next int
+	cell strings.Builder
 }
 
 func (s *sheetReader) start(element xml.StartElement) {
 	switch element.Name.Local {
 	case "row":
-		s.row, s.skipping = nil, false
+		s.row, s.skipping, s.next = nil, false, 0
 		s.padTo(element)
 	case "c":
-		s.kind, s.column = "", len(s.row)
+		s.kind, s.column = "", s.next
 		for _, attribute := range element.Attr {
 			switch attribute.Name.Local {
 			case "t":
@@ -509,11 +554,20 @@ func (s *sheetReader) chars(text string) {
 		s.cut = true
 	}
 	if s.column >= 0 && s.column < mostColumns {
+		s.cell.WriteString(cellText(text, s.kind, s.shared))
+	}
+}
+
+// endCell puts the words of the cell in its row, in its column, and moves on to the column after it.
+func (s *sheetReader) endCell() {
+	if s.cell.Len() > 0 && s.column >= 0 && s.column < mostColumns {
 		for len(s.row) <= s.column {
 			s.row = append(s.row, "")
 		}
-		s.row[s.column] += cellText(text, s.kind, s.shared)
+		s.row[s.column] += s.cell.String()
 	}
+	s.cell.Reset()
+	s.next = s.column + 1
 }
 
 func (s *sheetReader) end(name string) {
@@ -522,6 +576,8 @@ func (s *sheetReader) end(name string) {
 		s.inValue = false
 	case "t":
 		s.inline = false
+	case "c":
+		s.endCell()
 	case "row":
 		if s.skipping {
 			return
@@ -555,32 +611,61 @@ func slideBytes(slide officePart) int {
 
 // slideOf is the paragraphs of one slide's XML, under the title "Slide n".
 func slideOf(reader io.Reader, n int) officePart {
-	slide := officePart{Title: "Slide " + strconv.Itoa(n)}
-	var words wordCollector
+	slide := slideReader{part: officePart{Title: "Slide " + strconv.Itoa(n)}}
 	decoder := newWalk(reader)
 	for {
 		token, err := decoder.Token()
 		if err != nil {
-			slide.Cut = decoder.tooDeep
-			return slide
+			slide.part.Cut = decoder.unfinished()
+			return slide.part
 		}
 		switch element := token.(type) {
 		case xml.StartElement:
-			switch element.Name.Local {
-			case "p":
-				words.text.Reset()
-			case "br":
-				words.text.WriteString("\n")
-			}
-			words.start(element.Name.Local)
+			slide.start(element.Name.Local)
 		case xml.CharData:
-			words.chars(element)
-		case xml.EndElement:
-			words.end(element.Name.Local)
-			if element.Name.Local == "p" {
-				slide.addParagraph(words.text.String())
+			if slide.fallbacks == 0 {
+				slide.words.chars(element)
 			}
+		case xml.EndElement:
+			slide.end(element.Name.Local)
 		}
+	}
+}
+
+// slideReader is where the reading of a slide is: its paragraphs so far, the words of the one being read, and how many fallbacks it
+// is in; a shape written twice has the copy for readers that do not know it, in a fallback, left out.
+type slideReader struct {
+	part      officePart
+	words     wordCollector
+	fallbacks int
+}
+
+func (s *slideReader) start(name string) {
+	if name == "Fallback" {
+		s.fallbacks++
+	}
+	if s.fallbacks > 0 {
+		return
+	}
+	switch name {
+	case "p":
+		s.words.text.Reset()
+	case "br":
+		s.words.text.WriteString("\n")
+	}
+	s.words.start(name)
+}
+
+func (s *slideReader) end(name string) {
+	if name == "Fallback" {
+		s.fallbacks--
+	}
+	if s.fallbacks > 0 || name == "Fallback" {
+		return
+	}
+	s.words.end(name)
+	if name == "p" {
+		s.part.addParagraph(s.words.text.String())
 	}
 }
 
@@ -714,13 +799,21 @@ type xmlWalk struct {
 	decoder *xml.Decoder
 	depth   int
 	tooDeep bool
+	// broken is that the part stopped being readable before its end, as a character no XML holds does.
+	broken bool
 }
 
 func newWalk(reader io.Reader) *xmlWalk { return &xmlWalk{decoder: xml.NewDecoder(reader)} }
 
 // Token is the next token of the part, or an error at its end or where it goes too deep.
+// unfinished is that the part was read only in part: it is nested too deep, or it stopped being readable.
+func (w *xmlWalk) unfinished() bool { return w.tooDeep || w.broken }
+
 func (w *xmlWalk) Token() (xml.Token, error) {
 	token, err := w.decoder.Token()
+	if err != nil && err != io.EOF {
+		w.broken = true
+	}
 	switch token.(type) {
 	case xml.StartElement:
 		if w.depth++; w.depth > mostXMLDepth {

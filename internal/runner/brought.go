@@ -169,7 +169,7 @@ func broughtTips(ctx context.Context, env []string, before Start, heads []string
 	if err != nil || len(brought) == 0 {
 		return nil, nil, err
 	}
-	tips, bases := tipsOf(brought), []string(nil)
+	tips, bases := newestFirst(tipsOf(brought), since.checkedOut), []string(nil)
 	if standsOnOwn(brought, own) {
 		tips, bases = oldestFirst(brought, own)
 	}
@@ -364,6 +364,28 @@ func commitIn(line string) (commit, bool) {
 
 // mostListed stops a listing of commits one past the most that are looked at, so a longer one is seen to be.
 func mostListed() string { return "--max-count=" + strconv.Itoa(mostCommits+1) }
+
+// newestFirst is the tips with the one the head was first moved onto last first. The head moved onto each commit that a pull checked out in the
+// order of the log, not in the order of the commits' dates, which a rewrite made on another machine need not keep; a tip no pull
+// checked out is one the head reaches, and is the newest.
+func newestFirst(tips, checkedOut []string) []string {
+	rank := make(map[string]int, len(checkedOut))
+	for at, name := range checkedOut {
+		// A rebasing pull moves the head onto the commit it was on again as it starts, so the first time is when it was brought.
+		if _, seen := rank[name]; !seen {
+			rank[name] = at + 1
+		}
+	}
+	rankOf := func(tip string) int {
+		if at, ok := rank[tip]; ok {
+			return at
+		}
+		return len(checkedOut) + 1
+	}
+	ordered := slices.Clone(tips)
+	slices.SortStableFunc(ordered, func(a, b string) int { return rankOf(b) - rankOf(a) })
+	return ordered
+}
 
 // tipsOf is each brought commit no other brought commit has as a parent: the ends of what was brought.
 func tipsOf(brought []commit) []string {

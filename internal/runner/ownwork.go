@@ -81,16 +81,9 @@ func undoChange(ctx context.Context, g turnGit, base, start, tree, parentTree, a
 	if err != nil || len(copied) == 0 {
 		return base, err
 	}
-	// A change the start folder already held was not made by the turn and was not copied by a pull.
-	held, err := pathsCopiedIn(ctx, g, start, tree, parentTree, after)
-	for path := range held {
-		delete(copied, path)
-	}
-	if err != nil && !errors.Is(err, errTellApart) {
+	copied, err = withoutHeldByStart(ctx, g, start, tree, parentTree, after, copied)
+	if err != nil || len(copied) == 0 {
 		return base, err
-	}
-	if len(copied) == 0 {
-		return base, nil
 	}
 	undone, conflicted, err := mergeTree(ctx, g, base, parentTree, after, tree)
 	if err != nil {
@@ -102,6 +95,23 @@ func undoChange(ctx context.Context, g turnGit, base, start, tree, parentTree, a
 		}
 	}
 	return withPathsOf(ctx, g, base, undone, copied)
+}
+
+// withoutHeldByStart is the copied paths less those whose change the start folder already held, which the turn did not make and no
+// pull copied. A path left that the start edited otherwise has the start's own edit in it, which undoing the commit's change there
+// would take with it, so it cannot be told apart.
+func withoutHeldByStart(ctx context.Context, g turnGit, start, tree, parentTree, after string, copied map[string]bool) (map[string]bool, error) {
+	held, err := pathsCopiedIn(ctx, g, start, tree, parentTree, after)
+	if err != nil && !errors.Is(err, errTellApart) {
+		return nil, err
+	}
+	for path := range held {
+		delete(copied, path)
+	}
+	if len(copied) == 0 {
+		return copied, nil
+	}
+	return copied, startEdited(ctx, g, start, parentTree, copied)
 }
 
 // errTellApart is that the agent's own work and what was brought change a path in ways that cannot be told apart.
@@ -149,6 +159,20 @@ func pathsCopiedIn(ctx context.Context, g turnGit, base, tree, parent, after str
 		delete(copied, entry.path)
 	}
 	return copied, nil
+}
+
+// startEdited is an error naming a path of copied that the start differs from the parent tree at.
+func startEdited(ctx context.Context, g turnGit, start, parentTree string, copied map[string]bool) error {
+	edited, err := g.changes(ctx, parentTree, start)
+	if err != nil {
+		return err
+	}
+	for _, entry := range edited {
+		if copied[entry.path] {
+			return fmt.Errorf("%w: %s", errTellApart, entry.path)
+		}
+	}
+	return nil
 }
 
 // withPathsOf is the base with each of paths as the other tree holds it.

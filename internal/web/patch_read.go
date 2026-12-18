@@ -95,8 +95,9 @@ func (p *patchReading) draw(line []byte) {
 	}
 	p.used += int64(len(line))
 	p.left -= int64(len(line))
-	// The harness is untrusted and need not write UTF-8; this keeps a stray byte from turning the rest of a line into mojibake.
-	p.reader.read(strings.ToValidUTF8(string(bytes.TrimRight(line, "\r\n")), "\uFFFD"))
+	// The patch's own line ending is the newline; a carriage return before it is the file's. The harness is untrusted and need not write
+	// UTF-8; this keeps a stray byte from turning the rest of a line into mojibake.
+	p.reader.read(strings.ToValidUTF8(string(bytes.TrimSuffix(line, []byte("\n"))), "\uFFFD"))
 }
 
 // lineUpTo is the next line, its ending included, with no more than most+1 of its bytes kept: the rest of a longer line is read

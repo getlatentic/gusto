@@ -38,7 +38,9 @@ import (
 
 type Server struct {
 	// patches keeps what each record's patch says.
-	patches   *patchCache
+	patches *patchCache
+	// proofs keeps each record's proof until one of its files changes.
+	proofs    proofCache
 	index     *tasks.Index
 	instances *instance.Store
 	queue     *tasks.Queue

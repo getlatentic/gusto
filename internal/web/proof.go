@@ -32,6 +32,17 @@ func (s *Server) proofOf(id string, dir task.Dir, manifest *record.Manifest) *pr
 	if manifest == nil {
 		return nil
 	}
+	state := stateOf(dir)
+	if held, ok := s.proofs.get(id, state); ok {
+		return held
+	}
+	shown := s.checkedProof(id, dir, manifest)
+	s.proofs.put(id, state, shown)
+	return shown
+}
+
+// checkedProof checks a record, reading all of its files.
+func (s *Server) checkedProof(id string, dir task.Dir, manifest *record.Manifest) *proof {
 	shown := &proof{Files: len(manifest.Files), Bundle: "/jobs/" + id + "/bundle"}
 	wrong, err := record.Check(dir)
 	if err != nil {
