@@ -84,6 +84,29 @@ func (m LogMarks) endIn(text []byte, name string) (end int, found bool) {
 	return at + len(last), true
 }
 
+// logsMiss says whether no log names a commit as one a head moved onto, as a repository that keeps no reflog has none: then the
+// logs cannot tell the commits the agent made from those it fetched. A repository that keeps its refs in a reftable has no plain
+// log to look in.
+func (a agentRepo) logsMiss(ctx context.Context, commit string) bool {
+	if _, table := a.reftable(ctx); table {
+		return false
+	}
+	logs, _ := a.plainLogs()
+	left := int64(mostRefsFile)
+	for _, name := range logs {
+		text, ok := a.readPlain(name, left)
+		if !ok {
+			continue
+		}
+		left -= int64(len(text))
+		// A line is the commit moved from, then the commit moved onto, each followed by a space.
+		if bytes.Contains(text, []byte(" "+commit+" ")) {
+			return false
+		}
+	}
+	return true
+}
+
 // logsCut says whether the HEAD log no longer holds the entry it ended in when the turn began, or is gone, as expiring the reflog
 // leaves it. A repository that keeps its refs in a reftable keeps no plain HEAD log to measure.
 func (a agentRepo) logsCut(ctx context.Context, marks LogMarks) bool {

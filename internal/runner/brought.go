@@ -86,8 +86,8 @@ func writeOwnPatch(dir task.Dir, before Start, after string, whole int64, scan f
 		return
 	}
 	// The logs are what tell the agent's own commits from fetched ones; with them cut short there is no telling the turn's apart.
-	if repo.logsCut(ctx, before.Logs) {
-		slog.Warn("the agent's HEAD log was cut short, so what a pull brought is not told apart", "task", dir.Path())
+	if repo.logsCut(ctx, before.Logs) || now != before.Head && repo.logsMiss(ctx, now) {
+		slog.Warn("the agent's HEAD log was cut short, or does not name where the head is, so what a pull brought is not told apart", "task", dir.Path())
 		return
 	}
 	if err := ownPatch(ctx, dir, repo, before, ownEnd{heads: append([]string{now}, merging...), after: after, whole: whole, scan: scan}); err != nil {
@@ -227,6 +227,9 @@ type sinceStart struct {
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
 	log := repo.headLogSince(ctx, before, objects)
+	if log.unsaid {
+		return sinceStart{}, errors.New("an entry of the HEAD log says nothing of what moved the head")
+	}
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made, madeBeforePull: log.madeBeforePull,
 		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked}
 	fetchHeads := repo.fetchHeadSet()

@@ -1,3 +1,4 @@
+import { isPlainClick } from "@/lib/clicks"
 import { InfoIcon, UserIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
@@ -83,7 +84,9 @@ function Notice({ turn }: { turn: TurnView }) {
               className="font-medium text-inherit"
               href={withBase(href)}
               onClick={(event) =>
-                openFile(href, turn.File) && event.preventDefault()
+                isPlainClick(event) &&
+                openFile(href, turn.File) &&
+                event.preventDefault()
               }
             >
               Open it

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/xml"
+	"errors"
 	"io"
 	"os"
 	"regexp"
@@ -179,7 +180,7 @@ func docxParts(parts map[string]partFile) ([]officePart, bool) {
 	}
 	defer reader.Close()
 	var doc docxReader
-	decoder := xml.NewDecoder(reader)
+	decoder := newWalk(reader)
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -189,14 +190,14 @@ func docxParts(parts map[string]partFile) ([]officePart, bool) {
 		case xml.StartElement:
 			doc.start(element)
 		case xml.CharData:
-			if doc.inText && len(doc.open) > 0 {
+			if doc.inText && doc.skipping == 0 && len(doc.open) > 0 {
 				doc.top().text.Write(element)
 			}
 		case xml.EndElement:
 			doc.end(element.Name.Local)
 		}
 	}
-	return []officePart{{Lines: doc.lines}}, len(doc.lines) > 0
+	return []officePart{{Lines: doc.lines, Cut: decoder.tooDeep}}, len(doc.lines) > 0
 }
 
 // docxReader is where the reading of a document is: the lines so far, the paragraphs still open, and whether it is in words.
@@ -205,11 +206,16 @@ type docxReader struct {
 	open     []*paragraph
 	inText   bool
 	inChange bool
+	// skipping is how many fallbacks it is in: a text box is written twice, and the copy for readers that do not know it is left out.
+	skipping int
 }
 
 func (d *docxReader) top() *paragraph { return d.open[len(d.open)-1] }
 
 func (d *docxReader) start(element xml.StartElement) {
+	if d.skips(element.Name.Local, 1) {
+		return
+	}
 	switch element.Name.Local {
 	case "p":
 		d.open = append(d.open, &paragraph{})
@@ -229,6 +235,14 @@ func (d *docxReader) start(element xml.StartElement) {
 	}
 }
 
+// skips says whether an element that is entered (1) or left (-1) is in a fallback, or is the fallback itself.
+func (d *docxReader) skips(name string, step int) bool {
+	if name == "Fallback" {
+		d.skipping += step
+	}
+	return d.skipping > 0
+}
+
 func (d *docxReader) write(text string) {
 	if len(d.open) > 0 {
 		d.top().text.WriteString(text)
@@ -236,6 +250,9 @@ func (d *docxReader) write(text string) {
 }
 
 func (d *docxReader) end(name string) {
+	if d.skips(name, -1) {
+		return
+	}
 	switch name {
 	case "t":
 		d.inText = false
@@ -280,28 +297,33 @@ var slideName = regexp.MustCompile(`^ppt/slides/slide(\d+)\.xml$`)
 
 // pptxParts is the text of each slide, the first line of it as the slide's title.
 func pptxParts(parts map[string]partFile) ([]officePart, bool) {
-	byNumber := map[int]string{}
-	var numbered []int
+	type slideFile struct {
+		n    int
+		name string
+	}
+	var files []slideFile
 	for name := range parts {
 		if match := slideName.FindStringSubmatch(name); match != nil {
 			n, _ := strconv.Atoi(match[1])
-			byNumber[n] = name
-			numbered = append(numbered, n)
+			files = append(files, slideFile{n, name})
 		}
 	}
-	sort.Ints(numbered)
+	// Two names can hold one number, as slide1 and slide01 do.
+	sort.Slice(files, func(a, b int) bool {
+		return files[a].n < files[b].n || files[a].n == files[b].n && files[a].name < files[b].name
+	})
 	var slides []officePart
 	kept := 0
-	for _, n := range numbered {
-		reader := partReader(parts[byNumber[n]])
+	for _, file := range files {
+		reader := partReader(parts[file.name])
 		if reader == nil {
 			continue
 		}
-		slide := slideOf(reader, n)
+		slide := slideOf(reader, file.n)
 		reader.Close()
 		slides = append(slides, slide)
 		if kept += slideBytes(slide); kept > mostOfficeText {
-			parts[byNumber[n]].noteCut()
+			parts[file.name].noteCut()
 			break
 		}
 	}
@@ -346,7 +368,7 @@ func sharedStrings(file partFile) []string {
 	defer reader.Close()
 	var all []string
 	var words wordCollector
-	decoder := xml.NewDecoder(reader)
+	decoder := newWalk(reader)
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -405,7 +427,7 @@ func columnNumber(reference string) int {
 
 func sheetRows(reader io.Reader, shared []string) ([][]string, bool) {
 	sheet := sheetReader{shared: shared}
-	decoder := xml.NewDecoder(reader)
+	decoder := newWalk(reader)
 	for len(sheet.rows) < mostRows {
 		token, err := decoder.Token()
 		if err != nil {
@@ -420,7 +442,7 @@ func sheetRows(reader io.Reader, shared []string) ([][]string, bool) {
 			sheet.end(element.Name.Local)
 		}
 	}
-	return sheet.rows, sheet.cut || len(sheet.rows) == mostRows && moreRows(decoder)
+	return sheet.rows, sheet.cut || decoder.tooDeep || len(sheet.rows) == mostRows && moreRows(decoder)
 }
 
 // sheetReader is where the reading of a sheet is: the rows so far, the row and cell it is in, and whether cells were left out.
@@ -483,7 +505,7 @@ func (s *sheetReader) end(name string) {
 }
 
 // moreRows says whether the sheet has a row after those read.
-func moreRows(decoder *xml.Decoder) bool {
+func moreRows(decoder *xmlWalk) bool {
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -508,10 +530,11 @@ func slideBytes(slide officePart) int {
 func slideOf(reader io.Reader, n int) officePart {
 	slide := officePart{Title: "Slide " + strconv.Itoa(n)}
 	var words wordCollector
-	decoder := xml.NewDecoder(reader)
+	decoder := newWalk(reader)
 	for {
 		token, err := decoder.Token()
 		if err != nil {
+			slide.Cut = decoder.tooDeep
 			return slide
 		}
 		switch element := token.(type) {
@@ -567,4 +590,32 @@ func cellText(value, kind string, shared []string) string {
 		return shared[index]
 	}
 	return value
+}
+
+// mostXMLDepth is how many elements deep a part of a document may go: a document's own are a few dozen deep, and each open element
+// is held until its end.
+const mostXMLDepth = 256
+
+// xmlWalk is an XML decoder that stops at the first element deeper than mostXMLDepth.
+type xmlWalk struct {
+	decoder *xml.Decoder
+	depth   int
+	tooDeep bool
+}
+
+func newWalk(reader io.Reader) *xmlWalk { return &xmlWalk{decoder: xml.NewDecoder(reader)} }
+
+// Token is the next token of the part, or an error at its end or where it goes too deep.
+func (w *xmlWalk) Token() (xml.Token, error) {
+	token, err := w.decoder.Token()
+	switch token.(type) {
+	case xml.StartElement:
+		if w.depth++; w.depth > mostXMLDepth {
+			w.tooDeep = true
+			return nil, errors.New("elements nested too deep")
+		}
+	case xml.EndElement:
+		w.depth--
+	}
+	return token, err
 }

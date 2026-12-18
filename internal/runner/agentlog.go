@@ -34,6 +34,9 @@ type headLog struct {
 	// brought or made a merge: work the pull may have brought a copy of, as an upstream that squash-merged the agent's pushed branch
 	// does.
 	madeBeforePull []string
+	// unsaid is whether an entry says nothing of what moved the head, as one `git update-ref` writes with no message: whether the
+	// commit it moved onto was made or fetched is then not told.
+	unsaid bool
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -143,6 +146,17 @@ func (a agentRepo) listFolder(name string, most int) []fs.DirEntry {
 	return entries
 }
 
+// noteUnsaid notes a line that is an entry with no message.
+func (log *headLog) noteUnsaid(line []byte, at time.Time) {
+	if len(line) > mostLogLine || bytes.IndexByte(line, '\t') >= 0 {
+		return
+	}
+	// With a tab added it reads as an entry with no message.
+	if commit, _ := lineEntry(append(line[:len(line):len(line)], '\t'), at); commit != "" {
+		log.unsaid = true
+	}
+}
+
 // mostLogLine is the longest line of a log that is read: git's own are a few hundred bytes, and a longer one is no entry.
 const mostLogLine = 64 << 10
 
@@ -161,6 +175,7 @@ func (log *headLog) read(text []byte, at time.Time) {
 		var line []byte
 		line, text, _ = bytes.Cut(text, []byte("\n"))
 		commit, message := lineEntry(line, at)
+		log.noteUnsaid(line, at)
 		commit = strings.Clone(commit)
 		switch {
 		case commit == "":
