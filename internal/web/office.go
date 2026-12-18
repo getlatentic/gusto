@@ -460,6 +460,7 @@ func (s *sheetReader) start(element xml.StartElement) {
 	switch element.Name.Local {
 	case "row":
 		s.row = nil
+		s.padTo(element)
 	case "c":
 		s.kind, s.column = "", len(s.row)
 		for _, attribute := range element.Attr {
@@ -474,6 +475,18 @@ func (s *sheetReader) start(element xml.StartElement) {
 		s.inValue = true
 	case "t":
 		s.inline = s.kind == "inlineStr"
+	}
+}
+
+// padTo adds the empty rows that lie before the row it is at, as a sheet leaves out a row with nothing in it and says which row
+// each is by its number.
+func (s *sheetReader) padTo(row xml.StartElement) {
+	for _, attribute := range row.Attr {
+		if number, err := strconv.Atoi(attribute.Value); err == nil && attribute.Name.Local == "r" {
+			for len(s.rows)+1 < number && len(s.rows) < mostRows {
+				s.rows = append(s.rows, []string{})
+			}
+		}
 	}
 }
 
@@ -588,7 +601,10 @@ func fewEntries(file io.ReaderAt, size int64, most int) bool {
 	// where this record starts and to be no larger than the entries it is said to hold could be.
 	directory, offset := int64(binary.LittleEndian.Uint32(tail[at+12:])), int64(binary.LittleEndian.Uint32(tail[at+16:]))
 	endAt := size - int64(len(tail)) + int64(at)
-	return directory <= int64(most)*mostEntryBytes && offset+directory == endAt
+	// The reader starts at the offset when there is an entry there, whatever the size says, and goes on while there are entries; so
+	// what lies from there to this record is bounded too. Data before the zip, or the larger records, add a little to it.
+	room := int64(most) * mostEntryBytes
+	return directory <= room && offset <= endAt && endAt-offset <= room
 }
 
 // cellText is what a cell's value says: the shared string it names when it is one, as the cell's kind says, and its text otherwise.

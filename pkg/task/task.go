@@ -224,7 +224,7 @@ func (d Dir) readOut(n string, most int64) ([]byte, int64, error) {
 // name, which the runner would write through, wait on, or fail at; whatever is there is removed first and the file is made new,
 // so it is neither followed nor waited on. out/ itself must be a folder.
 func (d Dir) CreateOut(n string) (*os.File, error) {
-	root, err := d.outRoot()
+	root, err := d.writableOutRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,7 @@ func (d Dir) WriteOut(n string, data []byte) error {
 
 // RemoveOut removes whatever is at out/n, not following a link.
 func (d Dir) RemoveOut(n string) error {
-	root, err := d.outRoot()
+	root, err := d.writableOutRoot()
 	if err != nil {
 		return err
 	}
@@ -271,8 +271,8 @@ func removeAll(root *os.Root, n string) error {
 
 // mostRemovedDepth and mostRemovedEntries bound how far allowTree goes into a folder it is to remove.
 const (
-	mostRemovedDepth   = 64
-	mostRemovedEntries = 4096
+	mostRemovedDepth   = 512
+	mostRemovedEntries = 65536
 )
 
 // allowTree gives the owner every permission on a folder and the folders in it.
@@ -302,6 +302,29 @@ func allowTree(root *os.Root, name string, depth int) {
 func (d Dir) outRoot() (*os.Root, error) {
 	if info, err := os.Lstat(d.Out()); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a folder", d.Out())
+	}
+	return os.OpenRoot(d.Out())
+}
+
+// writableOutRoot is outRoot for the runner to write in. An agent that can write beside out/ may have put a link or a file in its
+// place, or taken its permissions away; the runner owns the record, so the link or file is removed (not followed) and a folder is
+// made, and a folder is given its owner's permissions back.
+func (d Dir) writableOutRoot() (*os.Root, error) {
+	info, err := os.Lstat(d.Out())
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("%s is not a folder", d.Out())
+	case !info.IsDir():
+		if err := os.Remove(d.Out()); err != nil {
+			return nil, err
+		}
+		if err := os.Mkdir(d.Out(), 0o755); err != nil {
+			return nil, err
+		}
+	case info.Mode().Perm()&0o700 != 0o700:
+		if err := os.Chmod(d.Out(), 0o755); err != nil {
+			return nil, err
+		}
 	}
 	return os.OpenRoot(d.Out())
 }

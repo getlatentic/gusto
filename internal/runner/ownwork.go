@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,10 +31,16 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 	}
 	// Newest first: a later commit's change is undone before an earlier one's, so each is undone from the state it left.
 	slices.Reverse(lines)
+	parents := map[string]string{}
+	for _, line := range lines {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			parents[fields[0]] = fields[1]
+		}
+	}
 	for _, line := range lines {
 		// A merge's change is not one change; the commit the agent made to resolve a pull is not work a pull copied.
 		if fields := strings.Fields(line); len(fields) == 2 {
-			if base, err = withCommitUndone(ctx, g, base, fields[0], fields[1], end.after); err != nil {
+			if base, err = withCommitUndone(ctx, g, base, fields[0], parents, end.after); err != nil {
 				return "", err
 			}
 		}
@@ -41,27 +48,57 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 	return base, nil
 }
 
-// withCommitUndone is the base with the change the commit made from its parent undone at each path where the base holds it.
-func withCommitUndone(ctx context.Context, g turnGit, base, commit, parent, after string) (string, error) {
-	trees, err := gitOut(ctx, g.env, nil, "rev-parse", commit+"^{tree}", parent+"^{tree}")
-	names := strings.Fields(string(trees))
-	if err != nil || len(names) != 2 {
-		return base, nil
+// withCommitUndone is the base with the change the commit made undone at each path where the base holds it. The change is the
+// commit's from its parent. Where the base holds none of the agent's earlier commits that the parent holds, and so lacks what the
+// change builds on, it is the change from the agent's commit before that, and so on back through the agent's own commits.
+func withCommitUndone(ctx context.Context, g turnGit, base, commit string, parents map[string]string, after string) (string, error) {
+	tree, err := treeOfCommit(ctx, g, commit)
+	if err != nil || tree == "" {
+		return base, err
 	}
-	copied, err := pathsCopiedIn(ctx, g, base, names[0], names[1], after)
+	for from, seen := parents[commit], 0; from != "" && seen <= mostMadeCommits; seen++ {
+		parentTree, err := treeOfCommit(ctx, g, from)
+		if err != nil || parentTree == "" {
+			return base, err
+		}
+		undone, err := undoChange(ctx, g, base, tree, parentTree, after)
+		if errors.Is(err, errTellApart) && parents[from] != "" {
+			from = parents[from]
+			continue
+		}
+		return undone, err
+	}
+	return base, nil
+}
+
+// undoChange is the base with the change from the parent tree to the tree undone at each path where the base holds it.
+func undoChange(ctx context.Context, g turnGit, base, tree, parentTree, after string) (string, error) {
+	copied, err := pathsCopiedIn(ctx, g, base, tree, parentTree, after)
 	if err != nil || len(copied) == 0 {
 		return base, err
 	}
-	undone, conflicted, err := mergeTree(ctx, g, base, names[1], after, names[0])
+	undone, conflicted, err := mergeTree(ctx, g, base, parentTree, after, tree)
 	if err != nil {
 		return "", err
 	}
 	for _, path := range conflicted {
 		if copied[path] {
-			return "", fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", path)
+			return "", fmt.Errorf("%w: %s", errTellApart, path)
 		}
 	}
 	return withPathsOf(ctx, g, base, undone, copied)
+}
+
+// errTellApart is that the agent's own work and what was brought change a path in ways that cannot be told apart.
+var errTellApart = errors.New("the agent's own work and what was brought change a path in ways that cannot be told apart")
+
+// treeOfCommit is the tree a commit holds, or nothing when the commit is not there.
+func treeOfCommit(ctx context.Context, g turnGit, commit string) (string, error) {
+	out, err := gitOut(ctx, g.env, nil, "rev-parse", commit+"^{tree}")
+	if err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // pathsCopiedIn is each path the commit's tree changed from its parent's that the base already holds as the commit made it: applying
@@ -82,7 +119,7 @@ func pathsCopiedIn(ctx context.Context, g turnGit, base, tree, parent, after str
 	}
 	for _, entry := range made {
 		if conflicts[entry.path] {
-			return nil, fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", entry.path)
+			return nil, fmt.Errorf("%w: %s", errTellApart, entry.path)
 		}
 	}
 	moved, err := g.changes(ctx, base, applied)

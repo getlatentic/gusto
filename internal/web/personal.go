@@ -105,7 +105,7 @@ const mostFiles = 50000
 // filesJSON lists the regular files of an agent's folder. A link is not followed or listed, and git's own directory is not
 // part of the work.
 func (s *Server) filesJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.sharedOr404(w, r)
 	if !found {
 		return
 	}
@@ -149,7 +149,7 @@ func folderFiles(root string) ([]syncedFile, bool) {
 
 // fileBytes gives one file of an agent's folder whole, with ranges, resolved inside the folder as the viewer does.
 func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.sharedOr404(w, r)
 	if !found {
 		return
 	}
