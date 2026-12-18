@@ -345,7 +345,7 @@ describe("a task's page", () => {
       within(proof).getByRole("button", { name: "Verify this run" })
     )
     expect(proof.textContent).toContain(
-      "Verified: signed by acme, and all 1 files match."
+      "Verified: signed by acme, and its file matches."
     )
     expect(proof.textContent).toContain(
       "Check it on your own machine, without gusto."
@@ -388,7 +388,7 @@ describe("a task's page", () => {
     for (const [change, words] of [
       [
         { Signed: false, Signer: "", Key: "" },
-        "All 1 files match. Not signed: this server had no signing key when it ran.",
+        "Its file matches. Not signed: this server had no signing key when it ran.",
       ],
       [
         {
@@ -396,7 +396,7 @@ describe("a task's page", () => {
           Signer: "",
           Unchecked: "its key, stranger, is not in the keyring",
         },
-        "All 1 files match; its key, stranger, is not in the keyring.",
+        "Its file matches; its key, stranger, is not in the keyring.",
       ],
     ] as const) {
       const { unmount } = draw(taskOf({ Proof: { ...proof, ...change } }))

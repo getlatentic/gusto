@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 
 import { heard } from "@/domain/work"
 import { withBase } from "@/lib/base"
@@ -23,8 +23,9 @@ export function useWatch(
 ): Watched {
   const [watched, setWatched] = useState<Watched>({ said: "", ended: "" })
   const ended = useEffectEvent(onEnded)
-  // attempt counts the times a stream the server closed was opened again while the task was still live.
-  const [attempt, setAttempt] = useState(0)
+  // reopened counts the times in a row a stream the server closed was opened again while the task was still live.
+  const [round, setRound] = useState(0)
+  const reopened = useRef(0)
   useEffect(() => {
     if (!live) return
     const stream = new EventSource(withBase(`/watch/${encodeURIComponent(id)}`))
@@ -34,6 +35,8 @@ export function useWatch(
       first = true
     }
     stream.onmessage = (event: MessageEvent<string>) => {
+      // A stream that is giving words is a good one: the next time it drops is counted afresh.
+      reopened.current = 0
       const from = first
       first = false
       setWatched((was) => ({
@@ -48,8 +51,10 @@ export function useWatch(
       if (stream.readyState !== EventSource.CLOSED) return
       stream.close()
       ended()
-      if (attempt < mostReopens)
-        retry = window.setTimeout(() => setAttempt(attempt + 1), reopenAfter)
+      if (reopened.current < mostReopens) {
+        reopened.current += 1
+        retry = window.setTimeout(() => setRound((now) => now + 1), reopenAfter)
+      }
     }
     stream.addEventListener("ended", (event) => {
       stream.close()
@@ -63,6 +68,6 @@ export function useWatch(
       stream.close()
       window.clearTimeout(retry)
     }
-  }, [id, live, attempt])
+  }, [id, live, round])
   return watched
 }

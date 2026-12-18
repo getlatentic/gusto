@@ -38,6 +38,8 @@ func (s *Server) wantedPage(w http.ResponseWriter, r *http.Request) string {
 
 // ownPath is a path on this server: it begins with one slash, and nothing a browser would read as another host.
 func ownPath(path string) bool {
+	// A browser drops tabs and line ends from an address before it reads it, so none may be in one.
 	return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") && !strings.HasPrefix(path, "/\\") &&
-		!strings.ContainsAny(path, "\\\r\n") && !strings.HasPrefix(path, "/auth/") && !strings.HasPrefix(path, "/login")
+		!strings.ContainsFunc(path, func(r rune) bool { return r < ' ' || r == 0x7f || r == '\\' }) &&
+		!strings.HasPrefix(path, "/auth/") && !strings.HasPrefix(path, "/login")
 }

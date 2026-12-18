@@ -135,7 +135,7 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
                     {action.days} {plural(action.days, "day")} ago
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {action.bytes} bytes
+                    {action.bytes} {plural(action.bytes, "byte")}
                   </TableCell>
                 </TableRow>
               ))}
