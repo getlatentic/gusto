@@ -181,14 +181,42 @@ func (d Dir) OpenOut(n string) (*os.File, error) {
 	return file, nil
 }
 
-// ReadOut reads out/n whole, as OpenOut opens it.
-func (d Dir) ReadOut(n string) ([]byte, error) {
+// ErrOutTooLarge is what ReadOut says of a file larger than the reader allows.
+var ErrOutTooLarge = errors.New("the file is larger than may be read")
+
+// ReadOut reads out/n whole, as OpenOut opens it, when it is at most most bytes: an agent that can write out/ can leave a file of
+// any size there.
+func (d Dir) ReadOut(n string, most int64) ([]byte, error) {
+	text, skipped, err := d.readOut(n, most)
+	if err == nil && skipped > 0 {
+		return nil, ErrOutTooLarge
+	}
+	return text, err
+}
+
+// ReadOutEnd reads the last most bytes of out/n, as OpenOut opens it, and how many bytes before them it left unread.
+func (d Dir) ReadOutEnd(n string, most int64) (text []byte, skipped int64, err error) {
+	return d.readOut(n, most)
+}
+
+// readOut reads the last most bytes of out/n into a buffer of their size, and says how many bytes came before them.
+func (d Dir) readOut(n string, most int64) ([]byte, int64, error) {
 	file, err := d.OpenOut(n)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
-	return io.ReadAll(file)
+	info, err := file.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	skipped := max(info.Size()-most, 0)
+	text := make([]byte, info.Size()-skipped)
+	read, err := file.ReadAt(text, skipped)
+	if err != nil && err != io.EOF {
+		return nil, 0, err
+	}
+	return text[:read], skipped, nil
 }
 
 // CreateOut makes out/n afresh for the runner to write. An agent that can write out/ can leave a link, a pipe or a folder at the

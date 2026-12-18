@@ -26,6 +26,8 @@ export function ChangesPage() {
       />
       <PageBody className="max-w-5xl">
         <TurnChanges
+          // Each turn's changes are a page of their own: nothing written about one carries to the next.
+          key={address}
           href={address}
           // Words typed while the comment was sending stay here to be sent, rather than lost with the page.
           onSent={(landed, left) => {

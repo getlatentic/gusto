@@ -1,95 +1,79 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
 )
 
-// mostMadeCommits is how many of the agent's own commits are read for the paths they touched, and mostMadePaths how many paths;
-// past either, the turn's own changes are not told apart.
-const (
-	mostMadeCommits = 4096
-	mostMadePaths   = 1 << 16
-)
+// mostMadeCommits is how many of the agent's own commits made before a pull are read to find the one it stood on.
+const mostMadeCommits = 4096
 
-// withOwnWorkAsTheyStarted takes each path the agent's own commits changed this turn before a pull, and that what was brought
-// changed to the same result, back to how the turn found it. An upstream that squash-merged the agent's pushed work brings a new
-// commit holding the agent's change, so the base already holds it; the change is still the turn's, as the agent made it.
+// withOwnWorkAsTheyStarted takes the agent's own work back out of what was brought. An upstream that squash-merged the agent's
+// pushed work brings a commit holding the agent's change, so the base holds it; it is the turn's, as the agent made it. The base is
+// three-way merged back toward the turn's start from the agent's own commit before the pull: that commit's change is undone in the
+// base, where the base holds it as the agent made it or as a copy, and left alone where it does not, as a change both sides made
+// alike merges to one. What others changed in the same files stays. A merge that conflicts cannot tell the agent's work from what was brought, so no turn.patch is written.
 func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, before Start, base string, end turnEnd) (string, error) {
 	if len(end.made) == 0 {
 		return base, nil
 	}
 	if len(end.made) > mostMadeCommits {
-		return "", fmt.Errorf("the agent made %d commits, more than the %d the runner reads", len(end.made), mostMadeCommits)
+		return "", fmt.Errorf("the agent made %d commits before a pull, more than the %d the runner reads", len(end.made), mostMadeCommits)
 	}
-	touched, err := pathsTouchedBy(ctx, g, end.made)
-	if err != nil || len(touched) == 0 {
+	own, err := withoutDescendantsOf(ctx, g, end.made, end.tips)
+	if err != nil {
+		return "", err
+	}
+	tip, err := latestOf(ctx, g, own)
+	if err != nil || tip == "" {
 		return base, err
 	}
-	restore, err := startedAndBaseHoldAlike(ctx, g, before, base, end.after, touched)
-	if err != nil || len(restore) == 0 {
-		return base, err
+	tree, err := gitOut(ctx, g.env, nil, "rev-parse", "--verify", "--quiet", tip+"^{tree}")
+	if err != nil {
+		return base, nil
 	}
-	var info bytes.Buffer
-	for _, entry := range restore {
-		// The turn's start holds the path as the first side says; mode 000000 takes it out where the start held none.
-		fmt.Fprintf(&info, "%s %s\t%s\x00", entry.mode, entry.object, entry.path)
+	merged, conflicted, err := mergeTree(ctx, g, base, before.Tree, end.after, strings.TrimSpace(string(tree)))
+	if err != nil {
+		return "", err
 	}
-	return treeWith(ctx, g, base, &info, "update-index", "-z", "--index-info")
+	if len(conflicted) > 0 {
+		return "", fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", conflicted[0])
+	}
+	return merged, nil
 }
 
-// startedAndBaseHoldAlike is each of the touched paths the turn changed, from its start to its end, that the base already holds as
-// it ends.
-func startedAndBaseHoldAlike(ctx context.Context, g turnGit, before Start, base, after string, touched map[string]bool) ([]rawEntry, error) {
-	whole, err := g.changes(ctx, before.Tree, after)
+// withoutDescendantsOf is the commits that do not stand on one of the brought tips: a commit the agent made after taking in what
+// was brought, as the merge that resolved a conflicting pull is, holds it.
+func withoutDescendantsOf(ctx context.Context, g turnGit, commits, tips []string) ([]string, error) {
+	if len(tips) == 0 {
+		return commits, nil
+	}
+	var asked strings.Builder
+	for _, commit := range commits {
+		asked.WriteString(commit + "\n")
+	}
+	for _, tip := range tips {
+		asked.WriteString("^" + tip + "\n")
+	}
+	output, err := gitOut(ctx, g.env, strings.NewReader(asked.String()), "rev-list", "--ancestry-path", "--ignore-missing", "--stdin")
 	if err != nil {
 		return nil, err
 	}
-	differs, err := g.changes(ctx, base, after)
+	standing := map[string]bool{}
+	for _, name := range strings.Fields(string(output)) {
+		standing[name] = true
+	}
+	return slices.DeleteFunc(slices.Clone(commits), func(commit string) bool { return standing[commit] }), nil
+}
+
+// latestOf is the one of commits that no other of them is a descendant of, when git lists them newest first; else nothing.
+func latestOf(ctx context.Context, g turnGit, commits []string) (string, error) {
+	output, err := gitOut(ctx, g.env, strings.NewReader(strings.Join(commits, "\n")+"\n"), "rev-list", "--topo-order",
+		"--max-count=1", "--ignore-missing", "--stdin")
 	if err != nil {
-		return nil, err
+		return "", nil
 	}
-	differing := map[string]bool{}
-	for _, entry := range differs {
-		differing[entry.path] = true
-	}
-	return slices.DeleteFunc(whole, func(entry rawEntry) bool { return !touched[entry.path] || differing[entry.path] }), nil
-}
-
-// pathsTouchedBy is each path the commits changed from their first parent, as `diff-tree --stdin -r -z` lists them.
-func pathsTouchedBy(ctx context.Context, g turnGit, commits []string) (map[string]bool, error) {
-	touched := &touchedPaths{paths: map[string]bool{}}
-	touched.take = touched.field
-	names := slices.Clone(commits)
-	slices.Sort(names)
-	err := gitTo(ctx, touched, g.env, strings.NewReader(strings.Join(names, "\n")+"\n"), "diff-tree", "--stdin", "-r", "-z",
-		"--no-renames", "--root", "--ignore-missing")
-	return touched.paths, err
-}
-
-// touchedPaths reads `diff-tree --stdin -r -z` output: for each commit, its name, then a ":mode mode object object status" field and
-// the path for each file it changed, each ended by NUL.
-type touchedPaths struct {
-	nulSplitter
-	paths   map[string]bool
-	waiting bool
-}
-
-func (t *touchedPaths) field(field string) error {
-	if strings.HasPrefix(field, ":") && !t.waiting {
-		t.waiting = true
-		return nil
-	}
-	if !t.waiting {
-		return nil
-	}
-	t.waiting = false
-	if len(t.paths) >= mostMadePaths {
-		return errTooManyEntries
-	}
-	t.paths[field] = true
-	return nil
+	return strings.TrimSpace(string(output)), nil
 }

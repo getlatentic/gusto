@@ -14,9 +14,12 @@ type fullHome struct {
 	Used, Limit string
 }
 
+// mostHomeNote is the largest home.json the page reads; the runner writes a few hundred bytes.
+const mostHomeNote = 64 << 10
+
 // homeFullOf is the turn's note about a full home, or nil when its home was not why it ended.
 func homeFullOf(dir task.Dir) *fullHome {
-	text, err := dir.ReadOut("home.json")
+	text, err := dir.ReadOut("home.json", mostHomeNote)
 	if err != nil {
 		return nil
 	}

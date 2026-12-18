@@ -88,13 +88,13 @@ func said(dir task.Dir) string {
 	if !dir.PlainOut("transcript.log") {
 		return ""
 	}
-	text, err := dir.ReadOut("transcript.log")
+	const most = 40 * 1024
+	text, skipped, err := dir.ReadOutEnd("transcript.log", most)
 	if err != nil {
 		return ""
 	}
-	const most = 40 * 1024
-	if len(text) > most {
-		return "…" + string(text[len(text)-most:])
+	if skipped > 0 {
+		return "…" + string(text)
 	}
 	return string(text)
 }

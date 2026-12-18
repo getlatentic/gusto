@@ -152,9 +152,16 @@ function Changes({
   // what was in it. dismissed is how many were landed when the person last opened a box, which puts away "Sent".
   const [seen, setSeen] = useState(sender.landed)
   const [dismissed, setDismissed] = useState(sender.landed)
+  // sentFrom is the line whose box sent the comment on its way; only that box is closed when it lands, not one opened since.
+  const [sentFrom, setSentFrom] = useState<Target | null>(null)
   if (sender.landed !== seen) {
     setSeen(sender.landed)
-    if (draft.trim() === "") setTarget(null)
+    if (
+      draft.trim() === "" &&
+      target?.file === sentFrom?.file &&
+      target?.key === sentFrom?.key
+    )
+      setTarget(null)
   }
   const sent = sender.landed > dismissed
   const status = useRef<HTMLParagraphElement>(null)
@@ -202,7 +209,13 @@ function Changes({
         setReturnTo(target)
         setTarget(null)
       }}
-      sender={sender}
+      sender={{
+        ...sender,
+        send: (form) => {
+          setSentFrom(target)
+          sender.send(form)
+        },
+      }}
     />
   )
   return (

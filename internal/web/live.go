@@ -102,16 +102,15 @@ func transcriptOf(dir task.Dir) (string, dropped) {
 	if !dir.PlainOut("transcript.log") {
 		return "", dropped{}
 	}
-	text, err := dir.ReadOut("transcript.log")
+	text, unread, err := dir.ReadOutEnd("transcript.log", liveRead)
 	if err != nil {
 		return "", dropped{}
 	}
 	skip := 0
-	if len(text) > liveRead {
-		skip = len(text) - liveRead
+	if unread > 0 {
 		for skip < len(text) && text[skip] != ' ' && text[skip] != '\n' {
 			skip++
 		}
 	}
-	return strings.ToValidUTF8(string(text[skip:]), ""), dropped{dropped: skip}
+	return strings.ToValidUTF8(string(text[skip:]), ""), dropped{dropped: int(unread) + skip}
 }

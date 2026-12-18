@@ -3,6 +3,7 @@
 package task
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -42,10 +43,31 @@ func TestOpenOutRefusesAPipeAndALinkOut(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("opening a pipe held the reader")
 	}
-	if _, err := dir.ReadOut("diff.patch"); err == nil {
+	if _, err := dir.ReadOut("diff.patch", 1<<20); err == nil {
 		t.Error("a link out of out/ was followed")
 	}
-	if text, err := dir.ReadOut("ok.txt"); err != nil || string(text) != "ok" {
+	if text, err := dir.ReadOut("ok.txt", 1<<20); err != nil || string(text) != "ok" {
 		t.Errorf("a plain file reads %q, %v", text, err)
+	}
+}
+
+// A file larger than the reader allows is refused without reading it, and its end can be read alone.
+func TestReadOutRefusesALargeFileAndReadsItsEnd(t *testing.T) {
+	dir := Dir(t.TempDir())
+	if err := os.MkdirAll(dir.Out(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.WriteOut("big.log", []byte("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dir.ReadOut("big.log", 4); !errors.Is(err, ErrOutTooLarge) {
+		t.Errorf("a file of 10 bytes read with a limit of 4: %v", err)
+	}
+	text, skipped, err := dir.ReadOutEnd("big.log", 4)
+	if err != nil || string(text) != "6789" || skipped != 6 {
+		t.Errorf("the end of the file is %q with %d bytes unread, %v", text, skipped, err)
+	}
+	if text, err := dir.ReadOut("big.log", 10); err != nil || string(text) != "0123456789" {
+		t.Errorf("a file at the limit reads %q, %v", text, err)
 	}
 }

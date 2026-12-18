@@ -131,10 +131,12 @@ func (log *headLog) read(text []byte, at time.Time) {
 		switch {
 		case commit == "":
 		case madeByAgent(message):
+			// A merge a pull made holds what it brought, so it is no work of the agent's before a pull.
 			if pulling(message) {
 				log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
+			} else {
+				madeSince = append(madeSince, commit)
 			}
-			madeSince = append(madeSince, commit)
 			log.noteMade(commit, message)
 		case pulling(message) && (strings.Contains(message, "Fast-forward") || strings.Contains(message, "(start): checkout")):
 			log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil

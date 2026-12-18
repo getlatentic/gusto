@@ -245,6 +245,10 @@ func stripSide(path string) string {
 // bare. Git's quoting is C's, which Go's is close enough to for the octal
 // escapes it uses.
 func unquote(path string) string {
+	// Git quotes a name with double quotes alone; a name that begins with a backtick or a single quote is bare.
+	if !strings.HasPrefix(path, `"`) {
+		return path
+	}
 	if unquoted, err := strconv.Unquote(path); err == nil {
 		return unquoted
 	}
