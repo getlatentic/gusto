@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { attach, sizeWords } from "@/domain/live-room"
 import { sendForm } from "@/lib/forms"
 import { ChoiceSelect } from "@/pages/chat/choice-select"
-import { afterSent } from "@/pages/conversation/comment-send"
+import { afterSent, refusalIn } from "@/pages/conversation/comment-send"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
@@ -93,6 +93,11 @@ export function ConversationComposer({
           attached,
           (event.nativeEvent as SubmitEvent).submitter
         )
+        const why = landed ? refusalIn(landed) : ""
+        if (why) {
+          setUnsent(`That was not sent. ${why}`)
+          return
+        }
         sent(said, files)
         refresh()
         // A note from an earlier send rides in the address; landing on the page without it drops the note.
@@ -364,10 +369,17 @@ function StopReply({
           back.value = page.Path
           form.append(back)
           setProblem("")
-          void sendForm(form).then(onStopped, (error: Error) => {
-            setProblem(`Not stopped: ${error.message}`)
-            onStopped()
-          })
+          void sendForm(form).then(
+            (landed) => {
+              const why = landed ? refusalIn(landed) : ""
+              if (why) setProblem(`Not stopped: ${why}`)
+              onStopped()
+            },
+            (error: Error) => {
+              setProblem(`Not stopped: ${error.message}`)
+              onStopped()
+            }
+          )
         }}
       >
         <SquareIcon className="fill-current" />

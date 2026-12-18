@@ -9,6 +9,7 @@ import {
 } from "@/cloud/components/cloud-card"
 import { OnceForm, Submit } from "@/cloud/components/forms"
 import type { CloudPage } from "@/cloud/types"
+import { plural } from "@/lib/format"
 
 // ConfirmPage is where a mailed link lands: one press confirms it, so a mail scanner that opens the link does not use it.
 export function ConfirmPage({ page }: { page: CloudPage }) {
@@ -32,7 +33,7 @@ export function OrgsPage({ page }: { page: CloudPage }) {
       <BrandBar />
       <Heading>Choose an organization</Heading>
       <Quiet>
-        {page.Email} is in {orgs.length} organizations.
+        {page.Email} is in {orgs.length} {plural(orgs.length, "organization")}.
       </Quiet>
       <ul className="m-0 grid list-none gap-2 p-0" data-testid="orgs">
         {orgs.map((org) => (

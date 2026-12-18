@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label"
 import { postForm } from "@/lib/http"
 import type { ChatData } from "@/pages/chat/types"
 import { withBase } from "@/lib/base"
+import { plural } from "@/lib/format"
 
 const field = "grid gap-2"
 const another = "another"
@@ -20,7 +21,8 @@ function listedWords(listed: Listed | undefined, failed: boolean): string {
   if (failed) return "The provider could not be asked."
   if (!listed) return ""
   if (listed.error) return listed.error
-  return `${listed.models?.length ?? 0} models. Start typing one, or pick from the list.`
+  const count = listed.models?.length ?? 0
+  return `${count} ${plural(count, "model")}. Start typing one, or pick from the list.`
 }
 
 // FirstModel adds the model a person uses, before anything else can run: a provider the app knows fills in where it answers and

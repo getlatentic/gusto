@@ -62,7 +62,7 @@ export function pieces(text: string, names: string[]): Piece[] {
     .sort((a, b) => b.length - a.length)
     .map(escaped)
   const found = new RegExp(
-    `(^|[^\\p{L}\\p{N}_@])(@(?:${longestFirst.join("|")}))(?![\\p{L}\\p{N}_])`,
+    `(^|[^\\p{L}\\p{N}_@])(@(?:${longestFirst.join("|")}))(?![\\p{L}\\p{N}_@])`,
     "giu"
   )
   const out: Piece[] = []
