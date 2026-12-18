@@ -127,14 +127,14 @@ func (s *Server) folderRaw(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(resolved)
+	file, err := os.OpenFile(resolved, os.O_RDONLY|noBlock, 0)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || info.IsDir() {
+	if err != nil || !info.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}

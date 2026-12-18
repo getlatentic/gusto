@@ -47,25 +47,38 @@ func (r ran) Says() string {
 	return string(r.Input)
 }
 
-// ranBy reads what a run did. It is bounded, because a harness that loops
-// can write thousands, and the file itself is one link away.
+// ranBy reads what a run did: its last 200 steps, since the newest are what a person watching it needs. It is bounded, because a
+// harness that loops can write thousands, and the file itself is one link away.
 func ranBy(dir task.Dir) []ran {
+	last, _ := ranByCounted(dir)
+	return last
+}
+
+// ranByCounted is ranBy and how many steps the run took in all.
+func ranByCounted(dir task.Dir) ([]ran, int) {
 	file, err := dir.OpenOut("commands.jsonl")
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	defer file.Close()
 	const most = 200
 	var done []ran
+	total := 0
 	lines := bufio.NewScanner(file)
 	lines.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for lines.Scan() && len(done) < most {
+	for lines.Scan() {
 		var one ran
-		if json.Unmarshal(lines.Bytes(), &one) == nil {
-			done = append(done, one)
+		if json.Unmarshal(lines.Bytes(), &one) != nil {
+			continue
 		}
+		total++
+		// The oldest are dropped in a batch, so the cost of keeping the last most steps is spread over the steps read.
+		if len(done) == 2*most {
+			done = append(done[:0], done[most:]...)
+		}
+		done = append(done, one)
 	}
-	return done
+	return done[max(len(done)-most, 0):], total
 }
 
 // calls is a run's traffic through the proxy: the model calls it made, what

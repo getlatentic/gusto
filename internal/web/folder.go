@@ -30,7 +30,7 @@ func resolveInFolder(folder, asked string) (string, bool) {
 		return "", false
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(root, asked))
-	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) || strings.Contains(asked, "/.git/") || strings.HasPrefix(asked, "/.git") {
+	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) || strings.Contains(asked, "/.git/") || asked == "/.git" || strings.HasPrefix(asked, "/.git/") || strings.HasSuffix(asked, "/.git") {
 		return "", false
 	}
 	return resolved, true

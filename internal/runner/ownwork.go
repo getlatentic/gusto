@@ -16,13 +16,14 @@ const mostMadeCommits = 128
 // the agent made before a pull is looked at on its own: where the base already holds its change, the change is undone there, by a
 // three-way merge that leaves what others changed in the same files. Where the base does not hold it, nothing is undone.
 func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end turnEnd) (string, error) {
-	if len(end.made) == 0 {
+	made := uniqueInOrder(end.made)
+	if len(made) == 0 {
 		return base, nil
 	}
-	if len(end.made) > mostMadeCommits {
-		return "", fmt.Errorf("the agent made %d commits before a pull, more than the %d the runner reads", len(end.made), mostMadeCommits)
+	if len(made) > mostMadeCommits {
+		return "", fmt.Errorf("the agent made %d commits before a pull, more than the %d the runner reads", len(made), mostMadeCommits)
 	}
-	lines, err := commitLines(ctx, g.env, strings.NewReader(strings.Join(end.made, "\n")+"\n"), "rev-list", "--no-walk=unsorted",
+	lines, err := commitLines(ctx, g.env, strings.NewReader(strings.Join(made, "\n")+"\n"), "rev-list", "--no-walk=unsorted",
 		"--parents", "--ignore-missing", "--stdin")
 	if err != nil {
 		return "", err
@@ -111,4 +112,17 @@ func withPathsOf(ctx context.Context, g turnGit, base, other string, paths map[s
 		return base, nil
 	}
 	return treeWith(ctx, g, base, &info, "update-index", "-z", "--index-info")
+}
+
+// uniqueInOrder is the names with each one's later appearances left out: a commit is in the log of the head and of its branch both.
+func uniqueInOrder(names []string) []string {
+	seen := make(map[string]bool, len(names))
+	var unique []string
+	for _, name := range names {
+		if !seen[name] {
+			seen[name] = true
+			unique = append(unique, name)
+		}
+	}
+	return unique
 }

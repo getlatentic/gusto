@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"encoding/xml"
 	"io"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -36,11 +37,19 @@ type officeLine struct {
 
 // readOffice reads a .docx, .pptx or .xlsx. It says nothing for a file it cannot read as one.
 func readOffice(path, ext string) ([]officePart, bool) {
-	archive, err := zip.OpenReader(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	archive, err := zip.NewReader(file, info.Size())
 	if err != nil || len(archive.File) > mostParts {
 		return nil, false
 	}
-	defer archive.Close()
 	parts := map[string]*zip.File{}
 	for _, file := range archive.File {
 		parts[file.Name] = file

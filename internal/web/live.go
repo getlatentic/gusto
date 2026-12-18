@@ -58,8 +58,8 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 // a run from before that was kept has no such place, and is given as its steps and then its words.
 func timelineOf(dir task.Dir) liveTurn {
 	said, cut := transcriptOf(dir)
-	ran := ranBy(dir)
-	live := liveTurn{Items: []liveItem{}, Steps: len(ran), Cut: cut.dropped > 0}
+	ran, steps := ranByCounted(dir)
+	live := liveTurn{Items: []liveItem{}, Steps: steps, Cut: cut.dropped > 0}
 	placed := true
 	for _, each := range ran {
 		placed = placed && each.At != nil
