@@ -116,7 +116,8 @@ function Usage({ view, base }: { view: UsageView; base: string }) {
       )}
       {(view.Rows?.length || view.Filtered || view.Values.state?.length) && (
         <UsageToolbar
-          key={JSON.stringify(view.Values)}
+          // The search box is not drawn anew by its own search, or the person typing in it would lose it.
+          key={JSON.stringify({ ...view.Values, q: undefined })}
           view={view}
           base={base}
         />

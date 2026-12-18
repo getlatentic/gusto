@@ -104,13 +104,18 @@ function ChoiceForm({
 }) {
   const { submit } = useConversation()
   const form = useRef<HTMLFormElement>(null)
-  const [chosen, setChosen] = useState(value)
+  // picked is the choice sent and not yet answered; once it is, what the server has is what is shown, as a refused change leaves it.
+  const [picked, setPicked] = useState<string | null>(null)
+  const chosen = picked ?? value
   return (
     <form
       ref={form}
       method="post"
       action={withBase(action)}
-      onSubmit={submit}
+      onSubmit={async (event) => {
+        await submit(event)
+        setPicked(null)
+      }}
       className="m-0"
     >
       {Object.entries(hidden ?? {}).map(([key, held]) => (
@@ -122,7 +127,7 @@ function ChoiceForm({
         value={chosen}
         onValueChange={(next) => {
           // The form's field holds the choice once it is drawn with it, and only then is the form sent.
-          flushSync(() => setChosen(String(next ?? "")))
+          flushSync(() => setPicked(String(next ?? "")))
           form.current?.requestSubmit()
         }}
       >

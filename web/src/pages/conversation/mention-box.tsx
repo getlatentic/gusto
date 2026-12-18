@@ -53,7 +53,7 @@ export function MentionBox({
     area.setSelectionRange(put.caret, put.caret)
   }
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!open) return
+    if (!open || event.nativeEvent.isComposing) return
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       setActive(

@@ -125,18 +125,20 @@ func (s *Server) taskData(r *http.Request) (map[string]any, error) {
 	shown := s.recorded(found, ledger)
 	spec, specErr := task.Read(dir)
 	manifest := readManifest(dir)
+	listed, listedCut := hashed(listing(dir), manifest)
 	page := map[string]any{
-		"Job":     jobView{ID: found.ID, Brief: found.Brief, State: string(found.State), Harness: found.Harness, Repo: found.Repo, Model: found.Model, Started: found.Started, Ended: found.Ended},
-		"Outcome": outcomeOf(found),
-		"Took":    took(found.Started, found.Ended),
-		"Waiting": s.waiting(found.ID),
-		"On":      shown.On,
-		"Brain":   modelName(found.Model),
-		"Admin":   s.admin(r),
-		"Steps":   stepsOf(dir),
-		"Calls":   callsViewOf(callsOf(dir)),
-		"Files":   hashed(listing(dir), manifest),
-		"Proof":   proofViewOf(s.proofOf(found.ID, dir, manifest)),
+		"Job":      jobView{ID: found.ID, Brief: found.Brief, State: string(found.State), Harness: found.Harness, Repo: found.Repo, Model: found.Model, Started: found.Started, Ended: found.Ended},
+		"Outcome":  outcomeOf(found),
+		"Took":     took(found.Started, found.Ended),
+		"Waiting":  s.waiting(found.ID),
+		"On":       shown.On,
+		"Brain":    modelName(found.Model),
+		"Admin":    s.admin(r),
+		"Steps":    stepsOf(dir),
+		"Calls":    callsViewOf(callsOf(dir)),
+		"Files":    listed,
+		"FilesCut": listedCut,
+		"Proof":    proofViewOf(s.proofOf(found.ID, dir, manifest)),
 	}
 	if shown.Metered {
 		page["Cost"] = costOfRun(shown)

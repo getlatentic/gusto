@@ -19,6 +19,12 @@ export function SearchBox({
 }) {
   const [text, setText] = useState(initial)
   const sent = useRef(initial)
+  // The address changed by something other than this box, as a reset does: the box says what the address says.
+  useEffect(() => {
+    if (initial === sent.current) return
+    sent.current = initial
+    setText(initial)
+  }, [initial])
   useEffect(() => {
     if (text === sent.current) return
     const wait = setTimeout(() => {

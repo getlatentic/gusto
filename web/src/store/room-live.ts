@@ -24,6 +24,9 @@ export const turnsPath = (path: string) => `/app/api${path}/turns`
 // sockets are the open rooms' connections, by room, for what the page says and stops over them.
 const sockets = new Map<string, RoomSocket>()
 
+// openIn is the conversations of each room that are open, by address: a room is closed when the last of them is let go.
+const openIn = new Map<string, Set<string>>()
+
 export const roomApi = api.injectEndpoints({
   endpoints: (build) => ({
     turns: build.query<TurnsData, RoomArg>({
@@ -52,6 +55,9 @@ export const roomApi = api.injectEndpoints({
         } catch {
           return
         }
+        const mine = openIn.get(arg.room) ?? new Set<string>()
+        mine.add(arg.path)
+        openIn.set(arg.room, mine)
         if (arg.stream) {
           dispatch(rooms.actions.connecting(arg.room))
           socket = new RoomSocket(
@@ -127,8 +133,12 @@ export const roomApi = api.injectEndpoints({
         window.removeEventListener("online", back)
         window.removeEventListener("pagehide", leave)
         socket?.close()
-        sockets.delete(arg.room)
-        dispatch(rooms.actions.closed(arg.room))
+        mine.delete(arg.path)
+        if (socket && sockets.get(arg.room) === socket) sockets.delete(arg.room)
+        if (mine.size === 0) {
+          openIn.delete(arg.room)
+          dispatch(rooms.actions.closed(arg.room))
+        }
       },
     }),
   }),

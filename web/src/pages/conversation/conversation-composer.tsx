@@ -339,26 +339,40 @@ function StopReply({
   page: ConversationData
   onStopped: () => void
 }) {
+  const [problem, setProblem] = useState("")
   return (
-    <Button
-      type="button"
-      size="icon-sm"
-      className="rounded-full"
-      aria-label="Stop"
-      title="Stop"
-      onClick={() => {
-        const form = document.createElement("form")
-        form.method = "post"
-        form.action = withBase(`/jobs/${encodeURIComponent(page.Latest)}/stop`)
-        const back = document.createElement("input")
-        back.name = "back"
-        back.value = page.Path
-        form.append(back)
-        void sendForm(form).then(onStopped, onStopped)
-      }}
-    >
-      <SquareIcon className="fill-current" />
-    </Button>
+    <>
+      {problem && (
+        <span role="alert" className="mr-2 text-xs text-bad">
+          {problem}
+        </span>
+      )}
+      <Button
+        type="button"
+        size="icon-sm"
+        className="rounded-full"
+        aria-label="Stop"
+        title="Stop"
+        onClick={() => {
+          const form = document.createElement("form")
+          form.method = "post"
+          form.action = withBase(
+            `/jobs/${encodeURIComponent(page.Latest)}/stop`
+          )
+          const back = document.createElement("input")
+          back.name = "back"
+          back.value = page.Path
+          form.append(back)
+          setProblem("")
+          void sendForm(form).then(onStopped, (error: Error) => {
+            setProblem(`Not stopped: ${error.message}`)
+            onStopped()
+          })
+        }}
+      >
+        <SquareIcon className="fill-current" />
+      </Button>
+    </>
   )
 }
 

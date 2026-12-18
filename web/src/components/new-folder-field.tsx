@@ -39,6 +39,7 @@ export function NewFolderField({
           className="h-8"
           onKeyDown={(event) => {
             event.stopPropagation()
+            if (event.nativeEvent.isComposing) return
             if (event.key === "Enter" && event.currentTarget.value.trim())
               onMake(event.currentTarget.value.trim())
             if (event.key === "Escape") onCancel()

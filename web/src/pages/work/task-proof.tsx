@@ -66,7 +66,7 @@ export function TaskProof({ page }: { page: TaskData }) {
               </li>
             ))}
           </ul>
-          {files.length < proof.Files && (
+          {page.FilesCut && (
             <p className="m-0 mt-2 text-xs text-muted-foreground">
               Only the first {files.length} of {proof.Files} files are listed;
               the record holds them all.

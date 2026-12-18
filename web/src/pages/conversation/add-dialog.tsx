@@ -101,6 +101,8 @@ export function AddDialog({
                         type="checkbox"
                         name="agent"
                         value={agent.ID}
+                        // What the filter hides is not sent, as it is not seen.
+                        disabled={!shown.includes(agent)}
                         className="peer sr-only"
                       />
                       <span

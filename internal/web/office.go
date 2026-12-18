@@ -499,16 +499,21 @@ type sheetReader struct {
 	skipping        bool
 	// next is the column of the next cell that names none, and cell the words of the cell being read, put in its row at its end.
 	next int
-	cell strings.Builder
+	// cells is how many cells of the row have begun.
+	cells int
+	cell  strings.Builder
 }
 
 func (s *sheetReader) start(element xml.StartElement) {
 	switch element.Name.Local {
 	case "row":
-		s.row, s.skipping, s.next = nil, false, 0
+		s.row, s.skipping, s.next, s.cells = nil, false, 0, 0
 		s.padTo(element)
 	case "c":
 		s.kind, s.column = "", s.next
+		if s.cells++; s.cells > mostCellsInRow {
+			s.skipping = true
+		}
 		for _, attribute := range element.Attr {
 			switch attribute.Name.Local {
 			case "t":
@@ -554,17 +559,37 @@ func (s *sheetReader) chars(text string) {
 		s.cut = true
 	}
 	if s.column >= 0 && s.column < mostColumns {
-		s.cell.WriteString(cellText(text, s.kind, s.shared))
+		s.addCellText(cellText(text, s.kind, s.shared))
 	}
 }
 
 // endCell puts the words of the cell in its row, in its column, and moves on to the column after it.
+// mostCellsInRow is how many cells a row may name: a row is mostColumns wide, and each cell past that is no part of what is shown.
+const mostCellsInRow = 10 * mostColumns
+
+// mostCellBytes is how much of a cell is kept: a cell, as a shared string many cells name, can be far larger than a page of the
+// table shows, and what is kept is built once.
+const mostCellBytes = 4 << 10
+
+// addCellText adds to the cell being read, up to mostCellBytes of it.
+func (s *sheetReader) addCellText(text string) {
+	room := mostCellBytes - s.cell.Len()
+	if len(text) > room {
+		s.cut = true
+	}
+	s.cell.WriteString(startOf(text, room))
+}
+
 func (s *sheetReader) endCell() {
 	if s.cell.Len() > 0 && s.column >= 0 && s.column < mostColumns {
 		for len(s.row) <= s.column {
 			s.row = append(s.row, "")
 		}
-		s.row[s.column] += s.cell.String()
+		if len(s.row[s.column])+s.cell.Len() > mostCellBytes {
+			s.cut = true
+		} else {
+			s.row[s.column] += s.cell.String()
+		}
 	}
 	s.cell.Reset()
 	s.next = s.column + 1

@@ -47,6 +47,8 @@ type headLog struct {
 	madeSince []string
 	// replayed is each commit a rebase made by replaying one.
 	replayed map[string]bool
+	// lastMade is when the agent last made a commit, in seconds, by the clock that wrote the log.
+	lastMade int64
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -195,6 +197,9 @@ func (log *headLog) read(text []byte, at time.Time) {
 		commit, message := lineEntry(line, at)
 		log.noteUnsaid(line, at)
 		if commit = strings.Clone(commit); commit != "" {
+			if madeByAgent(message) {
+				log.lastMade = max(log.lastMade, entryTime(line))
+			}
 			log.entry(commit, message)
 		}
 	}
@@ -298,6 +303,17 @@ func (a agentRepo) worktrees() []string {
 		}
 	}
 	return names
+}
+
+// entryTime is when a line of a log says it was written, in seconds, or nothing.
+func entryTime(line []byte) int64 {
+	entry, _, _ := bytes.Cut(line, []byte("\t"))
+	fields := strings.Fields(string(entry))
+	if len(fields) < 4 {
+		return 0
+	}
+	when, _ := strconv.ParseInt(fields[len(fields)-2], 10, 64)
+	return when
 }
 
 // logEntry is the commit a line of the HEAD log moved onto and its message, when it was written at or after at.

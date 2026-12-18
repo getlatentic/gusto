@@ -36,13 +36,14 @@ import { withBase } from "@/lib/base"
 export function ConversationPage() {
   const where = useLocation()
   // A preview that is starting is looked at again every few seconds until it has.
-  const cached = api.endpoints.page.useQueryState(pagePath(where)).data as
-    ConversationData | undefined
+  const cached = api.endpoints.page.useQueryState(pagePath(where))
+    .currentData as ConversationData | undefined
   const loaded = usePageData<ConversationData>({
     pollingInterval: cached?.Starting ? 3_000 : 0,
   })
-  // A read that fails after the page was read keeps the page and its box on screen; only a page never read, or gone, is the error.
-  const page = loaded.state === "failed" ? cached : loaded.data
+  // What is on screen is the page of this address: read, or still held while it is read again or the read failed. A page of another
+  // address is not shown under this one. Only a page never read, or gone, is the error.
+  const page = loaded.state === "ready" ? loaded.data : cached
   if (loaded.state === "failed" && (loaded.status === 404 || !page)) {
     return (
       <>
@@ -56,7 +57,17 @@ export function ConversationPage() {
     )
   }
   if (!page) return <PageBar title="Conversation" />
-  return <Conversation key={page.Path} page={page} />
+  return (
+    <>
+      {loaded.state === "failed" && (
+        <Notice>
+          The latest changes did not load ({loaded.message}). What is shown may
+          be out of date.
+        </Notice>
+      )}
+      <Conversation key={page.Path} page={page} />
+    </>
+  )
 }
 
 // wide is whether files open beside the conversation rather than in a page of their own.

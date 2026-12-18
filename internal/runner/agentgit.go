@@ -394,3 +394,13 @@ func (a agentRepo) findPacked(ref string) string {
 	start := bytes.LastIndexByte(text[:end], '\n') + 1
 	return objectName(string(text[start:end]))
 }
+
+// fetchedBeforeLastCommit is each commit the last fetch marked for merging, when the agent made a commit after that fetch, as a
+// squash merge of what it fetched is; else none. A fetch alone, after the agent's last commit, merged nothing, and a commit upstream
+// took a copy of is not a squash merge of fetched work.
+func (a agentRepo) fetchedBeforeLastCommit(lastMade int64) []string {
+	if info, err := a.root.Lstat("FETCH_HEAD"); err == nil && lastMade < info.ModTime().Unix() {
+		return nil
+	}
+	return a.headsForMerge()
+}

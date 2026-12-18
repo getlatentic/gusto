@@ -69,7 +69,7 @@ export function TurnList({
                   progress={progress[turn.ID]}
                   live={
                     turn.ID === replying ? (
-                      <RunningReply page={page} inTurn />
+                      <RunningReply page={page} since={turn.Started} inTurn />
                     ) : undefined
                   }
                 />
@@ -79,7 +79,9 @@ export function TurnList({
         ) : (
           !running && <Empty page={page} onStarter={onStarter} />
         )}
-        {running && !replying && <RunningReply page={page} />}
+        {running && !replying && (
+          <RunningReply page={page} since={last?.Started} />
+        )}
         {page.Stream && (
           <p
             className="m-0 mt-2 h-5 text-xs text-subtle"

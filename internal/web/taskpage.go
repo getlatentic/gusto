@@ -176,19 +176,24 @@ const mostHashed = 1000
 
 // hashed pairs what is on disk with what the manifest says, for the files the manifest names, at most mostHashed of them. A file it
 // does not name, as manifest.json, which cannot hash itself, or anything that appeared after the run, which `gusto verify` reports,
-// is not listed.
-func hashed(names []string, manifest *record.Manifest) []hashedFile {
+// is not listed. cut says more files were named than are listed.
+func hashed(names []string, manifest *record.Manifest) (files []hashedFile, cut bool) {
 	claimed := map[string]string{}
 	for _, entry := range entriesOf(manifest) {
 		claimed[entry.Name] = entry.SHA256
 	}
-	files := make([]hashedFile, 0, min(len(names), mostHashed))
+	files = make([]hashedFile, 0, min(len(names), mostHashed))
 	for _, name := range names {
-		if sum := claimed[name]; sum != "" && len(files) < mostHashed {
+		sum := claimed[name]
+		switch {
+		case sum == "":
+		case len(files) < mostHashed:
 			files = append(files, hashedFile{Name: name, SHA256: sum})
+		default:
+			cut = true
 		}
 	}
-	return files
+	return files, cut
 }
 
 func listing(dir task.Dir) []string {

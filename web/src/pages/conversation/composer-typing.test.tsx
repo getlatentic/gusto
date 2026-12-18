@@ -40,21 +40,30 @@ function heldPosts() {
 describe("the message box while a message is on its way", () => {
   it("keeps what the person types after pressing Send, as a comment's draft does", async () => {
     const page = conversationOf()
-    renderPage(page.Path, "/instances/:id/threads/:thread", <ConversationPage />, {
-      [page.Path]: page,
-      [`${page.Path}/turns`]: {
-        Turns: page.Turns,
-        Version: page.Version,
-        Settings: page.Settings.Mark,
-      },
-    })
-    const box = (await screen.findByTestId("message-box")) as HTMLTextAreaElement
+    renderPage(
+      page.Path,
+      "/instances/:id/threads/:thread",
+      <ConversationPage />,
+      {
+        [page.Path]: page,
+        [`${page.Path}/turns`]: {
+          Turns: page.Turns,
+          Version: page.Version,
+          Settings: page.Settings.Mark,
+        },
+      }
+    )
+    const box = (await screen.findByTestId(
+      "message-box"
+    )) as HTMLTextAreaElement
     const answers = heldPosts()
     fireEvent.change(box, { target: { value: "first thought" } })
     fireEvent.submit(box.closest("form")!)
     expect(answers).toHaveLength(1)
     // The person goes on typing while the first message is sent.
-    fireEvent.change(box, { target: { value: "first thought and a second one" } })
+    fireEvent.change(box, {
+      target: { value: "first thought and a second one" },
+    })
     await act(async () => answers[0](`${page.Path}#t9`))
     expect(box.value).toBe("and a second one")
   })

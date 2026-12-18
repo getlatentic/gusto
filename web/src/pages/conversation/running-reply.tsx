@@ -35,14 +35,18 @@ function useEnded(task: string, onEnded: () => void) {
 // everything it has said and done so far, as it came. inTurn is that it is drawn in its turn; the message box stops it.
 export function RunningReply({
   page,
+  since,
   inTurn,
 }: {
   page: ConversationData
+  // since is when the turn began, in seconds, when the page says.
+  since?: number
   inTurn?: boolean
 }) {
   const refreshAll = useRefreshAll()
-  const [started] = useState(() => Date.now())
-  const [now, setNow] = useState(started)
+  // The reply is counted from when its turn began, not from when the page was opened.
+  const [started] = useState(() => (since ? since * 1000 : Date.now()))
+  const [now, setNow] = useState(() => Date.now())
   const live = useLiveTurn(page)
   useEffect(() => {
     const tick = window.setInterval(() => setNow(Date.now()), 1_000)

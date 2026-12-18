@@ -1,7 +1,6 @@
 package audit
 
 import (
-	"os"
 	"path/filepath"
 
 	"github.com/getlatentic/gusto/internal/record"
@@ -138,7 +137,7 @@ func outcomeOf(state Fact[any], manifest record.Manifest) Outcome {
 
 // patchFiles is each file the patch changes, read as a stream: a patch carries binary files whole.
 func patchFiles(dir task.Dir) ([]string, error) {
-	patch, err := os.Open(dir.OutFile("diff.patch"))
+	patch, err := dir.OpenOut("diff.patch")
 	if err != nil {
 		return nil, err
 	}

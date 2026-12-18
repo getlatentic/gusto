@@ -5,7 +5,7 @@
 import type { Mentionable } from "@/pages/conversation/types"
 
 // asking is an @ that starts a word, then up to 32 characters with no @ or new line, at the end of what is before the caret.
-const asking = /(^|[^\w@])@([^@\n]{0,32})$/
+const asking = /(^|[^\p{L}\p{N}_@])@([^@\n]{0,32})$/u
 
 export interface Asking {
   // at is where the @ is.

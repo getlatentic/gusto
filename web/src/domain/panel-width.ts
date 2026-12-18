@@ -22,7 +22,13 @@ export function clampWidth(
 }
 
 // keptWidth is a width kept as text, or the usual one when nothing usable was kept.
-export function keptWidth(kept: string | null, bounds: Bounds): number {
+export function keptWidth(
+  kept: string | null,
+  bounds: Bounds,
+  windowRem: number = Number.POSITIVE_INFINITY
+): number {
   const rem = Number.parseFloat(kept ?? "")
-  return Number.isFinite(rem) ? rem : bounds.usual
+  return Number.isFinite(rem)
+    ? clampWidth(rem, windowRem, bounds)
+    : bounds.usual
 }
