@@ -43,7 +43,7 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 	for _, line := range lines {
 		// A merge's change is not one change; the commit the agent made to resolve a pull is not work a pull copied.
 		if fields := strings.Fields(line); len(fields) == 2 {
-			if base, err = withCommitUndone(ctx, g, base, fields[0], parents, end.after, &retries); err != nil {
+			if base, err = withCommitUndone(ctx, g, base, end.start, fields[0], parents, end.after, &retries); err != nil {
 				return "", err
 			}
 		}
@@ -54,7 +54,7 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 // withCommitUndone is the base with the change the commit made undone at each path where the base holds it. The change is the
 // commit's from its parent. Where the base holds none of the agent's earlier commits that the parent holds, and so lacks what the
 // change builds on, it is the change from the agent's commit before that, and so on back through the agent's own commits.
-func withCommitUndone(ctx context.Context, g turnGit, base, commit string, parents map[string]string, after string, retries *int) (string, error) {
+func withCommitUndone(ctx context.Context, g turnGit, base, start, commit string, parents map[string]string, after string, retries *int) (string, error) {
 	tree, err := treeOfCommit(ctx, g, commit)
 	if err != nil || tree == "" {
 		return base, err
@@ -64,7 +64,7 @@ func withCommitUndone(ctx context.Context, g turnGit, base, commit string, paren
 		if err != nil || parentTree == "" {
 			return base, err
 		}
-		undone, err := undoChange(ctx, g, base, tree, parentTree, after)
+		undone, err := undoChange(ctx, g, base, start, tree, parentTree, after)
 		if errors.Is(err, errTellApart) && parents[from] != "" && *retries > 0 {
 			*retries--
 			from = parents[from]
@@ -76,10 +76,21 @@ func withCommitUndone(ctx context.Context, g turnGit, base, commit string, paren
 }
 
 // undoChange is the base with the change from the parent tree to the tree undone at each path where the base holds it.
-func undoChange(ctx context.Context, g turnGit, base, tree, parentTree, after string) (string, error) {
+func undoChange(ctx context.Context, g turnGit, base, start, tree, parentTree, after string) (string, error) {
 	copied, err := pathsCopiedIn(ctx, g, base, tree, parentTree, after)
 	if err != nil || len(copied) == 0 {
 		return base, err
+	}
+	// A change the start folder already held was not made by the turn and was not copied by a pull.
+	held, err := pathsCopiedIn(ctx, g, start, tree, parentTree, after)
+	for path := range held {
+		delete(copied, path)
+	}
+	if err != nil && !errors.Is(err, errTellApart) {
+		return base, err
+	}
+	if len(copied) == 0 {
+		return base, nil
 	}
 	undone, conflicted, err := mergeTree(ctx, g, base, parentTree, after, tree)
 	if err != nil {

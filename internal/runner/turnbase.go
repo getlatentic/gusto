@@ -25,6 +25,8 @@ type turnEnd struct {
 	// holds the same change.
 	made  []string
 	after string
+	// start is the working folder as the turn found it, as a tree.
+	start string
 }
 
 // turnBase is what the turn's own changes are measured from: the working folder as the turn found it, with what was brought
@@ -51,6 +53,7 @@ func turnBase(ctx context.Context, g turnGit, before Start, end turnEnd) (string
 	if merged, err = withUnchangedAsTheyEnd(ctx, g, before, merged, end); err != nil {
 		return "", err
 	}
+	end.start = start
 	return withOwnWorkAsTheyStarted(ctx, g, merged, end)
 }
 

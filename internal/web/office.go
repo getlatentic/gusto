@@ -653,18 +653,23 @@ func entriesWithin(file io.ReaderAt, from, until int64, most int) bool {
 }
 
 // endOf is what the end record at tail[at:] says, or, when it holds a number only the larger record can, which is how the reader
-// goes to that record, what the larger record a locator before it names says. It fails for a file that says a number is in a larger
-// record that is not there.
+// goes looking for that record, what the larger record a locator just before it names says. The locator counts as the reader counts
+// it: on the first disk of one. Without one the reader takes the numbers as they are, and so does this. It fails for a locator that
+// names no larger record.
 func endOf(file io.ReaderAt, size int64, tail []byte, at int) (largeEnd, bool) {
 	end := largeEnd{int64(binary.LittleEndian.Uint16(tail[at+10:])), int64(binary.LittleEndian.Uint32(tail[at+12:])),
 		int64(binary.LittleEndian.Uint32(tail[at+16:])), size - int64(len(tail)) + int64(at)}
-	if end.count != 0xFFFF && end.size != 0xFFFF && end.offset != 0xFFFFFFFF {
+	if end.count != 0xFFFF && end.size != 0xFFFF && end.offset != 0xFFFFFFFF || end.at < 20 {
 		return end, true
 	}
-	if at >= 20 && bytes.HasPrefix(tail[at-20:], []byte("PK\x06\x07")) {
-		return largerRecord(file, size, binary.LittleEndian.Uint64(tail[at-20+8:]))
+	locator := make([]byte, 20)
+	if _, err := file.ReadAt(locator, end.at-20); err != nil && err != io.EOF {
+		return end, true
 	}
-	return end, false
+	if !bytes.HasPrefix(locator, []byte("PK\x06\x07")) || binary.LittleEndian.Uint32(locator[4:]) != 0 || binary.LittleEndian.Uint32(locator[16:]) != 1 {
+		return end, true
+	}
+	return largerRecord(file, size, binary.LittleEndian.Uint64(locator[8:]))
 }
 
 // largeEnd is what the larger end record of a zip says: how many entries, how big the directory, where it starts, and where the record is.

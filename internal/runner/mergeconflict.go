@@ -22,7 +22,7 @@ func takeIn(ctx context.Context, g turnGit, merged, tip, base, first string, end
 		return tree, err
 	}
 	if first != merged {
-		if tree, conflicted, err = withNewestOfTips(ctx, g, tree, conflicted, tip, base, first, end.after); err != nil || len(conflicted) == 0 {
+		if tree, conflicted, err = withNewestOfTips(ctx, g, tree, conflicted, mergedTips{merged: merged, tip: tip, base: base, first: first}, end.after); err != nil || len(conflicted) == 0 {
 			return tree, err
 		}
 	}
@@ -32,15 +32,20 @@ func takeIn(ctx context.Context, g turnGit, merged, tip, base, first string, end
 	return withVersionsFrom(ctx, g, tree, resolutionOf(ctx, g, tip, end), conflicted)
 }
 
+// mergedTips is a brought commit being merged into what the earlier ones made: merged is that so far, tip the commit, base the
+// commit they are merged from when one is given, and first the commit the merges began from.
+type mergedTips struct{ merged, tip, base, first string }
+
 // withNewestOfTips settles a conflict between brought commits, which no agent resolved: a file that conflicts with what an earlier
-// tip brought and not with the start, first, which is the commit the merges began from, is as the tip being merged holds it, since a
-// later tip is what upstream holds now, as after upstream rewrote a commit that was pulled. It gives the tree and the files left
-// that conflict with the start itself, which are as the agent resolved them.
-func withNewestOfTips(ctx context.Context, g turnGit, tree string, conflicted []string, tip, base, first, after string) (string, []string, error) {
-	if first == "" {
+// tip brought and not with the start, first, which is the commit the merges began from, is as the merges so far hold it, since the
+// tips come newest first and the newest is what upstream holds now, as after upstream rewrote a commit that was pulled; what the
+// start held in the file stays. It gives the tree and the files left that conflict with the start itself, which are as the agent
+// resolved them.
+func withNewestOfTips(ctx context.Context, g turnGit, tree string, conflicted []string, at mergedTips, after string) (string, []string, error) {
+	if at.first == "" {
 		return tree, conflicted, nil
 	}
-	_, alone, err := mergeTree(ctx, g, first, tip, after, base)
+	_, alone, err := mergeTree(ctx, g, at.first, at.tip, after, at.base)
 	if err != nil {
 		return "", nil, err
 	}
@@ -55,7 +60,7 @@ func withNewestOfTips(ctx context.Context, g turnGit, tree string, conflicted []
 	if len(between) == 0 {
 		return tree, conflicted, nil
 	}
-	tree, err = withVersionsFrom(ctx, g, tree, tip, between)
+	tree, err = withVersionsFrom(ctx, g, tree, at.merged, between)
 	return tree, rest, err
 }
 
