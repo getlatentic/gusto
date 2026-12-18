@@ -119,7 +119,7 @@ type rawRecords struct {
 }
 
 // mostAveragePath is how long the paths of a listing may be on average, many times what real trees hold.
-const mostAveragePath = 256
+var mostAveragePath = 256
 
 func newRawRecords(most int) *rawRecords {
 	records := &rawRecords{most: most}

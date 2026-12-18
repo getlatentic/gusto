@@ -23,8 +23,9 @@ export function TaskPatch({ page }: { page: TaskData }) {
         {files.length} {plural(files.length, "file")}.
       </p>
       <ul className="m-0 grid list-none divide-y p-0">
-        {files.map((file) => (
-          <li key={file.Name} className="py-2">
+        {files.map((file, at) => (
+          // A path git lists twice, as a link that became a file is, is two rows; the position tells them apart.
+          <li key={`${at}:${file.Name}`} className="py-2">
             <PatchFile file={file} />
           </li>
         ))}

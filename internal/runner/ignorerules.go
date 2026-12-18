@@ -10,7 +10,7 @@ import (
 
 // ignoreBatch is how many of the folder's ignore files one check-ignore is asked about, so what is sent to it and read back stays
 // small however many the folder holds.
-const ignoreBatch = 1 << 14
+var ignoreBatch = 1 << 14
 
 // revealHiddenRules stages each of the folder's ignore files that a rule in an ignore file the snapshot leaves out ignores, itself
 // included: such a file hides from the record both itself and what it ignores. Staged, its rules are in the record, so a reader

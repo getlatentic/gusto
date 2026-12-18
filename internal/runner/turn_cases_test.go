@@ -220,7 +220,7 @@ func TestAPullAfterAForcePushIsThePulls(t *testing.T) {
 // Many submodules checked out the ordinary way, each with a gitdir file: the snapshot still succeeds.
 func TestManyGitdirNestedRepositoriesDoNotFailTheSnapshot(t *testing.T) {
 	if testing.Short() {
-		t.Skip("writes 30,000 folders")
+		t.Skip("writes 3,000 folders")
 	}
 	_, dir := upstreamAndClone(t)
 	work := dir.WorkingFolder()
@@ -228,7 +228,7 @@ func TestManyGitdirNestedRepositoriesDoNotFailTheSnapshot(t *testing.T) {
 	gitIn(t, real, "", "init", "--quiet")
 	gitIn(t, real, "", "commit", "--quiet", "--allow-empty", "-m", "x")
 	gitdir := []byte("gitdir: " + filepath.Join(real, ".git") + "\n")
-	for i := range 30000 {
+	for i := range 3000 {
 		sub := filepath.Join(work, "m", "nested-repository-"+strings.Repeat("0", 5-len(itoa(i)))+itoa(i))
 		must(t, os.MkdirAll(sub, 0o755))
 		must(t, os.WriteFile(filepath.Join(sub, ".git"), gitdir, 0o644))

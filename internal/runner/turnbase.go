@@ -21,7 +21,10 @@ type turnEnd struct {
 	tips   []string
 	bases  []string
 	merges []string
-	after  string
+	// made is each commit the agent made this turn before a pull or merge, whose paths are the turn's even where what that brought
+	// holds the same change.
+	made  []string
+	after string
 }
 
 // turnBase is what the turn's own changes are measured from: the working folder as the turn found it, with what was brought
@@ -45,7 +48,10 @@ func turnBase(ctx context.Context, g turnGit, before Start, end turnEnd) (string
 	if merged, err = withFilteredAsTheyEnd(ctx, g, merged, end.after); err != nil {
 		return "", err
 	}
-	return withUnchangedAsTheyEnd(ctx, g, before, merged, end)
+	if merged, err = withUnchangedAsTheyEnd(ctx, g, before, merged, end); err != nil {
+		return "", err
+	}
+	return withOwnWorkAsTheyStarted(ctx, g, before, merged, end)
 }
 
 // withUnchangedAsTheyEnd takes each path the turn's start and end hold alike as it ends, where what was brought for it never

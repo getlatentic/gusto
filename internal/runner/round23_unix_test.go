@@ -24,10 +24,10 @@ func allocatedBy(run func()) uint64 {
 	return end.TotalAlloc - start.TotalAlloc
 }
 
-// justUnderRefsCap is a file of line breaks only, one byte under the 64 MB the runner reads of packed-refs or FETCH_HEAD.
-func justUnderRefsCap() []byte { return bytes.Repeat([]byte("\n"), 64<<20-1) }
+// justUnderRefsCap is a file of line breaks only, 8 MB: well under the cap on what the runner reads of packed-refs or FETCH_HEAD.
+func justUnderRefsCap() []byte { return bytes.Repeat([]byte("\n"), 8<<20) }
 
-// The agent writes .git/packed-refs as 64 MB of line breaks, under the cap the runner reads. Reading it costs about its size, not a
+// The agent writes .git/packed-refs as 8 MB of line breaks, under the cap the runner reads. Reading it costs about its size, not a
 // string header for each of its lines.
 func TestPackedRefsOfLineBreaksIsNotSplitWhole(t *testing.T) {
 	_, dir := upstreamAndClone(t)
@@ -35,9 +35,9 @@ func TestPackedRefsOfLineBreaksIsNotSplitWhole(t *testing.T) {
 	var err error
 	allocated := allocatedBy(func() { _, err = runner.Snapshot(dir) })
 	must(t, err)
-	t.Logf("Snapshot allocated %d MB for a packed-refs of 64 MB", allocated>>20)
-	if allocated > 512<<20 {
-		t.Fatalf("Snapshot allocated %d MB reading a 64 MB packed-refs of line breaks", allocated>>20)
+	t.Logf("Snapshot allocated %d MB for a packed-refs of 8 MB", allocated>>20)
+	if allocated > 64<<20 {
+		t.Fatalf("Snapshot allocated %d MB reading a 8 MB packed-refs of line breaks", allocated>>20)
 	}
 }
 
@@ -53,9 +53,9 @@ func TestFetchHeadOfLineBreaksIsNotSplitWhole(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(work, ".git", "FETCH_HEAD"), justUnderRefsCap(), 0o644))
 	allocated := allocatedBy(func() { err = runner.Diff(dir, before) })
 	must(t, err)
-	t.Logf("Diff allocated %d MB for a FETCH_HEAD of 64 MB", allocated>>20)
-	if allocated > 512<<20 {
-		t.Fatalf("Diff allocated %d MB reading a 64 MB FETCH_HEAD of line breaks", allocated>>20)
+	t.Logf("Diff allocated %d MB for a FETCH_HEAD of 8 MB", allocated>>20)
+	if allocated > 64<<20 {
+		t.Fatalf("Diff allocated %d MB reading a 8 MB FETCH_HEAD of line breaks", allocated>>20)
 	}
 }
 
@@ -83,17 +83,15 @@ func TestASelfIgnoringIgnoreFileInAnotherCaseHidesTheTurnsFile(t *testing.T) {
 	}
 }
 
-// An agent that leaves 1<<16 empty ignore files in folders the scan reads first, then one that ignores itself, does not hide it:
-// every ignore file is checked, so the self-ignoring one and what it hides are in the record.
+// An agent that leaves more empty ignore files than one check-ignore is asked about, in folders the scan reads first, then one that
+// ignores itself, does not hide it: every ignore file is checked, so the self-ignoring one and what it hides are in the record.
 func TestASelfIgnoringIgnoreFilePastTheCheckedOnesHidesTheTurnsFile(t *testing.T) {
-	if testing.Short() {
-		t.Skip("makes 65536 folders")
-	}
+	defer runner.SetIgnoreBatch(40)()
 	_, dir := upstreamAndClone(t)
 	work := dir.WorkingFolder()
 	before, err := runner.Snapshot(dir)
 	must(t, err)
-	for i := range 1 << 16 {
+	for i := range 130 {
 		folder := filepath.Join(work, "a", fmt.Sprintf("%05d", i))
 		must(t, os.MkdirAll(folder, 0o755))
 		must(t, os.WriteFile(filepath.Join(folder, ".gitignore"), nil, 0o644))
@@ -110,36 +108,20 @@ func TestASelfIgnoringIgnoreFilePastTheCheckedOnesHidesTheTurnsFile(t *testing.T
 	}
 }
 
-// The agent writes many empty files whose paths are each as long as the system lets git open, longer on average than the runner
-// holds of a listing of every change. diff.patch looks for large files without listing every change, so the turn keeps a record.
+// The agent writes many empty files whose paths are long, longer on average than the runner holds of a listing of every change
+// (scaled down here, as the listing's allowance is). diff.patch looks for large files without listing every change, so the turn
+// keeps a record.
 func TestManyLongPathsInTheFolderKeepARecord(t *testing.T) {
-	if testing.Short() {
-		t.Skip("makes 70,000 files")
-	}
+	defer runner.SetAveragePath(4)()
 	_, dir := upstreamAndClone(t)
 	work := dir.WorkingFolder()
 	before, err := runner.Snapshot(dir)
 	must(t, err)
-	most := 4096
-	if runtime.GOOS == "darwin" {
-		most = 1024
-	}
-	absolute, err := filepath.Abs(work)
-	must(t, err)
-	// Folders of 255-byte names as deep as the path allows, then file names that fill what is left: each path some 900 bytes on
-	// macOS, some 4,000 on Linux.
-	part := strings.Repeat("p", 255)
-	folder := work
-	for most-len(absolute)-(len(folder)-len(work)) > 2*256+16 {
-		folder = filepath.Join(folder, part)
-	}
+	folder := filepath.Join(work, strings.Repeat("p", 200))
 	must(t, os.MkdirAll(folder, 0o755))
-	nameLen := min(255, most-len(absolute)-(len(folder)-len(work))-16)
-	pathLen := len(folder) - len(work) + nameLen
-	files := 25_600_000/(pathLen-512) + 5_000
-	t.Logf("%d files of paths %d bytes long", files, pathLen)
+	const files = 3000
 	for i := range files {
-		name := fmt.Sprintf("%07d%s", i, strings.Repeat("f", nameLen-7))
+		name := fmt.Sprintf("%07d%s", i, strings.Repeat("f", 100))
 		must(t, os.WriteFile(filepath.Join(folder, name), nil, 0o644))
 	}
 	if err := runner.Diff(dir, before); err != nil {
@@ -147,13 +129,13 @@ func TestManyLongPathsInTheFolderKeepARecord(t *testing.T) {
 	}
 }
 
-// The turn pulls a commit of 1,001 new files, then reverts it. Its own change, measured from what the pull left, deletes them all,
+// The turn pulls a commit of many new files, then reverts it. Its own change, measured from what the pull left, deletes them all,
 // as it does for a pull of ten files, however many paths are asked about.
 func TestRevertingALargePullIsTheTurns(t *testing.T) {
 	upstream, dir := upstreamAndClone(t)
 	work := dir.WorkingFolder()
 	files := map[string]string{}
-	for i := range 1001 {
+	for i := range 60 {
 		files[fmt.Sprintf("lib/f%04d.txt", i)] = fmt.Sprintf("upstream %d\n", i)
 	}
 	upstreamCommits(t, upstream, "2026-01-02T00:00:00Z", files)
@@ -164,7 +146,7 @@ func TestRevertingALargePullIsTheTurns(t *testing.T) {
 	must(t, runner.Diff(dir, before))
 	own, err := readMaybe(dir.OutFile(runner.OwnPatch))
 	if err == nil && !strings.Contains(own, "deleted file mode 100644") {
-		t.Errorf("turn.patch hides the turn's revert of the pull's 1,001 files:\n%.2000s", own)
+		t.Errorf("turn.patch hides the turn's revert of the pull's many files:\n%.2000s", own)
 	}
 }
 

@@ -134,7 +134,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 		return err
 	}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, bases: bases, merges: since.merges,
-		after: end.after})
+		made: since.madeBeforePull, after: end.after})
 	if err != nil {
 		return err
 	}
@@ -219,13 +219,15 @@ type sinceStart struct {
 	checkedOut []string
 	// merges is each merge commit the agent made.
 	merges []string
+	// madeBeforePull is each commit the agent made before a pull or merge that came after it.
+	madeBeforePull []string
 	// picked is the subject of each commit the agent cherry-picked.
 	picked []string
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
 	log := repo.headLogSince(ctx, before, objects)
-	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made,
+	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made, madeBeforePull: log.madeBeforePull,
 		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked}
 	fetchHeads := repo.fetchHeadSet()
 	for _, onto := range log.movedOnto {

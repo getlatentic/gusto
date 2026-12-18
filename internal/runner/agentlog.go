@@ -30,6 +30,10 @@ type headLog struct {
 	// mergedFrom is, for each commit a merge moved onto or made, what the merge was told to take in: a branch's name, or the
 	// commit's own name for FETCH_HEAD.
 	mergedFrom map[string]string
+	// madeBeforePull is each commit the agent made, in a log, before a later entry of that log moved the head onto what a pull
+	// brought or made a merge: work the pull may have brought a copy of, as an upstream that squash-merged the agent's pushed branch
+	// does.
+	madeBeforePull []string
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -118,6 +122,7 @@ func (a agentRepo) listFolder(name string, most int) []fs.DirEntry {
 
 // read adds what the entries of a HEAD log written at or after at say. It keeps a copy of each commit it notes, not the text.
 func (log *headLog) read(text []byte, at time.Time) {
+	var madeSince []string
 	for len(text) > 0 {
 		var line []byte
 		line, text, _ = bytes.Cut(text, []byte("\n"))
@@ -126,8 +131,13 @@ func (log *headLog) read(text []byte, at time.Time) {
 		switch {
 		case commit == "":
 		case madeByAgent(message):
+			if pulling(message) {
+				log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
+			}
+			madeSince = append(madeSince, commit)
 			log.noteMade(commit, message)
 		case pulling(message) && (strings.Contains(message, "Fast-forward") || strings.Contains(message, "(start): checkout")):
+			log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
 			log.movedOnto = append(log.movedOnto, commit)
 			log.noteMergedFrom(commit, message)
 			if strings.HasPrefix(message, "pull") {
