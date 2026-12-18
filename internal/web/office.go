@@ -2,6 +2,8 @@ package web
 
 import (
 	"archive/zip"
+	"bytes"
+	"encoding/binary"
 	"encoding/xml"
 	"io"
 	"os"
@@ -37,6 +39,16 @@ type officeLine struct {
 	Heading int
 }
 
+// archiveOf is a regular file read as a zip of few enough entries, whose directory is read only once it says so.
+func archiveOf(file *os.File) (*zip.Reader, bool) {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || !fewEntries(file, info.Size(), mostParts) {
+		return nil, false
+	}
+	archive, err := zip.NewReader(file, info.Size())
+	return archive, err == nil && len(archive.File) <= mostParts
+}
+
 // readOffice reads a .docx, .pptx or .xlsx. It says nothing for a file it cannot read as one.
 func readOffice(path, ext string) ([]officePart, bool) {
 	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
@@ -44,12 +56,8 @@ func readOffice(path, ext string) ([]officePart, bool) {
 		return nil, false
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, false
-	}
-	archive, err := zip.NewReader(file, info.Size())
-	if err != nil || len(archive.File) > mostParts {
+	archive, ok := archiveOf(file)
+	if !ok {
 		return nil, false
 	}
 	parts := map[string]*zip.File{}
@@ -94,6 +102,9 @@ func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
 const officeLineCost = 32
 
 func partReader(file *zip.File) io.ReadCloser {
+	if file == nil {
+		return nil
+	}
 	opened, err := file.Open()
 	if err != nil {
 		return nil
@@ -170,10 +181,12 @@ var slideName = regexp.MustCompile(`^ppt/slides/slide(\d+)\.xml$`)
 
 // pptxParts is the text of each slide, the first line of it as the slide's title.
 func pptxParts(parts map[string]*zip.File) ([]officePart, bool) {
+	byNumber := map[int]string{}
 	var numbered []int
 	for name := range parts {
 		if match := slideName.FindStringSubmatch(name); match != nil {
 			n, _ := strconv.Atoi(match[1])
+			byNumber[n] = name
 			numbered = append(numbered, n)
 		}
 	}
@@ -181,7 +194,7 @@ func pptxParts(parts map[string]*zip.File) ([]officePart, bool) {
 	var slides []officePart
 	kept := 0
 	for _, n := range numbered {
-		reader := partReader(parts["ppt/slides/slide"+strconv.Itoa(n)+".xml"])
+		reader := partReader(parts[byNumber[n]])
 		if reader == nil {
 			continue
 		}
@@ -308,17 +321,11 @@ func sheetRows(reader io.Reader, shared []string) [][]string {
 				inline = kind == "inlineStr"
 			}
 		case xml.CharData:
-			if (inValue || inline) && column < mostColumns {
+			if (inValue || inline) && column >= 0 && column < mostColumns {
 				for len(row) <= column {
 					row = append(row, "")
 				}
-				value := string(element)
-				if kind == "s" {
-					if index, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && index < len(shared) {
-						value = shared[index]
-					}
-				}
-				row[column] += value
+				row[column] += cellText(string(element), kind, shared)
 			}
 		case xml.EndElement:
 			switch element.Name.Local {
@@ -378,4 +385,32 @@ func (slide *officePart) addParagraph(words string) {
 	if line := strings.TrimSpace(words); line != "" {
 		slide.Lines = append(slide.Lines, officeLine{Text: line})
 	}
+}
+
+// fewEntries says whether a zip file holds at most most entries, as the record at its end says, before its directory is read into
+// memory: a file that says it holds more, in the larger form or the smaller, is not read.
+func fewEntries(file io.ReaderAt, size int64, most int) bool {
+	const endRecord, longest = 22, 22 + 65535
+	tail := make([]byte, min(size, longest))
+	if _, err := file.ReadAt(tail, size-int64(len(tail))); err != nil && err != io.EOF {
+		return false
+	}
+	at := bytes.LastIndex(tail, []byte("PK\x05\x06"))
+	if at < 0 || at+endRecord > len(tail) {
+		return false
+	}
+	entries := int(binary.LittleEndian.Uint16(tail[at+10:]))
+	// 0xFFFF says the count is in the larger record, which is more than a document holds.
+	return entries != 0xFFFF && entries <= most
+}
+
+// cellText is what a cell's value says: the shared string it names when it is one, as the cell's kind says, and its text otherwise.
+func cellText(value, kind string, shared []string) string {
+	if kind != "s" {
+		return value
+	}
+	if index, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && index >= 0 && index < len(shared) {
+		return shared[index]
+	}
+	return value
 }

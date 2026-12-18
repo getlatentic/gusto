@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	pathpkg "path"
@@ -224,21 +225,83 @@ func ignoredPaths(ctx context.Context, dir task.Dir, env []string, paths []strin
 	}
 	defer root.Close()
 	var ignored []string
+	stat := folderStat{root: root}
+	defer stat.close()
 	for _, each := range splitNul(output) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		each = strings.TrimPrefix(each, "./")
-		if info, err := root.Lstat(filepath.FromSlash(each)); err == nil && (info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
+		if info, err := stat.lstat(each); err == nil && (info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
 			ignored = append(ignored, each)
 		}
 	}
 	return ignored, nil
 }
 
+// folderStat looks at files of a folder through a root opened at the folder they are in, kept while the files that follow are in it
+// too, so that a file costs a look at its name and not at each folder on its way.
+type folderStat struct {
+	root   *os.Root
+	folder string
+	sub    *os.Root
+}
+
+func (f *folderStat) lstat(file string) (fs.FileInfo, error) {
+	folder, base := splitLast(file)
+	if folder == "." {
+		return f.root.Lstat(base)
+	}
+	if f.sub == nil || f.folder != folder {
+		f.close()
+		sub, err := f.root.OpenRoot(filepath.FromSlash(folder))
+		if err != nil {
+			return nil, err
+		}
+		f.sub, f.folder = sub, folder
+	}
+	return f.sub.Lstat(base)
+}
+
+func (f *folderStat) close() {
+	if f.sub != nil {
+		f.sub.Close()
+		f.sub = nil
+	}
+}
+
 // addForced stages the paths, each read literally, whatever the ignore rules say.
 func addForced(ctx context.Context, dir task.Dir, env []string, paths []string) error {
+	refused := 0
+	return addForcedIn(ctx, dir, env, paths, &refused)
+}
+
+// mostRefused is how many files git may refuse to stage, each found by halving the paths a refused call was given, before the rest
+// are given up on.
+const mostRefused = 64
+
+// addForcedIn stages the paths in one call. When git refuses the call, the paths are halved and each half staged on its own, so one
+// file git cannot stage, as an attribute the agent wrote can make one, does not keep the others out; a single path git refuses is left
+// out, logged by the caller's count.
+func addForcedIn(ctx context.Context, dir task.Dir, env []string, paths []string, refused *int) error {
 	// update-index takes each path as it is and records it as add does, where add -f matches every pathspec against every entry.
 	input := strings.Join(paths, "\x00") + "\x00"
 	_, err := gitOut(ctx, env, strings.NewReader(input), "-C", dir.WorkingFolder(), "update-index", "--add", "-z", "--stdin")
-	return err
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	if len(paths) == 1 {
+		if *refused++; *refused > mostRefused {
+			return err
+		}
+		slog.Warn("a tracked file that the ignore rules match cannot be staged, so it is left out", "task", dir.Path(), "path", paths[0], "err", err)
+		return nil
+	}
+	half := len(paths) / 2
+	if err := addForcedIn(ctx, dir, env, paths[:half], refused); err != nil {
+		return err
+	}
+	return addForcedIn(ctx, dir, env, paths[half:], refused)
 }
 
 // leftOut is the set of the paths the snapshot leaves out.

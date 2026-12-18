@@ -117,6 +117,10 @@ func addAllBut(ctx context.Context, dir task.Dir, env []string, left ...[]string
 	}
 	_, err := gitOut(ctx, env, strings.NewReader(pathspecs.String()), "-C", dir.WorkingFolder(), "add", "-A",
 		"--pathspec-from-file=-", "--pathspec-file-nul")
+	// Git stages everything else and still says so when a path left out is one the ignore rules match: nothing was refused.
+	if exitedWith(err, 1) && strings.Contains(err.Error(), "ignored by one of your .gitignore files") {
+		return nil
+	}
 	return err
 }
 

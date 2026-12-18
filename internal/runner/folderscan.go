@@ -62,8 +62,25 @@ type folderScanner struct {
 	found     folderScan
 }
 
-func (s *folderScanner) into(ctx context.Context, rel string) error {
+// mostFolderDepth is how many folders deep the runner looks into the working folder; one below it is left out and named as unreadable.
+const mostFolderDepth = 128
+
+// stops says whether the scan does not go into a folder, and why when it is an error: the deadline has passed, or the folder is past
+// the depth the runner reads and is noted as unreadable. Such a folder is not a project's, and reading each folder through the root
+// costs the folders above it, so the cost of a chain grows with the square of its depth.
+func (s *folderScanner) stops(ctx context.Context, rel string) (bool, error) {
 	if err := ctx.Err(); err != nil {
+		return true, err
+	}
+	if strings.Count(rel, "/") < mostFolderDepth {
+		return false, nil
+	}
+	s.found.unreadable = append(s.found.unreadable, rel)
+	return true, nil
+}
+
+func (s *folderScanner) into(ctx context.Context, rel string) error {
+	if stop, err := s.stops(ctx, rel); stop {
 		return err
 	}
 	entries, err := fs.ReadDir(s.root.FS(), rel)

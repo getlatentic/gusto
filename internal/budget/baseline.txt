@@ -104,7 +104,7 @@
 24 11 internal/web/models_admin.go:priceOf
 58 20 internal/web/office.go:docxParts
 39 12 internal/web/office.go:sharedStrings
-57 23 internal/web/office.go:sheetRows
+51 21 internal/web/office.go:sheetRows
 48 16 internal/web/personal_events.go:(*Server).eventsJSON
 48 11 internal/web/personal_turns.go:(*Server).followJSON
 22 11 internal/web/rooms_crew.go:mentionSpans

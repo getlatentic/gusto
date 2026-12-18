@@ -155,9 +155,21 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 		s.appPage(w, r)
 		return
 	}
+	file, err := dir.OpenOut(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, dir.OutFile(name))
+	// ServeFile sends a path ending in /index.html to its folder, so the file is given as it is.
+	http.ServeContent(w, r, name, info.ModTime(), file)
 }
 
 // recordFileAsked is the record and the file of it the address names, when the person may see them.
