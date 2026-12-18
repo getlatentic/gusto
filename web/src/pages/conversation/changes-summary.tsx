@@ -138,7 +138,7 @@ function Named({
     <>
       {` ${label}: `}
       {names.map((name, at) => (
-        <span key={name}>
+        <span key={`${at}:${name}`}>
           {at > 0 && ", "}
           {/* A name is the agent's text, so bidi controls in it are kept from reordering the names after it. */}
           <bdi>{name}</bdi>

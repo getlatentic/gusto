@@ -145,6 +145,9 @@ func (log *headLog) read(text []byte, at time.Time) {
 			if strings.HasPrefix(message, "pull") {
 				log.pulled = append(log.pulled, commit)
 			}
+		default:
+			// Any other move of the head, as a reset or a rebase onto what a fetch brought, takes the work made so far to before it.
+			log.madeBeforePull, madeSince = append(log.madeBeforePull, madeSince...), nil
 		}
 	}
 }

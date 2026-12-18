@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -26,6 +27,8 @@ func withOwnWorkAsTheyStarted(ctx context.Context, g turnGit, base string, end t
 	if err != nil {
 		return "", err
 	}
+	// Newest first: a later commit's change is undone before an earlier one's, so each is undone from the state it left.
+	slices.Reverse(lines)
 	for _, line := range lines {
 		// A merge's change is not one change; the commit the agent made to resolve a pull is not work a pull copied.
 		if fields := strings.Fields(line); len(fields) == 2 {
@@ -61,15 +64,21 @@ func withCommitUndone(ctx context.Context, g turnGit, base, commit, parent, afte
 }
 
 // pathsCopiedIn is each path the commit's tree changed from its parent's that the base already holds as the commit made it: applying
-// the change to the base leaves the path as it is. A change that does not merge cleanly into the base is not held in it.
+// the change to the base leaves the path as it is. A path the change cannot be applied to cleanly, since the base holds it changed
+// some other way, cannot be told apart, which is an error.
 func pathsCopiedIn(ctx context.Context, g turnGit, base, tree, parent, after string) (map[string]bool, error) {
 	made, err := g.changes(ctx, parent, tree)
 	if err != nil || len(made) == 0 {
 		return nil, err
 	}
 	applied, conflicted, err := mergeTree(ctx, g, base, tree, after, parent)
-	if err != nil || len(conflicted) > 0 {
+	if err != nil {
 		return nil, err
+	}
+	for _, entry := range made {
+		if slices.Contains(conflicted, entry.path) {
+			return nil, fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", entry.path)
+		}
 	}
 	moved, err := g.changes(ctx, base, applied)
 	if err != nil {

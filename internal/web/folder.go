@@ -36,12 +36,16 @@ func resolveInFolder(folder, asked string) (string, bool) {
 	return resolved, true
 }
 
+// readSome is the first most bytes of a regular file. A file an agent made a pipe or a device is not read, and not waited for.
 func readSome(path string, most int) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, fs.ErrNotExist
+	}
 	text := make([]byte, most)
 	read, err := file.Read(text)
 	if err != nil && read == 0 {
