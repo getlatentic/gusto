@@ -1,6 +1,7 @@
 package web
 
 import (
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -30,10 +31,43 @@ func resolveInFolder(folder, asked string) (string, bool) {
 		return "", false
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(root, asked))
-	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) || strings.Contains(asked, "/.git/") || asked == "/.git" || strings.HasPrefix(asked, "/.git/") || strings.HasSuffix(asked, "/.git") {
+	if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) {
+		return "", false
+	}
+	// Git's own directory is refused by the path as asked and as it resolves, so a link into it is no way in; a file system that does
+	// not tell .git from .GIT is told so here.
+	if inGitDirectory(asked) || inGitDirectory(strings.TrimPrefix(resolved, root)) {
 		return "", false
 	}
 	return resolved, true
+}
+
+// inGitDirectory is whether a path in a folder has git's own directory, or a file by its name, among its parts.
+func inGitDirectory(rooted string) bool {
+	for _, part := range strings.FieldsFunc(rooted, func(r rune) bool { return r == '/' || r == filepath.Separator }) {
+		if strings.EqualFold(part, ".git") {
+			return true
+		}
+	}
+	return false
+}
+
+// readRegular is a whole regular file of at most most bytes. A pipe or a device is not opened for a writer, and a file longer than most
+// is refused.
+func readRegular(path string, most int) ([]byte, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|noBlock, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, fs.ErrNotExist
+	}
+	text, err := io.ReadAll(io.LimitReader(file, int64(most)+1))
+	if err != nil || len(text) > most {
+		return nil, fs.ErrInvalid
+	}
+	return text, nil
 }
 
 // readSome is the first most bytes of a regular file. A file an agent made a pipe or a device is not read, and not waited for.

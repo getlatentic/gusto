@@ -155,7 +155,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(resolved)
+	file, err := os.OpenFile(resolved, os.O_RDONLY|noBlock, 0)
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -32,6 +32,9 @@ type tableMemo struct {
 	listed bool
 	table  tableRefs
 	found  bool
+	// packed is the refs of packed-refs once read, as an agent's log can ask for a ref by the thousand.
+	packed     []namedRef
+	packedRead bool
 }
 
 // tableHead is the commit HEAD names when the repository keeps its refs in a reftable. A linked worktree keeps its own HEAD in
@@ -61,7 +64,7 @@ func (a agentRepo) reftable(ctx context.Context) (tableRefs, bool) {
 	}
 	table, found := a.listReftable(ctx)
 	if a.tables != nil {
-		*a.tables = tableMemo{listed: true, table: table, found: found}
+		a.tables.listed, a.tables.table, a.tables.found = true, table, found
 	}
 	return table, found
 }

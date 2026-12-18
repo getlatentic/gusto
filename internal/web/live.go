@@ -59,7 +59,7 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 func timelineOf(dir task.Dir) liveTurn {
 	said, cut := transcriptOf(dir)
 	ran, steps := ranByCounted(dir)
-	live := liveTurn{Items: []liveItem{}, Steps: steps, Cut: cut.dropped > 0}
+	live := liveTurn{Items: []liveItem{}, Steps: steps, Cut: cut.dropped > 0 || steps > len(ran)}
 	placed := true
 	for _, each := range ran {
 		placed = placed && each.At != nil
@@ -116,6 +116,13 @@ func transcriptOf(dir task.Dir) (string, dropped) {
 	if unread > 0 {
 		for skip < len(text) && text[skip] != ' ' && text[skip] != '\n' {
 			skip++
+		}
+		// Words with no break in them are cut at a character, not left out whole.
+		if skip == len(text) {
+			skip = 0
+			for skip < len(text) && !utf8.RuneStart(text[skip]) {
+				skip++
+			}
 		}
 	}
 	return string(text[skip:]), dropped{dropped: int(unread) + skip}

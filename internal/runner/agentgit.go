@@ -140,6 +140,16 @@ type namedRef struct{ name, object string }
 
 // packedRefs is each ref packed-refs lists. A peeled line (^...) and the header are not refs.
 func (a agentRepo) packedRefs() []namedRef {
+	if a.tables == nil {
+		return a.readPackedRefs()
+	}
+	if !a.tables.packedRead {
+		a.tables.packed, a.tables.packedRead = a.readPackedRefs(), true
+	}
+	return a.tables.packed
+}
+
+func (a agentRepo) readPackedRefs() []namedRef {
 	text, ok := a.readPlain("packed-refs", mostRefsFile)
 	if !ok {
 		return nil

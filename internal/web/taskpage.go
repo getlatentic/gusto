@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 
@@ -64,21 +65,48 @@ func ranByCounted(dir task.Dir) ([]ran, int) {
 	const most = 200
 	var done []ran
 	total := 0
-	lines := bufio.NewScanner(file)
-	lines.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for lines.Scan() {
-		var one ran
-		if json.Unmarshal(lines.Bytes(), &one) != nil {
-			continue
-		}
+	eachLongLine(file, mostStepLine, func(line []byte, tooLong bool) {
 		total++
+		var one ran
+		if tooLong || json.Unmarshal(line, &one) != nil {
+			return
+		}
 		// The oldest are dropped in a batch, so the cost of keeping the last most steps is spread over the steps read.
 		if len(done) == 2*most {
 			done = append(done[:0], done[most:]...)
 		}
 		done = append(done, one)
-	}
+	})
 	return done[max(len(done)-most, 0):], total
+}
+
+// mostStepLine is the longest line of the record of commands that is read; a longer one is counted as a step and not shown.
+const mostStepLine = 4 << 20
+
+// eachLongLine gives each line of a reader to take, and says of a line longer than most that it was too long, with none of its
+// text. A line that is too long does not stop the lines after it from being read.
+func eachLongLine(in io.Reader, most int, take func(line []byte, tooLong bool)) {
+	reader := bufio.NewReaderSize(in, 64*1024)
+	var line []byte
+	tooLong := false
+	for {
+		part, more, err := reader.ReadLine()
+		if err != nil {
+			return
+		}
+		if !tooLong {
+			line = append(line, part...)
+			tooLong = len(line) > most
+		}
+		if more {
+			if tooLong {
+				line = nil
+			}
+			continue
+		}
+		take(line, tooLong)
+		line, tooLong = line[:0], false
+	}
 }
 
 // calls is a run's traffic through the proxy: the model calls it made, what

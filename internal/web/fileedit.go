@@ -24,8 +24,8 @@ func editable(file *viewedFile, resolved string, size int64, archived bool) {
 	if size > mostShown {
 		return
 	}
-	text, err := os.ReadFile(resolved)
-	if err != nil || len(text) > mostShown || !utf8.Valid(text) {
+	text, err := readRegular(resolved, mostShown)
+	if err != nil || !utf8.Valid(text) {
 		return
 	}
 	sum := sha256.Sum256(text)
