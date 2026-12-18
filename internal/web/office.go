@@ -20,6 +20,8 @@ const (
 	mostParts    = 600
 	mostRows     = 200
 	mostColumns  = 26
+	// mostOfficeText is how many bytes of words a page is given of one file, as a text file is cut at mostShown.
+	mostOfficeText = 2 * mostShown
 )
 
 // officePart is one stretch of what a file says: a slide, a sheet, or the body of a document.
@@ -56,14 +58,40 @@ func readOffice(path, ext string) ([]officePart, bool) {
 	}
 	switch ext {
 	case ".docx":
-		return docxParts(parts)
+		return withinOfficeText(docxParts(parts))
 	case ".pptx":
-		return pptxParts(parts)
+		return withinOfficeText(pptxParts(parts))
 	case ".xlsx":
-		return xlsxParts(parts)
+		return withinOfficeText(xlsxParts(parts))
 	}
 	return nil, false
 }
+
+// withinOfficeText keeps the paragraphs and rows of the parts until what the page is given reaches mostOfficeText, and drops the rest.
+func withinOfficeText(parts []officePart, ok bool) ([]officePart, bool) {
+	left := mostOfficeText
+	for i := range parts {
+		for at, line := range parts[i].Lines {
+			if left -= len(line.Text) + officeLineCost; left < 0 {
+				parts[i].Lines, parts = parts[i].Lines[:at], parts[:i+1]
+				return parts, ok
+			}
+		}
+		for at, row := range parts[i].Rows {
+			for _, cell := range row {
+				left -= len(cell) + officeLineCost
+			}
+			if left < 0 {
+				parts[i].Rows, parts = parts[i].Rows[:at], parts[:i+1]
+				return parts, ok
+			}
+		}
+	}
+	return parts, ok
+}
+
+// officeLineCost is what a paragraph or a cell costs of the page beyond its words.
+const officeLineCost = 32
 
 func partReader(file *zip.File) io.ReadCloser {
 	opened, err := file.Open()
@@ -151,43 +179,18 @@ func pptxParts(parts map[string]*zip.File) ([]officePart, bool) {
 	}
 	sort.Ints(numbered)
 	var slides []officePart
+	kept := 0
 	for _, n := range numbered {
 		reader := partReader(parts["ppt/slides/slide"+strconv.Itoa(n)+".xml"])
 		if reader == nil {
 			continue
 		}
-		slide := officePart{Title: "Slide " + strconv.Itoa(n)}
-		var text strings.Builder
-		inText := false
-		decoder := xml.NewDecoder(reader)
-		for {
-			token, err := decoder.Token()
-			if err != nil {
-				break
-			}
-			switch element := token.(type) {
-			case xml.StartElement:
-				if element.Name.Local == "p" {
-					text.Reset()
-				}
-				inText = element.Name.Local == "t"
-			case xml.CharData:
-				if inText {
-					text.Write(element)
-				}
-			case xml.EndElement:
-				if element.Name.Local == "t" {
-					inText = false
-				}
-				if element.Name.Local == "p" {
-					if line := strings.TrimSpace(text.String()); line != "" {
-						slide.Lines = append(slide.Lines, officeLine{Text: line})
-					}
-				}
-			}
-		}
+		slide := slideOf(reader, n)
 		reader.Close()
 		slides = append(slides, slide)
+		if kept += slideBytes(slide); kept > mostOfficeText {
+			break
+		}
 	}
 	return slides, len(slides) > 0
 }
@@ -329,4 +332,50 @@ func sheetRows(reader io.Reader, shared []string) [][]string {
 		}
 	}
 	return rows
+}
+
+// slideBytes is how many bytes of words a slide holds, with what each paragraph costs.
+func slideBytes(slide officePart) int {
+	total := 0
+	for _, line := range slide.Lines {
+		total += len(line.Text) + officeLineCost
+	}
+	return total
+}
+
+// slideOf is the paragraphs of one slide's XML, under the title "Slide n".
+func slideOf(reader io.Reader, n int) officePart {
+	slide := officePart{Title: "Slide " + strconv.Itoa(n)}
+	var text strings.Builder
+	inText := false
+	decoder := xml.NewDecoder(reader)
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return slide
+		}
+		switch element := token.(type) {
+		case xml.StartElement:
+			if element.Name.Local == "p" {
+				text.Reset()
+			}
+			inText = element.Name.Local == "t"
+		case xml.CharData:
+			if inText {
+				text.Write(element)
+			}
+		case xml.EndElement:
+			inText = inText && element.Name.Local != "t"
+			if element.Name.Local == "p" {
+				slide.addParagraph(text.String())
+			}
+		}
+	}
+}
+
+// addParagraph adds a paragraph's words to the slide, when it has any.
+func (slide *officePart) addParagraph(words string) {
+	if line := strings.TrimSpace(words); line != "" {
+		slide.Lines = append(slide.Lines, officeLine{Text: line})
+	}
 }

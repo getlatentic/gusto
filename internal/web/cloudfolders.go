@@ -68,7 +68,7 @@ func (s *Server) folderAgent(r *http.Request, id string) (instance.Instance, boo
 // agentFolderDir is the folder inside an agent's folder that a path names, resolved so that a link inside the folder cannot lead out of it.
 func (s *Server) agentFolderDir(id, dir string) (string, bool) {
 	cleaned, err := task.CleanDir(dir)
-	if err != nil {
+	if err != nil || inGitDirectory(cleaned) {
 		return "", false
 	}
 	root, err := filepath.EvalSymlinks(s.instances.AgentFolder(id))
@@ -76,7 +76,7 @@ func (s *Server) agentFolderDir(id, dir string) (string, bool) {
 		return "", false
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(cleaned)))
-	if err != nil || (resolved != root && !strings.HasPrefix(resolved, root+string(filepath.Separator))) {
+	if err != nil || (resolved != root && !strings.HasPrefix(resolved, root+string(filepath.Separator))) || inGitDirectory(strings.TrimPrefix(resolved, root)) {
 		return "", false
 	}
 	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {

@@ -120,8 +120,12 @@ func folderFiles(root string) ([]syncedFile, bool) {
 		switch {
 		case err != nil:
 			return nil
-		case entry.IsDir() && entry.Name() == ".git":
-			return fs.SkipDir
+		case strings.EqualFold(entry.Name(), ".git"):
+			// A folder, or the file a worktree or a submodule keeps there, in any letter case.
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		case !entry.Type().IsRegular():
 			return nil
 		case len(files) >= mostFiles:

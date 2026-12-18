@@ -65,6 +65,15 @@ func Fill(spec task.Spec, dir task.Dir) error {
 // files; the runner is root, so staging with the agent's configuration would
 // hand the agent root in the box during the one step that writes the record.
 func Snapshot(dir task.Dir) (Start, error) {
+	start, err := takeSnapshot(dir)
+	if err != nil {
+		// A snapshot that failed has no Diff to remove the runner's repository it staged files into.
+		_ = os.RemoveAll(objectsOf(dir))
+	}
+	return start, err
+}
+
+func takeSnapshot(dir task.Dir) (Start, error) {
 	at := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
 	defer cancel()

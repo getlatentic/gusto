@@ -175,16 +175,37 @@ func (c stageCheck) allows(file string) bool {
 	if file == "" || pathpkg.Clean(file) != file || !filepath.IsLocal(file) {
 		return false
 	}
-	for at := file; at != "."; at = pathpkg.Dir(at) {
-		if c.left[at] || strings.EqualFold(pathpkg.Base(at), ".git") {
-			return false
-		}
+	folder, base := splitLast(file)
+	return !c.left[file] && !strings.EqualFold(base, ".git") && c.folderAllowed(folder)
+}
+
+// folderAllowed says whether a folder is a real folder, not a link, that is not left out and not git's own, with each folder on its
+// way the same. Each folder is looked at once, from the one it is in, so a path of many folders costs a look at each, not at each of
+// the folders before it.
+func (c stageCheck) folderAllowed(folder string) bool {
+	if folder == "." {
+		return true
 	}
-	folder := pathpkg.Dir(file)
-	if _, known := c.real[folder]; !known {
-		c.real[folder] = realFolders(c.root, folder)
+	if known, found := c.real[folder]; found {
+		return known
 	}
-	return c.real[folder]
+	parent, base := splitLast(folder)
+	allowed := !c.left[folder] && !strings.EqualFold(base, ".git") && c.folderAllowed(parent)
+	if allowed {
+		info, err := c.root.Lstat(filepath.FromSlash(folder))
+		allowed = err == nil && info.IsDir()
+	}
+	c.real[folder] = allowed
+	return allowed
+}
+
+// splitLast is the folder a slash-separated path is in, "." for the top, and its last name.
+func splitLast(file string) (string, string) {
+	at := strings.LastIndexByte(file, '/')
+	if at < 0 {
+		return ".", file
+	}
+	return file[:at], file[at+1:]
 }
 
 // ignoredPaths is each of the paths the folder's ignore rules match that the runner's index does not hold, and that is in the folder.
@@ -214,9 +235,9 @@ func ignoredPaths(ctx context.Context, dir task.Dir, env []string, paths []strin
 
 // addForced stages the paths, each read literally, whatever the ignore rules say.
 func addForced(ctx context.Context, dir task.Dir, env []string, paths []string) error {
-	input := ":(literal)" + strings.Join(paths, "\x00:(literal)") + "\x00"
-	_, err := gitOut(ctx, env, strings.NewReader(input), "-C", dir.WorkingFolder(), "add", "-f", "--pathspec-from-file=-",
-		"--pathspec-file-nul")
+	// update-index takes each path as it is and records it as add does, where add -f matches every pathspec against every entry.
+	input := strings.Join(paths, "\x00") + "\x00"
+	_, err := gitOut(ctx, env, strings.NewReader(input), "-C", dir.WorkingFolder(), "update-index", "--add", "-z", "--stdin")
 	return err
 }
 

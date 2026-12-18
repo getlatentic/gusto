@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -45,7 +44,7 @@ func skipped(scan folderScan) map[string]bool {
 
 // readable says whether git may read the ignore files on a path's way: none of the folders it is in is one to skip.
 func (g turnGit) readable(file string) bool {
-	for folder := path.Dir(file); folder != "." && folder != "/"; folder = path.Dir(folder) {
+	for folder, _ := splitLast(file); folder != "."; folder, _ = splitLast(folder) {
 		if g.skip[strings.ToLower(folder)] {
 			return false
 		}

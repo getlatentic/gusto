@@ -103,7 +103,6 @@
 35 14 internal/web/members_agents.go:(*Server).agentFromForm
 24 11 internal/web/models_admin.go:priceOf
 58 20 internal/web/office.go:docxParts
-50 15 internal/web/office.go:pptxParts
 39 12 internal/web/office.go:sharedStrings
 57 23 internal/web/office.go:sheetRows
 48 16 internal/web/personal_events.go:(*Server).eventsJSON
