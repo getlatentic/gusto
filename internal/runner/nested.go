@@ -120,6 +120,10 @@ func addAllBut(ctx context.Context, dir task.Dir, env []string, left ...[]string
 	return err
 }
 
+// mostNestedPackedBytes is how many bytes of packed-refs files are read across all of a working folder's nested repositories; a
+// nested repository past it is left as it was, as one whose HEAD cannot be read is.
+const mostNestedPackedBytes = 32 << 20
+
 // stageNested writes each nested repository's gitlink into the runner's index: the commit its HEAD names. One whose HEAD names no
 // commit the runner can read, or names it in another hash than the runner's repository uses, is left as it was staged before, or
 // out when it was not, and logged.
@@ -133,11 +137,12 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 	}
 	defer root.Close()
 	var info bytes.Buffer
+	packedBudget := int64(mostNestedPackedBytes)
 	for _, path := range nested {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		head := nestedHead(ctx, root, path)
+		head := nestedHead(ctx, root, path, &packedBudget)
 		if len(head) != objectLen {
 			slog.Warn("a nested repository's commit cannot be read, so it is left as it was", "task", dir.Path(), "path", path)
 			head = ""
@@ -153,12 +158,13 @@ func stageNested(ctx context.Context, dir task.Dir, env []string, nested []strin
 
 // nestedHead is the commit a nested repository's HEAD names, read through root, so neither its .git nor the file naming where it is
 // kept can lead outside the working folder.
-func nestedHead(ctx context.Context, root *os.Root, path string) string {
+func nestedHead(ctx context.Context, root *os.Root, path string, packedBudget *int64) string {
 	repo, ok := repositoryIn(root, path)
 	if !ok {
 		return ""
 	}
 	defer repo.close()
+	repo.packedBudget = packedBudget
 	return repo.head(ctx)
 }
 

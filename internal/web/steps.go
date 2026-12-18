@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/pkg/task"
 )
@@ -99,7 +100,11 @@ func tidy(value any) string {
 	text = inAgentFolder(text)
 	text = strings.Join(strings.Fields(text), " ")
 	if len(text) > 120 {
-		text = text[:120] + "…"
+		cut := 120
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut] + "…"
 	}
 	return text
 }

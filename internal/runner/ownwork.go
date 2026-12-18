@@ -76,8 +76,12 @@ func pathsCopiedIn(ctx context.Context, g turnGit, base, tree, parent, after str
 	if err != nil {
 		return nil, err
 	}
+	conflicts := make(map[string]bool, len(conflicted))
+	for _, path := range conflicted {
+		conflicts[path] = true
+	}
 	for _, entry := range made {
-		if slices.Contains(conflicted, entry.path) {
+		if conflicts[entry.path] {
 			return nil, fmt.Errorf("the agent's own work and what was brought change %s in ways that cannot be told apart", entry.path)
 		}
 	}

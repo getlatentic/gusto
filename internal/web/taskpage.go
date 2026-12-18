@@ -66,11 +66,15 @@ func ranByCounted(dir task.Dir) ([]ran, int) {
 	var done []ran
 	total := 0
 	eachLongLine(file, mostStepLine, func(line []byte, tooLong bool) {
-		total++
 		var one ran
-		if tooLong || json.Unmarshal(line, &one) != nil {
+		if tooLong {
+			total++
 			return
 		}
+		if json.Unmarshal(line, &one) != nil {
+			return
+		}
+		total++
 		// The oldest are dropped in a batch, so the cost of keeping the last most steps is spread over the steps read.
 		if len(done) == 2*most {
 			done = append(done[:0], done[most:]...)

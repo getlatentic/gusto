@@ -56,11 +56,13 @@ func mergeTree(ctx context.Context, g turnGit, merged, tip, after, base string) 
 func conflictsIn(output []byte) (string, []string) {
 	fields := strings.Split(string(output), "\x00")
 	var conflicted []string
+	seen := map[string]bool{}
 	for _, field := range fields[1:] {
 		if field == "" {
 			break
 		}
-		if _, path, ok := strings.Cut(field, "\t"); ok && !slices.Contains(conflicted, path) {
+		if _, path, ok := strings.Cut(field, "\t"); ok && !seen[path] {
+			seen[path] = true
 			conflicted = append(conflicted, path)
 		}
 	}
@@ -70,10 +72,18 @@ func conflictsIn(output []byte) (string, []string) {
 // resolutionOf is the commit or tree holding how the agent resolved merging tip: its merge commit naming tip as a parent, else
 // the turn's end.
 func resolutionOf(ctx context.Context, g turnGit, tip string, end turnEnd) string {
-	for _, merge := range end.merges {
-		line, err := gitLine(ctx, g.env, "rev-list", "--no-walk", "--parents", merge)
-		if parents := strings.Fields(line); err == nil && len(parents) > 1 && slices.Contains(parents[1:], tip) {
-			return merge
+	if len(end.merges) == 0 {
+		return end.after
+	}
+	// One git process reads every merge's parents, however many merges the agent's log names.
+	lines, err := commitLines(ctx, g.env, strings.NewReader(strings.Join(end.merges, "\n")+"\n"), "rev-list", "--no-walk=unsorted",
+		"--parents", "--ignore-missing", "--stdin")
+	if err != nil {
+		return end.after
+	}
+	for _, line := range lines {
+		if parents := strings.Fields(line); len(parents) > 2 && slices.Contains(parents[2:], tip) {
+			return parents[0]
 		}
 	}
 	return end.after

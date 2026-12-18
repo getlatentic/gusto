@@ -49,7 +49,7 @@ func TestStagingNestedRepositoriesStopsAtTheDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if head := nestedHead(ctx, root, "a"); head != "" {
+	if head := nestedHead(ctx, root, "a", nil); head != "" {
 		t.Errorf("a reftable's HEAD was read after the deadline: %s", head)
 	}
 }

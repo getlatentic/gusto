@@ -34,6 +34,7 @@ type tableMemo struct {
 	found  bool
 	// packed is the refs of packed-refs once read, as an agent's log can ask for a ref by the thousand.
 	packed     []namedRef
+	packedBy   map[string]string
 	packedRead bool
 }
 

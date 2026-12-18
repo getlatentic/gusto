@@ -39,7 +39,7 @@ func folderPath(root, name string) (string, error) {
 	parts := strings.Split(name, "/")
 	// Every name is checked before any is looked at, so a name that comes after one that does not exist yet is checked too.
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || part == ".git" {
+		if part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git") {
 			return "", errPath
 		}
 	}

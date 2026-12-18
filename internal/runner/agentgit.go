@@ -25,6 +25,8 @@ type agentRepo struct {
 	common *repoFolder
 	// tables keeps the refs of a reftable once listed, for root and for common, as listing copies the tables.
 	tables, commonTables *tableMemo
+	// packedBudget, when set, is how many more bytes of packed-refs files may be read across the repositories that share it.
+	packedBudget *int64
 }
 
 // Most bytes read from a ref file, and from packed-refs, FETCH_HEAD or shallow.
@@ -67,7 +69,7 @@ func (a agentRepo) shared() agentRepo {
 	if a.common == nil {
 		return a
 	}
-	return agentRepo{gitDir: a.common.Name(), root: *a.common, tables: a.commonTables}
+	return agentRepo{gitDir: a.common.Name(), root: *a.common, tables: a.commonTables, packedBudget: a.packedBudget}
 }
 
 // readPlain reads a regular file of the repository whole, when it is at most most bytes. A FIFO or a device is opened without
@@ -128,12 +130,7 @@ func (a agentRepo) resolve(held string) string {
 	if text, ok := a.shared().readPlain(ref, mostRef); ok && a.common != nil {
 		return objectName(strings.TrimSpace(string(text)))
 	}
-	for _, packed := range a.shared().packedRefs() {
-		if packed.name == ref {
-			return packed.object
-		}
-	}
-	return ""
+	return a.shared().packedObject(ref)
 }
 
 type namedRef struct{ name, object string }
@@ -145,14 +142,41 @@ func (a agentRepo) packedRefs() []namedRef {
 	}
 	if !a.tables.packedRead {
 		a.tables.packed, a.tables.packedRead = a.readPackedRefs(), true
+		a.tables.packedBy = make(map[string]string, len(a.tables.packed))
+		for _, packed := range a.tables.packed {
+			a.tables.packedBy[packed.name] = packed.object
+		}
 	}
 	return a.tables.packed
 }
 
+// packedObject is the commit packed-refs gives a ref, or "" when it lists none. The file is read and indexed once.
+func (a agentRepo) packedObject(ref string) string {
+	if a.packedBudget != nil {
+		return a.findPacked(ref)
+	}
+	if a.tables == nil {
+		for _, packed := range a.readPackedRefs() {
+			if packed.name == ref {
+				return packed.object
+			}
+		}
+		return ""
+	}
+	a.packedRefs()
+	return a.tables.packedBy[ref]
+}
+
 func (a agentRepo) readPackedRefs() []namedRef {
+	if a.packedBudget != nil && *a.packedBudget <= 0 {
+		return nil
+	}
 	text, ok := a.readPlain("packed-refs", mostRefsFile)
 	if !ok {
 		return nil
+	}
+	if a.packedBudget != nil {
+		*a.packedBudget -= int64(len(text))
 	}
 	var refs []namedRef
 	eachLine(text, func(line []byte) {
@@ -344,4 +368,26 @@ func ownEntry(entry fs.DirEntry) bool {
 	}
 	info, err := entry.Info()
 	return err == nil && !sharedFile(info)
+}
+
+// findPacked is the commit packed-refs gives a ref, found in the file's text without listing its refs, for a repository that shares a
+// budget of bytes read: the file is read once for the ref, and what it cost is taken from the budget.
+func (a agentRepo) findPacked(ref string) string {
+	if *a.packedBudget <= 0 {
+		return ""
+	}
+	text, ok := a.readPlain("packed-refs", mostRefsFile)
+	if !ok {
+		return ""
+	}
+	*a.packedBudget -= int64(len(text))
+	end := bytes.Index(text, []byte(" "+ref+"\n"))
+	if end < 0 && bytes.HasSuffix(text, []byte(" "+ref)) {
+		end = len(text) - len(ref) - 1
+	}
+	if end < 0 {
+		return ""
+	}
+	start := bytes.LastIndexByte(text[:end], '\n') + 1
+	return objectName(string(text[start:end]))
 }
