@@ -10,15 +10,25 @@ import (
 // took in. Each is merged into the head as git merges, its files checked to fit first, and counts when that changes nothing. Only
 // the first mostTips candidates are tried. A candidate whose subject is that of a commit the agent cherry-picked was picked, which is
 // the agent's own work, and is not tried.
-func squashedIn(ctx context.Context, g turnGit, head string, candidates, picked []string) []string {
+func squashedIn(ctx context.Context, g turnGit, head string, candidates []string, firstAfter string, picked []string) []string {
 	candidates = candidates[:min(len(candidates), mostTips)]
 	headTree, err := gitLine(ctx, g.env, "rev-parse", "--verify", "-q", head+"^{tree}")
 	if err != nil {
 		return nil
 	}
+	// A candidate the agent's commits held before the fetch is a copy upstream took of them, not a squash merge of what was fetched.
+	var before string
+	var beforeTree string
+	if firstAfter != "" {
+		before = firstAfter + "^"
+		beforeTree, _ = gitLine(ctx, g.env, "rev-parse", "--verify", "-q", before+"^{tree}")
+	}
 	var squashed []string
 	for _, candidate := range candidates {
 		if subject, err := gitLine(ctx, g.env, "log", "-1", "--format=%s", candidate); err == nil && slices.Contains(picked, subject) {
+			continue
+		}
+		if beforeTree != "" && alreadyHolds(ctx, g, before, beforeTree, candidate) {
 			continue
 		}
 		if alreadyHolds(ctx, g, head, headTree, candidate) {

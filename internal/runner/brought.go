@@ -127,7 +127,8 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	g := turnGit{dir: dir, env: env, mostFile: mostFile(end.whole), mostEntries: mostEntriesFor(before.Files + files), skip: skipped(end.scan), repo: repo,
 		hashLen: len(end.heads[0]) / 2}
 	// What a pull checked out is brought even when the head was moved off it again, as a reset that kept the files does.
-	squashed := squashedIn(ctx, g, end.heads[0], repo.fetchedBeforeLastCommit(since.lastMade, since.lastCommit), since.picked)
+	fetchedHeads, firstAfter := repo.fetchedBeforeCommit(since.timed)
+	squashed := squashedIn(ctx, g, end.heads[0], fetchedHeads, firstAfter, since.picked)
 	heads := append(append(slices.Clip(end.heads), squashed...), notRebasedAway(ctx, g, end.heads[0], since)...)
 	tips, bases, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
@@ -227,9 +228,8 @@ type sinceStart struct {
 	rebased []rebaseStart
 	// replayed is each commit a rebase made by replaying one.
 	replayed map[string]bool
-	// lastMade is when the agent last made a commit, in seconds.
-	lastMade   int64
-	lastCommit string
+	// timed is the agent's commits with the time of each.
+	timed []madeCommit
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
@@ -238,7 +238,7 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before S
 		return sinceStart{}, errors.New("an entry of the HEAD log says nothing of what moved the head")
 	}
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made, madeBeforePull: log.madeBeforePull,
-		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked, rebased: log.rebased, replayed: log.replayed, lastMade: log.lastMade, lastCommit: log.lastCommit}
+		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked, rebased: log.rebased, replayed: log.replayed, timed: log.timed}
 	fetchHeads := repo.fetchHeadSet()
 	for _, onto := range log.movedOnto {
 		if name, named := log.mergedFrom[onto]; named && repo.fetchedSource(name, fetchHeads) {

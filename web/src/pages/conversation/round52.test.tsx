@@ -157,7 +157,13 @@ describe("review 52: Enter that ends a composition", () => {
     )
     render(
       <form onSubmit={sent}>
-        <Composer label="Message" canSend text="にほん" onWrite={() => {}} />
+        <Composer
+          label="Message"
+          placeholder=""
+          canSend
+          text="にほん"
+          onWrite={() => {}}
+        />
       </form>
     )
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), {

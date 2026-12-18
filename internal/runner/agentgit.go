@@ -396,14 +396,19 @@ func (a agentRepo) findPacked(ref string) string {
 	return objectName(string(text[start:end]))
 }
 
-// fetchedBeforeLastCommit is each commit the last fetch marked for merging, when the agent made a commit after that fetch, as a
-// squash merge of what it fetched is; else none. A fetch alone, after the agent's last commit, merged nothing, and a commit upstream
-// took a copy of is not a squash merge of fetched work.
-func (a agentRepo) fetchedBeforeLastCommit(lastMade int64, lastCommit string) []string {
-	if info, err := a.root.Lstat("FETCH_HEAD"); err == nil && !a.madeAfter(info.ModTime(), lastMade, lastCommit) {
-		return nil
+// fetchedBeforeCommit is each commit the last fetch marked for merging, when the agent made a commit after that fetch, as a squash
+// merge of what it fetched is, and the first such commit; else none. A fetch alone, after the agent's last commit, merged nothing.
+func (a agentRepo) fetchedBeforeCommit(made []madeCommit) ([]string, string) {
+	info, err := a.root.Lstat("FETCH_HEAD")
+	if err != nil {
+		return a.headsForMerge(), ""
 	}
-	return a.headsForMerge()
+	for _, each := range made {
+		if a.madeAfter(info.ModTime(), each.at, each.commit) {
+			return a.headsForMerge(), each.commit
+		}
+	}
+	return nil, ""
 }
 
 // madeAfter is whether the commit, made at second made, was written after the moment fetched. The log's clock is in seconds, so

@@ -47,10 +47,8 @@ type headLog struct {
 	madeSince []string
 	// replayed is each commit a rebase made by replaying one.
 	replayed map[string]bool
-	// lastMade is when the agent last made a commit, in seconds, by the clock that wrote the log.
-	lastMade int64
-	// lastCommit is that commit.
-	lastCommit string
+	// timed is the commits the agent made, the newest mostMadeNoted of them, each with when, in seconds, by the clock that wrote the log.
+	timed []madeCommit
 }
 
 // headLogSince reads the entries of the HEAD logs written since the turn began: what each plain log holds past the length it had
@@ -200,9 +198,7 @@ func (log *headLog) read(text []byte, at time.Time) {
 		log.noteUnsaid(line, at)
 		if commit = strings.Clone(commit); commit != "" {
 			if madeByAgent(message) {
-				if made := entryTime(line); made >= log.lastMade {
-					log.lastMade, log.lastCommit = made, commit
-				}
+				log.noteTimed(commit, entryTime(line))
 			}
 			log.entry(commit, message)
 		}
@@ -396,4 +392,20 @@ func squashedCommits(message []byte) []string {
 		}
 	})
 	return commits
+}
+
+// madeCommit is a commit the agent made and when.
+type madeCommit struct {
+	commit string
+	at     int64
+}
+
+// mostMadeNoted is how many of the agent's commits are kept with their time.
+const mostMadeNoted = 256
+
+func (log *headLog) noteTimed(commit string, at int64) {
+	if len(log.timed) >= mostMadeNoted {
+		log.timed = append(log.timed[:0], log.timed[1:]...)
+	}
+	log.timed = append(log.timed, madeCommit{commit, at})
 }
