@@ -68,12 +68,13 @@ func (s *Server) agentFromForm(r *http.Request, held crew.Agent) (crew.Agent, er
 			return held, err
 		}
 	}
-	return held, overlongAboutAgent(held)
+	return held, overlongAboutAgent(r)
 }
 
-// overlongAboutAgent is why an agent's specialty or persona is too long, or nothing.
-func overlongAboutAgent(held crew.Agent) error {
-	if !within(held.Specialty, mostSpecialty) || !within(held.Persona, mostPersona) {
+// overlongAboutAgent is why a specialty or persona the form sent is too long, or nothing. What was kept is not looked at again, so an
+// agent kept before the limits can still be changed in its other fields.
+func overlongAboutAgent(r *http.Request) error {
+	if !within(r.FormValue("specialty"), mostSpecialty) || !within(r.FormValue("persona"), mostPersona) {
 		return errors.New("a specialty is at most 80 characters, and a persona at most 20,000")
 	}
 	return nil

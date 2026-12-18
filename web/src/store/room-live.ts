@@ -139,6 +139,7 @@ export const roomApi = api.injectEndpoints({
         window.addEventListener("pagehide", leave)
         await cacheEntryRemoved
         open = false
+        snapshot.stop()
         window.clearInterval(every)
         document.removeEventListener("visibilitychange", back)
         window.removeEventListener("online", back)
@@ -163,8 +164,10 @@ function snapshotter(
   updateCachedData: (recipe: (draft: TurnsData) => TurnsData | void) => void
 ) {
   let taking = false
+  let stopped = false
   let held: LiveFrame[] = []
   const put = (frame: LiveFrame) => {
+    if (stopped) return
     const meaning = meaningOf(frame, arg.thread)
     if (meaning.kind === "reload") window.location.reload()
     else if (meaning.kind === "snapshot") void take()
@@ -176,7 +179,7 @@ function snapshotter(
     }
   }
   const take = async () => {
-    if (taking) return
+    if (taking || stopped) return
     taking = true
     try {
       const fresh = await dispatch(
@@ -203,6 +206,9 @@ function snapshotter(
   return {
     apply: (frame: LiveFrame) => (taking ? held.push(frame) : put(frame)),
     take,
+    stop: () => {
+      stopped = true
+    },
   }
 }
 

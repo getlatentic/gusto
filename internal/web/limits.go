@@ -9,6 +9,7 @@ const (
 	mostSpecialty = 80
 	mostPersona   = 20_000
 	mostPrompt    = 20_000
+	mostBrief     = 100_000
 )
 
 // within is whether text is at most most characters, counted as the pages count them.

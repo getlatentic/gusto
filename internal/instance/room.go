@@ -66,6 +66,20 @@ type Note struct {
 // agentName is what an agent may be called: a letter first, then letters, digits, spaces and a few marks, as people write names.
 var agentName = regexp.MustCompile(`^[\p{L}][\p{L}\p{N} '’._-]{0,31}$`)
 
+// mostRoomsPerPerson is how many rooms one person may have made. Each is a store entry and a folder.
+const mostRoomsPerPerson = 200
+
+// roomsMadeBy is how many rooms the person made.
+func (s *Store) roomsMadeBy(who string) int {
+	count := 0
+	for _, held := range s.List() {
+		if held.Room && held.Who == who {
+			count++
+		}
+	}
+	return count
+}
+
 // mostRoomName is the most characters in a room's name.
 const mostRoomName = 80
 
@@ -79,6 +93,9 @@ func (s *Store) StartRoom(name, who, space string) (Instance, error) {
 		return Instance{}, fmt.Errorf("a room's name is at most %d characters", mostRoomName)
 	}
 	who = strings.ToLower(strings.TrimSpace(who))
+	if s.roomsMadeBy(who) >= mostRoomsPerPerson {
+		return Instance{}, fmt.Errorf("a person makes at most %d rooms", mostRoomsPerPerson)
+	}
 	return s.Start(slug(name), Instance{Title: name, Who: who, Team: team.Stored(space), Room: true, Members: []Member{{Who: who, Role: RoleAdmin}}})
 }
 

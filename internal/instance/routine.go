@@ -124,6 +124,9 @@ func (s *Store) Routines(id string) ([]Routine, error) {
 	return s.readRoutines(id)
 }
 
+// mostRoutines is how many routines one agent keeps. Each opens a thread, and each is kept in the one file of the agent's routines.
+const mostRoutines = 50
+
 // AddRoutine opens a thread for the routine, named after it, and keeps the routine. A routine that cannot be kept closes
 // the thread again.
 func (s *Store) AddRoutine(id string, routine Routine) (Routine, error) {
@@ -138,6 +141,9 @@ func (s *Store) AddRoutine(id string, routine Routine) (Routine, error) {
 	routines, err := s.readRoutines(id)
 	if err != nil {
 		return Routine{}, err
+	}
+	if len(routines) >= mostRoutines {
+		return Routine{}, fmt.Errorf("an agent keeps at most %d routines", mostRoutines)
 	}
 	thread, err := s.open(id, routine.Title)
 	if err != nil {

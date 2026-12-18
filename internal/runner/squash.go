@@ -38,7 +38,8 @@ func squashedIn(ctx context.Context, g turnGit, head string, candidates []string
 	return squashed
 }
 
-// alreadyHolds says whether merging a commit the head does not reach into the head leaves the head's tree as it is.
+// alreadyHolds says whether merging a commit the head does not reach into the head leaves the head's tree as it is. Renames are
+// not looked for: a deletion the head holds beside a similar file added would otherwise read as a rename and conflict with it.
 func alreadyHolds(ctx context.Context, g turnGit, head, headTree, candidate string) bool {
 	if _, err := gitOut(ctx, g.env, nil, "merge-base", "--is-ancestor", candidate, head); err == nil {
 		return false
@@ -50,6 +51,6 @@ func alreadyHolds(ctx context.Context, g turnGit, head, headTree, candidate stri
 	if g.filesFit(ctx, bases[0], candidate) != nil || g.filesFit(ctx, bases[0], head) != nil {
 		return false
 	}
-	merged, err := gitLine(ctx, g.env, "merge-tree", "--write-tree", "--no-messages", head, candidate)
+	merged, err := gitLine(ctx, g.env, "merge-tree", "--write-tree", "--no-messages", "-X", "no-renames", head, candidate)
 	return err == nil && merged == headTree
 }
