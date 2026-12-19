@@ -13,6 +13,7 @@ import { Section } from "@/pages/admin/records/section"
 import { Holds } from "@/pages/admin/records/holds"
 import type { Keeping, PolicyRow } from "@/pages/admin/records/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // KeepingTab is what the tasks take on disk, the policy that removes finished work, the next sweep, and what is held from it.
 export function KeepingTab({ keeping }: { keeping: Keeping }) {
@@ -145,7 +146,7 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
       ) : (
         <p className="m-0 text-muted-foreground">Nothing is due.</p>
       )}
-      <form
+      <SendOnceForm
         method="post"
         action={withBase("/admin/retention/sweep")}
         className="m-0"
@@ -153,7 +154,7 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
         <Button size="sm" variant="outline" type="submit">
           Sweep now
         </Button>
-      </form>
+      </SendOnceForm>
       {keeping.Last && (
         <p className="m-0 text-muted-foreground">
           The last sweep was {keeping.LastAt}:{" "}

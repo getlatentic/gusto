@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // OperatorPage is where the operator of a hosted gusto manages it: whether new demos are taken, how many may start, which are
 // running, and who asked for one.
@@ -64,7 +65,7 @@ function Quiet({ children }: { children: ReactNode }) {
 function Pause({ paused }: { paused: boolean }) {
   return (
     <Panel>
-      <form className="grid gap-4" method="post" action="/demos/pause">
+      <SendOnceForm className="grid gap-4" method="post" action="/demos/pause">
         <p className="m-0" data-testid="demos-state">
           {paused ? (
             <>
@@ -81,7 +82,7 @@ function Pause({ paused }: { paused: boolean }) {
             {paused ? "Accept new demos" : "Pause new demos"}
           </Button>
         </div>
-      </form>
+      </SendOnceForm>
     </Panel>
   )
 }
@@ -92,7 +93,7 @@ function Limits({ page }: { page: OperatorView }) {
     <>
       <Heading>Limits</Heading>
       <Panel>
-        <form
+        <SendOnceForm
           className="grid max-w-prose gap-4"
           method="post"
           action="/demos/limits"
@@ -157,7 +158,7 @@ function Limits({ page }: { page: OperatorView }) {
               </Button>
             )}
           </div>
-        </form>
+        </SendOnceForm>
       </Panel>
     </>
   )

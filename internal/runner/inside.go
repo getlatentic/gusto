@@ -259,10 +259,13 @@ func stream(ctx context.Context, command *exec.Cmd, record *Recorder) (int, erro
 
 func scan(pipe io.Reader, stderr bool, lines chan<- said, done *sync.WaitGroup) {
 	defer done.Done()
-	scanner := bufio.NewScanner(pipe)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		lines <- said{text: scanner.Text(), stderr: stderr}
+	reader := bufio.NewReaderSize(pipe, 64*1024)
+	for {
+		text, err := readLine(reader, mostLine)
+		if err != nil {
+			return
+		}
+		lines <- said{text: text, stderr: stderr}
 	}
 }
 

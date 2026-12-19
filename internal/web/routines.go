@@ -124,10 +124,19 @@ func lastWords(dir task.Dir) string {
 	return string(words)
 }
 
+// mayRunRoutine says whether the person a routine runs as may still use the agent: its owner, or an admin the server names.
+func (s *Server) mayRunRoutine(held instance.Instance, who string) bool {
+	return strings.EqualFold(who, held.Who) || s.admins[strings.ToLower(strings.TrimSpace(who))]
+}
+
 func (s *Server) startRoutine(now time.Time, held instance.Instance, routine instance.Routine) {
 	thread, found := s.instances.Thread(held.ID, routine.Thread)
 	if !found {
 		_ = s.instances.RoutineRan(held.ID, routine.ID, instance.Ran{At: now.Unix(), Skipped: "its conversation is gone"})
+		return
+	}
+	if !held.Room && !s.mayRunRoutine(held, routine.Who) {
+		_ = s.instances.RoutineRan(held.ID, routine.ID, instance.Ran{At: now.Unix(), Skipped: "its owner may no longer use this agent"})
 		return
 	}
 	if held.Room && held.RoleOf(routine.Who) == "" {
@@ -153,6 +162,10 @@ func (s *Server) startRoutine(now time.Time, held instance.Instance, routine ins
 func (s *Server) addRoutine(w http.ResponseWriter, r *http.Request) {
 	held, found := s.ownProject(w, r)
 	if !found {
+		return
+	}
+	if !s.isOwner(r, held.Who) {
+		http.NotFound(w, r)
 		return
 	}
 	every, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("every")))

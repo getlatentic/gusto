@@ -9,6 +9,7 @@ import {
 import { Field, Submit } from "@/cloud/components/forms"
 import { ContinueWithGoogle } from "@/cloud/components/google-sign-in"
 import type { CloudPage } from "@/cloud/types"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // SignUpPage makes an organization from an email address: the company's, or a workspace of the person's own. It asks for a
 // name only when the company has an organization already, and offers a sign-in to an address that already has an account.
@@ -29,10 +30,10 @@ function WelcomeBack({ page }: { page: CloudPage }) {
         <strong className="font-semibold">{page.Email}</strong> already has a
         gusto account.
       </p>
-      <form method="post" action="/signin" className="grid">
+      <SendOnceForm method="post" action="/signin" className="grid">
         <input type="hidden" name="email" value={page.Email} />
         <Submit data-testid="send-code">Email me a sign-in code</Submit>
-      </form>
+      </SendOnceForm>
       <Quiet className="text-center">
         <TextLink href="/signup">Use a different email</TextLink>
       </Quiet>
@@ -53,7 +54,7 @@ function GetStarted({ page }: { page: CloudPage }) {
         </Quiet>
       )}
       {!page.More && <ContinueWithGoogle page={page} />}
-      <form className="grid gap-3" method="post" action="/signup">
+      <SendOnceForm className="grid gap-3" method="post" action="/signup">
         <Field
           label={page.WorkOnly ? "Work email" : "Email"}
           type="email"
@@ -78,7 +79,7 @@ function GetStarted({ page }: { page: CloudPage }) {
           />
         )}
         <Submit data-testid="sign-up">Continue</Submit>
-      </form>
+      </SendOnceForm>
       <Quiet className="text-center">
         Already use gusto? <TextLink href="/signin">Sign in</TextLink>
       </Quiet>

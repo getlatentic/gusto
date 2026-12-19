@@ -100,11 +100,14 @@ func started(command *exec.Cmd) (in io.WriteCloser, out, errs io.ReadCloser, err
 // keepErrors records the harness's stderr until it closes, then waits for the
 // process, so the record is never written from two places at once.
 func keepErrors(errs io.Reader, record *Recorder, command *exec.Cmd) error {
-	lines := bufio.NewScanner(errs)
-	lines.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	reader := bufio.NewReaderSize(errs, 64*1024)
 	var failure error
-	for lines.Scan() {
-		if err := record.Err(lines.Text()); err != nil && failure == nil {
+	for {
+		text, err := readLine(reader, mostLine)
+		if err != nil {
+			break
+		}
+		if err := record.Err(text); err != nil && failure == nil {
 			failure = err
 		}
 	}

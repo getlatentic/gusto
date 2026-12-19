@@ -19,6 +19,7 @@ import {
 } from "@/lib/look"
 import { cn } from "@/lib/utils"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const themes: { value: Theme; label: string }[] = [
   { value: "system", label: "System" },
@@ -132,7 +133,7 @@ export function AccountMenu({ shell }: { shell: PersonShell }) {
             ))}
           </div>
         </fieldset>
-        <form
+        <SendOnceForm
           method="post"
           action={withBase("/logout")}
           className="m-0 border-t pt-3"
@@ -140,7 +141,7 @@ export function AccountMenu({ shell }: { shell: PersonShell }) {
           <button type="submit" className={item}>
             <LogOutIcon /> Sign out
           </button>
-        </form>
+        </SendOnceForm>
       </PopoverContent>
     </Popover>
   )

@@ -9,6 +9,7 @@ import {
 import { Field, Submit } from "@/cloud/components/forms"
 import { ContinueWithGoogle } from "@/cloud/components/google-sign-in"
 import type { CloudPage } from "@/cloud/types"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // SignInPage offers Google where gusto cloud has it, and asks for an email address and mails a code to it; once sent, it takes
 // the code.
@@ -27,7 +28,7 @@ function AskForCode({ page }: { page: CloudPage }) {
       <Heading>Sign in</Heading>
       <Refusal>{page.Error}</Refusal>
       <ContinueWithGoogle page={page} />
-      <form className="grid gap-3" method="post" action="/signin">
+      <SendOnceForm className="grid gap-3" method="post" action="/signin">
         <Field
           label="Email"
           type="email"
@@ -39,7 +40,7 @@ function AskForCode({ page }: { page: CloudPage }) {
           data-testid="email"
         />
         <Submit data-testid="send-code">Email me a sign-in code</Submit>
-      </form>
+      </SendOnceForm>
       <Quiet className="text-center">
         New to gusto? <TextLink href="/signup">Get started</TextLink>
       </Quiet>
@@ -57,7 +58,7 @@ function EnterCode({ page }: { page: CloudPage }) {
         the same email.
       </p>
       <Refusal>{page.Error}</Refusal>
-      <form className="grid gap-3" method="post" action="/signin/code">
+      <SendOnceForm className="grid gap-3" method="post" action="/signin/code">
         <input type="hidden" name="email" value={page.Email} />
         <Field
           label="Sign-in code"
@@ -73,7 +74,7 @@ function EnterCode({ page }: { page: CloudPage }) {
           data-testid="code"
         />
         <Submit data-testid="sign-in">Sign in</Submit>
-      </form>
+      </SendOnceForm>
       <Quiet>
         The code and the link work once, for 20 minutes. Not in your inbox?
         Check spam, or ask again in a few minutes.

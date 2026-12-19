@@ -151,7 +151,7 @@ func (s *Server) computersOf(slug string) (int, map[string]string) {
 
 // resend mails the verification link again, up to the limit for the address.
 func (s *Server) resend(w http.ResponseWriter, r *http.Request, person Person) {
-	if !person.Trial() {
+	if org, _, _ := s.Store.Org(r.Context(), person.Org); !person.Trial() || org.Demo != nil {
 		http.Redirect(w, r, "/org", http.StatusSeeOther)
 		return
 	}

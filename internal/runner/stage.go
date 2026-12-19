@@ -53,10 +53,9 @@ func loggedUnlessStopped(ctx context.Context, dir task.Dir, what string, err err
 }
 
 // addFolder stages the working folder but the nested repositories and the paths the scan left out. A file the runner may not open
-// is left out too, and the scan notes it, so the turn still has a record. An attribute can make git refuse a file, as a
-// working-tree-encoding the file is not written in does; then the folder is staged again with no file re-encoded, and logged.
+// is left out too, and the scan notes it, so the turn still has a record. No file is re-encoded or rewritten on the way in.
 func addFolder(ctx context.Context, dir task.Dir, env []string, nested []string, scan *folderScan) error {
-	if err := writeAttributes(dir, "* -ident\n"); err != nil {
+	if err := writeAttributes(dir, "* -ident -working-tree-encoding\n"); err != nil {
 		return err
 	}
 	err := addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
@@ -70,18 +69,12 @@ func addFolder(ctx context.Context, dir task.Dir, env []string, nested []string,
 		scan.unstageable = append(scan.unstageable, unopened...)
 		err = addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
 	}
-	if err == nil || ctx.Err() != nil {
-		return err
-	}
-	slog.Warn("git refused a file of the folder; it is staged again with no file re-encoded", "task", dir.Path(), "err", err)
-	if err := writeAttributes(dir, "* -ident -working-tree-encoding\n"); err != nil {
-		return err
-	}
-	return addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
+	return err
 }
 
 // writeAttributes sets the attributes of the runner's own repository, which outrank the folder's .gitattributes. Staging keeps
-// every file as the agent wrote it: ident would fold "$Id: text $" to "$Id$".
+// every file as the agent wrote it: ident would fold "$Id: text $" to "$Id$", and working-tree-encoding would store a file in another
+// encoding than its bytes.
 func writeAttributes(dir task.Dir, content string) error {
 	attributes := filepath.Join(objectsOf(dir), "info", "attributes")
 	if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {

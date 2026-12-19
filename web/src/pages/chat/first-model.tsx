@@ -7,6 +7,7 @@ import { postForm } from "@/lib/http"
 import type { ChatData } from "@/pages/chat/types"
 import { withBase } from "@/lib/base"
 import { plural } from "@/lib/format"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const field = "grid gap-2"
 const another = "another"
@@ -165,7 +166,7 @@ export function FirstModel({ page }: { page: ChatData }) {
         {page.Missing.length > 0 && <Missing page={page} />}
       </form>
       {page.Missing.filter((agent) => agent.Installable).map((agent) => (
-        <form
+        <SendOnceForm
           key={agent.Name}
           id={`install-${agent.Name}`}
           method="post"
@@ -173,7 +174,7 @@ export function FirstModel({ page }: { page: ChatData }) {
           hidden
         >
           <input type="hidden" name="back" value="/chat" />
-        </form>
+        </SendOnceForm>
       ))}
     </>
   )

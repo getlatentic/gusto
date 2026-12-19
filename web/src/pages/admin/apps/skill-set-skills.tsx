@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Field } from "@/pages/admin/apps/field"
 import type { EarlierSkill, SkillSetData } from "@/pages/admin/apps/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // SetSkills is each skill of the set, with the way to remove it.
 export function SetSkills({ set }: { set: SkillSetData["Set"] }) {
@@ -13,7 +14,7 @@ export function SetSkills({ set }: { set: SkillSetData["Set"] }) {
     <SharedSkills
       skills={set.Skills}
       control={(skill) => (
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(
             `/admin/skill-sets/${set.Name}/skills/${skill.Name}/drop`
@@ -23,7 +24,7 @@ export function SetSkills({ set }: { set: SkillSetData["Set"] }) {
           <Button variant="destructive" size="sm" type="submit">
             Remove
           </Button>
-        </form>
+        </SendOnceForm>
       )}
     />
   )
@@ -56,7 +57,7 @@ export function EarlierSkills({
             <span className="font-mono text-muted-foreground">
               {kept.Fingerprint}
             </span>
-            <form
+            <SendOnceForm
               method="post"
               action={withBase(
                 `/admin/skill-sets/${name}/skills/${kept.Skill}/restore`
@@ -67,7 +68,7 @@ export function EarlierSkills({
               <Button variant="outline" size="sm" type="submit">
                 Put it back
               </Button>
-            </form>
+            </SendOnceForm>
           </li>
         ))}
       </ul>
@@ -79,7 +80,7 @@ export function EarlierSkills({
 export function AddSkillToSet({ name }: { name: string }) {
   return (
     <Section title="Add a skill">
-      <form
+      <SendOnceForm
         className="grid gap-4"
         method="post"
         action={withBase(`/admin/skill-sets/${name}/skills`)}
@@ -117,7 +118,7 @@ export function AddSkillToSet({ name }: { name: string }) {
         <div>
           <Button type="submit">Add the skill</Button>
         </div>
-      </form>
+      </SendOnceForm>
     </Section>
   )
 }

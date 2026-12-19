@@ -22,6 +22,7 @@ import { useHolding } from "@/pages/conversation/use-live-reply"
 import { SeenReply } from "@/pages/conversation/seen-reply"
 import { useRefreshConversation } from "@/pages/conversation/use-refresh-conversation"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // ConversationComposer is where a person writes in a conversation. In a room, words alone go over the live socket when it is
 // up; anything else (files, or no socket) is sent by the form, as is everything in a conversation with one agent.
@@ -401,7 +402,7 @@ function Archived({ page }: { page: ConversationData }) {
         brings it back.
       </span>
       {page.Settings.Runs && (
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(
             `/rooms/${encodeURIComponent(page.Instance.ID)}/archive`
@@ -417,7 +418,7 @@ function Archived({ page }: { page: ConversationData }) {
           >
             Unarchive
           </Button>
-        </form>
+        </SendOnceForm>
       )}
     </div>
   )

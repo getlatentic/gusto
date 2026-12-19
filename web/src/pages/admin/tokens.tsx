@@ -21,6 +21,7 @@ import { usePageData, useRefreshPage } from "@/lib/api"
 import { postForm } from "@/lib/http"
 import { ago } from "@/lib/format"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 export interface TokenRow {
   ID: string
@@ -244,7 +245,7 @@ function Tokens({ tokens }: { tokens: TokenRow[] }) {
                 </TableCell>
                 <TableCell className="text-right">
                   {token.Live ? (
-                    <form
+                    <SendOnceForm
                       method="post"
                       action={withBase(`/admin/tokens/${token.ID}/revoke`)}
                       className="m-0"
@@ -252,7 +253,7 @@ function Tokens({ tokens }: { tokens: TokenRow[] }) {
                       <Button variant="destructive" size="sm" type="submit">
                         Revoke
                       </Button>
-                    </form>
+                    </SendOnceForm>
                   ) : (
                     <span className="text-muted-foreground" title={token.Ended}>
                       Revoked

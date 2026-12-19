@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { showsTeams } from "@/domain/cloud-org"
 import { cn } from "@/lib/utils"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // OrgPage is an organization as gusto cloud keeps it: what it may do, its details and plan, its people and its teams, in
 // the admin layout with the organization's name down the side.
@@ -181,18 +182,18 @@ function OrgDetails({ page }: { page: CloudPage }) {
         )}
       </dl>
       {page.Plan?.Subscribe && (
-        <form method="post" action="/org/billing/subscribe">
+        <SendOnceForm method="post" action="/org/billing/subscribe">
           <Button type="submit" data-testid="subscribe">
             {page.Plan.Offer}
           </Button>
-        </form>
+        </SendOnceForm>
       )}
       {page.Plan?.Manage && (
-        <form method="post" action="/org/billing/manage">
+        <SendOnceForm method="post" action="/org/billing/manage">
           <Button variant="outline" type="submit" data-testid="manage-billing">
             Card, invoices and plan
           </Button>
-        </form>
+        </SendOnceForm>
       )}
     </Section>
   )
@@ -219,7 +220,7 @@ function OrgFoot({ page }: { page: CloudPage }) {
           tasks a month and to invite colleagues. We mailed a link to{" "}
           {page.Person.Email}.
         </p>
-        <form method="post" action="/org/verify">
+        <SendOnceForm method="post" action="/org/verify">
           <Button
             variant="outline"
             size="sm"
@@ -228,7 +229,7 @@ function OrgFoot({ page }: { page: CloudPage }) {
           >
             Send the link again
           </Button>
-        </form>
+        </SendOnceForm>
       </CardContent>
     </Card>
   )
