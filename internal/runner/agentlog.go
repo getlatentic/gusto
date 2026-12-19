@@ -69,10 +69,31 @@ func (a agentRepo) headLogSince(ctx context.Context, before Start, objects strin
 	for _, name := range logs {
 		if text, ok := a.readPlain(name, left); ok {
 			left -= int64(len(text))
+			if name != "logs/HEAD" {
+				log.takeMadeOf(headLog{made: map[string]bool{}, replayed: map[string]bool{}, mergedFrom: map[string]string{}}, text, before, name)
+				continue
+			}
 			log.readSince(text, before.Logs, name, before.At)
 		}
 	}
 	return log
+}
+
+// takeMadeOf adds what a log other than the repository's own HEAD log says the agent made: a linked worktree's, or a branch's, which
+// outlives the worktree it was made in. What a pull there brought moved that head and not the repository's, so it is brought into
+// the repository only where a merge in the repository's own log takes it in.
+func (log *headLog) takeMadeOf(own headLog, text []byte, before Start, name string) {
+	own.readSince(text, before.Logs, name, before.At)
+	// A commit the agent already made by committing is its own, whatever pick or replay makes the same commit again.
+	for commit := range own.replayed {
+		if !log.made[commit] {
+			log.replayed[commit] = true
+		}
+	}
+	for commit := range own.made {
+		log.made[commit] = true
+	}
+	log.timed = append(log.timed, own.timed...)
 }
 
 // plainLogs is the repository's HEAD log, each linked worktree's, and each branch's, and whether that is every one there is.

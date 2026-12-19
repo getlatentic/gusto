@@ -85,10 +85,6 @@ func (s *Server) startInstance(w http.ResponseWriter, r *http.Request) {
 		Title:   strings.TrimSpace(r.FormValue("title")),
 		Who:     s.keeper.who(r),
 	}
-	if !within(wanted.Title, mostTitle) {
-		s.turnAway(w, r, "/", "a title is at most 120 characters")
-		return
-	}
 	started, back, why := s.beginInstance(r, wanted)
 	if why != "" {
 		s.turnAway(w, r, back, why)
@@ -109,10 +105,8 @@ func (s *Server) startInstance(w http.ResponseWriter, r *http.Request) {
 // It says why not when it cannot, and which page to send them back to: the page and the API both start an agent this way,
 // so what a person may start does not depend on how they asked.
 func (s *Server) beginInstance(r *http.Request, wanted instance.Instance) (started instance.Instance, back, why string) {
-	if wanted.Repo != "" {
-		if err := repoaccess.Acceptable(wanted.Repo, s.localRepos); err != nil {
-			return started, "/instances/new?harness=" + wanted.Harness, err.Error()
-		}
+	if back, why := s.askedWell(wanted); why != "" {
+		return started, back, why
 	}
 	if wanted.Harness == "" {
 		wanted.Harness = s.firstReady()
@@ -140,6 +134,20 @@ func (s *Server) beginInstance(r *http.Request, wanted instance.Instance) (start
 		return started, "/presets", err.Error()
 	}
 	return started, "", ""
+}
+
+// askedWell is why the title or the repository an agent was asked for is not one to start with, and which page to send the person
+// back to, or nothing.
+func (s *Server) askedWell(wanted instance.Instance) (back, why string) {
+	if !within(wanted.Title, mostTitle) {
+		return "/", "a title is at most 120 characters"
+	}
+	if wanted.Repo != "" {
+		if err := repoaccess.Acceptable(wanted.Repo, s.localRepos); err != nil {
+			return "/instances/new?harness=" + wanted.Harness, err.Error()
+		}
+	}
+	return "", ""
 }
 
 // instanceName is what a new instance's id begins with: its repository's name, or its agent type's when it has none.
@@ -184,7 +192,12 @@ func (s *Server) openThread(w http.ResponseWriter, r *http.Request) {
 		s.turnAway(w, r, "/instances/"+held.ID, "an archived room is kept as it was")
 		return
 	}
-	thread, err := s.instances.NewThread(held.ID, strings.TrimSpace(r.FormValue("title")))
+	title := strings.TrimSpace(r.FormValue("title"))
+	if !within(title, mostTitle) {
+		s.turnAway(w, r, "/instances/"+held.ID, "a title is at most 120 characters")
+		return
+	}
+	thread, err := s.instances.NewThread(held.ID, title)
 	if err != nil {
 		s.turnAway(w, r, "/instances/"+held.ID, err.Error())
 		return

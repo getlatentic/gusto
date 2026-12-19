@@ -44,12 +44,18 @@ type Thread struct {
 // a title changes.
 func (s *Store) NewThread(id, title string) (Thread, error) { return s.NewThreadIn(id, title, "") }
 
+// mostThreads is how many conversations one instance keeps. Each is a file, read whole to number the next one.
+const mostThreads = 500
+
 // NewThreadIn opens a conversation that works in a folder of the instance's folder.
 func (s *Store) NewThreadIn(id, title, dir string) (Thread, error) {
 	s.guard.Lock()
 	defer s.guard.Unlock()
 	if _, found := s.held[id]; !found {
 		return Thread{}, fmt.Errorf("no instance called %s", id)
+	}
+	if len(s.threads[id]) >= mostThreads {
+		return Thread{}, fmt.Errorf("an agent keeps at most %d conversations", mostThreads)
 	}
 	return s.openIn(id, title, dir)
 }
