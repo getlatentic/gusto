@@ -27,7 +27,9 @@ export async function getJSON<T>(
   if (!answer.ok) {
     throw new Failure(
       answer.status,
-      (await answer.text()).trim() || answer.statusText
+      (await answer.text()).trim() ||
+        answer.statusText ||
+        `The server answered ${answer.status}.`
     )
   }
   return (await answer.json()) as T
@@ -46,10 +48,17 @@ export async function postForm<T>(path: string, form: FormData): Promise<T> {
     headers: { Accept: "application/json" },
     body: fields,
   })
+  // A session that ended answers 401. Loading the page again takes the person to sign in, and back to this page after.
+  if (answer.status === 401) {
+    window.location.reload()
+    throw new Failure(401, "signed out")
+  }
   if (!answer.ok) {
     throw new Failure(
       answer.status,
-      (await answer.text()).trim() || answer.statusText
+      (await answer.text()).trim() ||
+        answer.statusText ||
+        `The server answered ${answer.status}.`
     )
   }
   return (await answer.json()) as T

@@ -81,7 +81,7 @@ function AppsList({ agent, apps }: { agent: AgentPage; apps: Apps }) {
 }
 
 function AppChoice({ agent, app }: { agent: AgentPage; app: AgentApp }) {
-  const { submit } = useMembersForm()
+  const { submit, failed } = useMembersForm()
   if (app.SignInAgain) {
     return (
       <>
@@ -114,6 +114,11 @@ function AppChoice({ agent, app }: { agent: AgentPage; app: AgentApp }) {
         sendOnChoose
         className="h-8 w-44"
       />
+      {failed && (
+        <p role="alert" className="m-0 mt-1 text-xs text-bad">
+          {failed}
+        </p>
+      )}
     </form>
   )
 }

@@ -26,15 +26,14 @@ type Dispatch = ThunkDispatch<unknown, unknown, UnknownAction>
 type Snapshot = ReturnType<typeof snapshotter>
 
 export const turnsPath = (path: string) => `/app/api${path}/turns`
-const pageTag = (path: string) => ({
-  type: "Page" as const,
-  id: `/app/api${path}`,
-})
 
-// sockets are the open rooms' connections, by room, for what the page says and stops over them; snapshots take an open
-// conversation's turns again, by its address.
+// sockets are the open conversations' connections, by the conversation's address, for what the page says and stops over them;
+// snapshots take an open conversation's turns again, by the same address.
 const sockets = new Map<string, RoomSocket>()
 const snapshots = new Map<string, Snapshot>()
+
+// openIn is the conversations of each room that are open, by address: a room is closed when the last of them is let go.
+const openIn = new Map<string, Set<string>>()
 
 export const roomApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -54,15 +53,21 @@ export const roomApi = api.injectEndpoints({
           cacheEntryRemoved,
           updateCachedData,
           getCacheEntry,
+          getState,
         }
       ) {
-        const snapshot = snapshotter(arg, dispatch, updateCachedData)
+        const snapshot = snapshotter(arg, dispatch, updateCachedData, () =>
+          pagesOf(getState(), arg)
+        )
         try {
           await cacheDataLoaded
         } catch {
           return
         }
         snapshots.set(arg.path, snapshot)
+        const mine = openIn.get(arg.room) ?? new Set<string>()
+        mine.add(arg.path)
+        openIn.set(arg.room, mine)
         const socket = arg.live ? openSocket(arg, dispatch, snapshot) : null
         const stopChecking = keepChecking(
           arg,
@@ -72,10 +77,15 @@ export const roomApi = api.injectEndpoints({
         )
         await cacheEntryRemoved
         stopChecking()
+        snapshot.stop()
         socket?.close()
-        sockets.delete(arg.room)
+        if (socket && sockets.get(arg.path) === socket) sockets.delete(arg.path)
         snapshots.delete(arg.path)
-        dispatch(rooms.actions.closed(arg.room))
+        mine.delete(arg.path)
+        if (mine.size === 0) {
+          openIn.delete(arg.room)
+          dispatch(rooms.actions.closed(arg.room))
+        }
       },
     }),
   }),
@@ -99,7 +109,7 @@ function openSocket(
     },
     roomEvents(arg, dispatch, snapshot, () => socket)
   )
-  sockets.set(arg.room, socket)
+  sockets.set(arg.path, socket)
   socket.start()
   return socket
 }
@@ -154,14 +164,24 @@ function keepChecking(
 ): () => void {
   const told = () =>
     Boolean(socket && (arg.stream ? socket.online : socket.following))
+  let asking = false
+  let open = true
   const check = async () => {
-    if (document.hidden) return
-    const answer = await fetch(withBase(`${arg.path}/version`), {
-      credentials: "same-origin",
-      cache: "no-store",
-    }).catch(() => null)
-    if (answer?.ok && (await answer.text()) !== turnsNow()?.Version)
-      void snapshot.take()
+    if (document.hidden || asking) return
+    asking = true
+    try {
+      const answer = await fetch(withBase(`${arg.path}/version`), {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
+      }).catch(() => null)
+      if (answer?.ok && (await answer.text()) !== turnsNow()?.Version && open)
+        void snapshot.take()
+    } catch {
+      // The next tick asks again.
+    } finally {
+      asking = false
+    }
   }
   let ticks = 0
   const every = window.setInterval(() => {
@@ -174,15 +194,13 @@ function keepChecking(
     void check()
     socket?.seen()
   }
-  const leave = () => socket?.close()
   document.addEventListener("visibilitychange", back)
   window.addEventListener("online", back)
-  window.addEventListener("pagehide", leave)
   return () => {
+    open = false
     window.clearInterval(every)
     document.removeEventListener("visibilitychange", back)
     window.removeEventListener("online", back)
-    window.removeEventListener("pagehide", leave)
   }
 }
 
@@ -192,16 +210,42 @@ export function checkEvery(told: boolean, replying: boolean): number {
   return replying ? 10 : 30
 }
 
+// pagesOf is the conversation's page as it is read now, one entry for each address it is read under (the address may carry a note
+// in its query), with the settings mark each was drawn with (none when the page carries none, which is never told from the turns); a page not read yet is the one tag, drawn with the opening mark.
+function pagesOf(state: unknown, arg: RoomArg): { id: string; mark: string }[] {
+  const base = `/app/api${arg.path}`
+  const read = api.util
+    .selectInvalidatedBy(
+      state as Parameters<typeof api.util.selectInvalidatedBy>[0],
+      ["Page"]
+    )
+    .map((entry) => ({
+      id: String(entry.originalArgs),
+      data: api.endpoints.page.select(String(entry.originalArgs))(
+        state as Parameters<ReturnType<typeof api.endpoints.page.select>>[0]
+      ).data as { Settings?: { Mark?: string } } | undefined,
+    }))
+    .filter((entry) => entry.id === base || entry.id.startsWith(`${base}?`))
+  if (read.length === 0) return [{ id: base, mark: arg.settings }]
+  return read.map((entry) => ({
+    id: entry.id,
+    mark: entry.data?.Settings?.Mark ?? "",
+  }))
+}
+
 // snapshotter takes the whole conversation again. Frames that arrive while it is taken are held and put after it, since the
 // snapshot may be older than they are.
 function snapshotter(
   arg: RoomArg,
   dispatch: Dispatch,
-  updateCachedData: (recipe: (draft: TurnsData) => TurnsData | void) => void
+  updateCachedData: (recipe: (draft: TurnsData) => TurnsData | void) => void,
+  pages: () => { id: string; mark: string }[]
 ) {
   let taking = false
+  let stopped = false
   let held: LiveFrame[] = []
   const put = (frame: LiveFrame) => {
+    if (stopped) return
     const meaning = meaningOf(frame, arg.thread)
     if (meaning.kind === "reload") window.location.reload()
     else if (meaning.kind === "snapshot") void take()
@@ -213,7 +257,7 @@ function snapshotter(
     }
   }
   const take = async () => {
-    if (taking) return
+    if (taking || stopped) return
     taking = true
     try {
       const fresh = await dispatch(
@@ -222,10 +266,16 @@ function snapshotter(
           subscribe: false,
         })
       ).unwrap()
-      // The room's settings are drawn with the page around the turns, so a change to them reads the page again.
-      if (fresh.Settings && fresh.Settings !== arg.settings) {
-        dispatch(api.util.invalidateTags([pageTag(arg.path)]))
-      }
+      // The page around the turns is drawn with the settings it was read with; once it is read again it says the new ones.
+      const stale = fresh.Settings
+        ? pages().filter((page) => page.mark && page.mark !== fresh.Settings)
+        : []
+      if (stale.length > 0)
+        dispatch(
+          api.util.invalidateTags(
+            stale.map((page) => ({ type: "Page" as const, id: page.id }))
+          )
+        )
     } catch {
       // The next check takes it again.
     } finally {
@@ -238,6 +288,9 @@ function snapshotter(
   return {
     apply: (frame: LiveFrame) => (taking ? held.push(frame) : put(frame)),
     take,
+    stop: () => {
+      stopped = true
+    },
   }
 }
 
@@ -246,19 +299,19 @@ export function takeTurnsAgain(path: string): Promise<void> {
   return snapshots.get(path)?.take() ?? Promise.resolve()
 }
 
-// say sends words to the room over its socket, and resends under the same id when the same words are sent again unanswered.
-export function sayInRoom(room: string, text: string): Promise<void> {
-  const socket = sockets.get(room)
+// say sends words to the conversation over its socket, and resends under the same id when the same words are sent again unanswered.
+export function sayInRoom(path: string, text: string): Promise<void> {
+  const socket = sockets.get(path)
   return socket
     ? socket.say(text)
     : Promise.reject(new Error("The room is not connected."))
 }
 
 // stopInRoom asks a reply to stop over the socket, and says whether the server did.
-export function stopInRoom(room: string, ref: string): Promise<boolean> {
-  return sockets.get(room)?.stop(ref) ?? Promise.resolve(false)
+export function stopInRoom(path: string, ref: string): Promise<boolean> {
+  return sockets.get(path)?.stop(ref) ?? Promise.resolve(false)
 }
 
-export function typedInRoom(room: string) {
-  sockets.get(room)?.typing()
+export function typedInRoom(path: string) {
+  sockets.get(path)?.typing()
 }

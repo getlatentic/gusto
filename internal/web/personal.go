@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -47,7 +46,7 @@ func (s *Server) instancesJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) instanceJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -55,7 +54,7 @@ func (s *Server) instanceJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) threadsJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -71,7 +70,7 @@ func (s *Server) threadsOf(id string) []instance.Thread {
 }
 
 func (s *Server) threadJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -105,7 +104,7 @@ const mostFiles = 50000
 // filesJSON lists the regular files of an agent's folder. A link is not followed or listed, and git's own directory is not
 // part of the work.
 func (s *Server) filesJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.sharedOr404(w, r)
 	if !found {
 		return
 	}
@@ -120,8 +119,12 @@ func folderFiles(root string) ([]syncedFile, bool) {
 		switch {
 		case err != nil:
 			return nil
-		case entry.IsDir() && entry.Name() == ".git":
-			return fs.SkipDir
+		case strings.EqualFold(entry.Name(), ".git"):
+			// A folder, or the file a worktree or a submodule keeps there, in any letter case.
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		case !entry.Type().IsRegular():
 			return nil
 		case len(files) >= mostFiles:
@@ -145,7 +148,7 @@ func folderFiles(root string) ([]syncedFile, bool) {
 
 // fileBytes gives one file of an agent's folder whole, with ranges, resolved inside the folder as the viewer does.
 func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.sharedOr404(w, r)
 	if !found {
 		return
 	}
@@ -155,7 +158,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(resolved)
+	file, err := openInside(resolved)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -173,7 +176,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 
 // newThreadJSON opens a conversation on one of the person's agents.
 func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -181,7 +184,16 @@ func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&asked)
-	thread, err := s.instances.NewThread(held.ID, strings.TrimSpace(asked.Title))
+	title := strings.TrimSpace(asked.Title)
+	if !within(title, mostTitle) {
+		answerJSON(w, http.StatusBadRequest, map[string]string{"error": "a title is at most 120 characters"})
+		return
+	}
+	thread, err := s.instances.NewThread(held.ID, title)
+	if errors.Is(err, instance.ErrFull) {
+		answerJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		answerJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -192,7 +204,7 @@ func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
 // saidJSON is one turn said in a person's own thread. An Idempotency-Key makes a retry the same turn: the task the first
 // send made is given back, with `already` true, and nothing is started.
 func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}

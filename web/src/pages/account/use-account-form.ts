@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router"
 
 import { useRefreshAll } from "@/lib/api"
 import { sendForm } from "@/lib/forms"
+import { useInFlight } from "@/lib/use-in-flight"
 
 // useAccountForm sends one of the account pages' forms without leaving the page, then moves to where the server sent the
 // person, which says what became of it, and reads the pages' data again. A form the server turned away outright leaves its
@@ -12,18 +13,18 @@ export function useAccountForm() {
   const refreshAll = useRefreshAll()
   const here = useLocation()
   const [failed, setFailed] = useState("")
-  const [sending, setSending] = useState(false)
+  const flight = useInFlight()
   const send = async (form: HTMLFormElement) => {
     let landed: string
     setFailed("")
-    setSending(true)
+    const end = flight.begin()
     try {
       landed = await sendForm(form)
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
       return
     } finally {
-      setSending(false)
+      end()
     }
     refreshAll()
     if (landed)
@@ -33,7 +34,7 @@ export function useAccountForm() {
     event.preventDefault()
     void send(event.currentTarget)
   }
-  return { submit, send, failed, sending }
+  return { submit, send, failed, sending: flight.busy }
 }
 
 export type AccountForm = ReturnType<typeof useAccountForm>

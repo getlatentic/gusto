@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useLocation, useNavigate } from "react-router"
 import { CornerDownRightIcon, PencilIcon, XIcon } from "lucide-react"
 
@@ -10,11 +10,13 @@ import { sendForm } from "@/lib/forms"
 import type { ConversationData, QueuedView } from "@/pages/conversation/types"
 import { useHolding } from "@/pages/conversation/use-live-reply"
 import { SeenReply } from "@/pages/conversation/seen-reply"
+import { composing } from "@/lib/composing"
 
 // QueuedMessages is what waits, in order, for the reply being written to end. Each can be changed, sent now (which stops the
 // reply, as Steer does), or taken back.
 export function QueuedMessages({ page }: { page: ConversationData }) {
   const queued = page.Queued ?? []
+  useFocusMessageBox(queued.length === 0)
   if (queued.length === 0) return null
   return <QueuedList page={page} queued={queued} />
 }
@@ -28,8 +30,11 @@ function QueuedList({
 }) {
   // Sending one now stops the reply only while one is being written; a turn that waits for the agent is not stopped.
   const stops = useHolding(page) === ""
+  const list = useRef<HTMLOListElement>(null)
+  useKeepFocus(list, queued)
   return (
     <ol
+      ref={list}
       aria-label="Messages waiting for the reply to end"
       data-testid="queued"
       className="m-0 mx-auto mb-2 grid w-full max-w-208 list-none gap-1.5 p-0"
@@ -44,6 +49,83 @@ function QueuedList({
       ))}
     </ol>
   )
+}
+
+// useFocusMessageBox gives focus to the message box when the list of waiting messages empties while focus was in it, since the
+// list is gone and nothing else holds focus. Focus that was elsewhere stays there.
+function useFocusMessageBox(empty: boolean) {
+  const inside = useRef(false)
+  useEffect(() => {
+    const list = () =>
+      document.activeElement?.closest?.("[data-testid='queued']") != null
+    const into = () => {
+      inside.current = list()
+    }
+    const out = (event: FocusEvent) => {
+      const to = event.relatedTarget as Element | null
+      if (!to?.closest?.("[data-testid='queued']")) inside.current = false
+    }
+    document.addEventListener("focusin", into)
+    document.addEventListener("focusout", out)
+    return () => {
+      document.removeEventListener("focusin", into)
+      document.removeEventListener("focusout", out)
+    }
+  }, [])
+  useEffect(() => {
+    if (!empty || !inside.current) return
+    inside.current = false
+    const lost =
+      !document.activeElement || document.activeElement === document.body
+    if (lost)
+      document
+        .querySelector<HTMLElement>("[data-testid='message-box']")
+        ?.focus()
+  }, [empty])
+}
+
+// useKeepFocus puts focus back where it was when the row it was in leaves the list (taken back, or sent): on the row that took its
+// place, or on the last one. It follows which row holds focus, and lets go of it when focus goes anywhere else, so focus the person
+// moved elsewhere is not pulled back.
+function useKeepFocus(
+  list: React.RefObject<HTMLOListElement | null>,
+  queued: QueuedView[]
+) {
+  const focused = useRef<string | null>(null)
+  const was = useRef<string[]>([])
+  useEffect(() => {
+    const node = list.current
+    if (!node) return
+    const rowOf = (target: EventTarget | null) =>
+      (target as HTMLElement | null)
+        ?.closest?.("[data-queued]")
+        ?.getAttribute("data-queued") ?? null
+    const into = (event: FocusEvent) => {
+      focused.current = rowOf(event.target)
+    }
+    const out = (event: FocusEvent) => {
+      if (!node.contains(event.relatedTarget as Node | null))
+        focused.current = null
+    }
+    node.addEventListener("focusin", into)
+    node.addEventListener("focusout", out)
+    return () => {
+      node.removeEventListener("focusin", into)
+      node.removeEventListener("focusout", out)
+    }
+  }, [list])
+  useEffect(() => {
+    const ids = queued.map((message) => message.ID)
+    const held = focused.current
+    const lost =
+      !document.activeElement || document.activeElement === document.body
+    if (held && !ids.includes(held) && lost) {
+      const rows = list.current?.querySelectorAll("li") ?? []
+      const at = Math.min(was.current.indexOf(held), rows.length - 1)
+      rows[at]?.querySelector<HTMLElement>("button")?.focus()
+    }
+    was.current = ids
+  }, [queued, list])
 }
 
 function QueuedMessage({
@@ -63,6 +145,16 @@ function QueuedMessage({
   const { search } = useLocation()
   const refresh = useRefreshAll()
   const path = `${page.Path}/queued/${encodeURIComponent(message.ID)}`
+  // Closing the field takes away what had focus, so focus goes back to the button that opened it.
+  const row = useRef<HTMLLIElement>(null)
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (wasEditing.current && !editing)
+      row.current
+        ?.querySelector<HTMLButtonElement>('[aria-label="Change"]')
+        ?.focus()
+    wasEditing.current = editing
+  }, [editing])
   const cancel = () => {
     setText(message.Said)
     setEditing(false)
@@ -93,7 +185,11 @@ function QueuedMessage({
     }
   }
   return (
-    <li className="rounded-md border bg-sunken py-1.5 pr-1.5 pl-3 text-sm">
+    <li
+      ref={row}
+      data-queued={message.ID}
+      className="rounded-md border bg-sunken py-1.5 pr-1.5 pl-3 text-sm"
+    >
       <form
         method="post"
         action={withBase(path)}
@@ -114,6 +210,7 @@ function QueuedMessage({
             rows={1}
             onChange={(event) => setText(event.currentTarget.value)}
             onKeyDown={(event) => {
+              if (composing(event)) return
               if (event.key === "Escape") cancel()
               else sendOnEnter(event)
             }}

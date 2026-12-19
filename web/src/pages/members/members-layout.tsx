@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import { Outlet, useLocation, useMatch, useOutletContext } from "react-router"
 
-import { Loading } from "@/components/controls"
+import { Loading, StaleNote } from "@/components/controls"
 import { Notice, PageBar, PageBody } from "@/components/page"
 import { listSearch, openIn } from "@/domain/members"
 import { dataOf, pagePath, useData } from "@/lib/api"
@@ -17,6 +17,8 @@ import { useChildPath } from "@/router/use-child-path"
 // MembersOutlet is what the members layout hands the page open beside the list: the list's data, and the new agent dialog.
 export interface MembersOutlet {
   list: MembersData
+  // stale is why the list could not be read again, when it could not; the note of it is drawn once, by the layout.
+  stale: boolean
   making: boolean
   showMaking: (open: boolean) => void
 }
@@ -70,6 +72,7 @@ export function MembersLayout() {
           className="min-w-0 flex-1 overflow-y-auto"
           data-testid="member-detail"
         >
+          <StaleNote loaded={loaded} />
           {list.Sent && (
             <div className="mx-8 mt-6 max-nav:mx-4">
               <Notice tone="plain">
@@ -79,7 +82,14 @@ export function MembersLayout() {
             </div>
           )}
           <Outlet
-            context={{ list, making, showMaking } satisfies MembersOutlet}
+            context={
+              {
+                list,
+                making,
+                showMaking,
+                stale: loaded.state === "ready" && Boolean(loaded.stale),
+              } satisfies MembersOutlet
+            }
           />
         </div>
       </div>

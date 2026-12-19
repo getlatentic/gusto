@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils"
 import type { Mentionable } from "@/pages/conversation/types"
 import { withBase } from "@/lib/base"
+import { composing } from "@/lib/composing"
 
 // MentionBox is a room's message box: mentions show in colour as they are typed, and an @ offers the room's agents and people.
 // The box's own text is clear, and a copy behind it shows through with its mentions coloured.
@@ -53,7 +54,7 @@ export function MentionBox({
     area.setSelectionRange(put.caret, put.caret)
   }
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!open) return
+    if (!open || composing(event)) return
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       setActive(

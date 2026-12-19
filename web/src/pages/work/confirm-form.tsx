@@ -23,7 +23,7 @@ export function ConfirmForm({
   action: string
   question: string
   yes: string
-  send: (form: HTMLFormElement) => Promise<void>
+  send: (form: HTMLFormElement) => Promise<unknown>
   testId?: string
   children: ReactNode
 }) {

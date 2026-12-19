@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,6 +138,17 @@ func (s *Store) AgentState(id, agent string) string {
 func (s *Store) Merges(id string) string { return filepath.Join(s.Dir(id), "merge") }
 
 func (s *Store) threadsDir(id string) string { return filepath.Join(s.Dir(id), "threads") }
+
+// StartedBy is how many agents the person started, rooms apart.
+func (s *Store) StartedBy(who string) int {
+	count := 0
+	for _, held := range s.List() {
+		if !held.Room && strings.EqualFold(held.Who, who) {
+			count++
+		}
+	}
+	return count
+}
 
 // Start makes an instance, and fills its folder from a repository when one
 // is given. Cloning happens here rather than in a turn, so it happens once and

@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/getlatentic/gusto/pkg/harness"
 	"os"
 	"path/filepath"
+
+	"github.com/getlatentic/gusto/pkg/harness"
 )
 
 // A harness answering to one person's own sign-in has no account on a shared

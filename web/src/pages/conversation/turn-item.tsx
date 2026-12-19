@@ -1,3 +1,4 @@
+import { isPlainClick } from "@/lib/clicks"
 import { InfoIcon, UserIcon } from "lucide-react"
 import { memo, type ReactNode } from "react"
 
@@ -6,6 +7,7 @@ import { ownerWords } from "@/domain/live-room"
 import { clock, initial } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useConversation } from "@/pages/conversation/conversation-context"
+import { ChangesLink } from "@/pages/conversation/changes-link"
 import { fileHref, FileChips } from "@/pages/conversation/file-chips"
 import { MessageTools } from "@/pages/conversation/message-tools"
 import { ReplyResult } from "@/pages/conversation/reply-result"
@@ -83,7 +85,9 @@ function Notice({ turn }: { turn: TurnView }) {
               className="font-medium text-inherit"
               href={withBase(href)}
               onClick={(event) =>
-                openFile(href, turn.File) && event.preventDefault()
+                isPlainClick(event) &&
+                openFile(href, turn.File) &&
+                event.preventDefault()
               }
             >
               Open it
@@ -232,6 +236,13 @@ function Reply({
           files={turn.Files}
           instance={page.Instance.ID}
           from={page.Path}
+          onOpen={openFile}
+        />
+      )}
+      {turn.Done && turn.Changes && (
+        <ChangesLink
+          changes={turn.Changes}
+          said={turn.Said}
           onOpen={openFile}
         />
       )}

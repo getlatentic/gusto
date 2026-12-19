@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/notify"
 	"github.com/getlatentic/gusto/internal/tasks"
+	"github.com/getlatentic/gusto/pkg/task"
 )
 
 // RunRoutines starts the turns routines are due for, every interval until ctx ends. A routine is a turn like any other:
@@ -102,7 +102,7 @@ func (s *Server) routineEvent(instanceID string, routine instance.Routine, recor
 	event := notify.Event{
 		Name: "routine." + state, Instance: instanceID, Routine: routine.ID, Title: routine.Title,
 		Task: record.ID, State: state, At: record.Ended, Who: routine.Who,
-		Answer: lastWords(record.Dir(s.index.Root()).OutFile("transcript.log")),
+		Answer: lastWords(record.Dir(s.index.Root())),
 	}
 	if s.publicURL != "" {
 		event.Link = s.publicURL + "/jobs/" + record.ID
@@ -111,12 +111,13 @@ func (s *Server) routineEvent(instanceID string, routine instance.Routine, recor
 }
 
 // lastWords is the end of what the agent said, for a mail that says how the run went.
-func lastWords(transcript string) string {
-	text, err := os.ReadFile(transcript)
+func lastWords(dir task.Dir) string {
+	// Of the end of the transcript, a few times what a mail holds: the start is not read, and a pipe is not waited on.
+	text, _, err := dir.ReadOutEnd("transcript.log", 16<<10)
 	if err != nil {
 		return ""
 	}
-	words := []rune(strings.TrimSpace(string(text)))
+	words := []rune(strings.TrimSpace(strings.ToValidUTF8(string(text), "")))
 	if len(words) > 1500 {
 		return "…" + string(words[len(words)-1500:])
 	}
@@ -134,7 +135,7 @@ func (s *Server) startRoutine(now time.Time, held instance.Instance, routine ins
 		return
 	}
 	// The slot is the key, so a restart that finds the same slot due starts one turn and not two.
-	key := "routine-" + routine.ID + "-" + strconv.FormatInt(now.Unix()/60, 10)
+	key := "routine-" + held.ID + "-" + routine.Thread + "-" + strconv.FormatInt(now.Unix()/60, 10)
 	record, _, err := s.startTurn(routine.Who, held, thread, "[routine] "+routine.Title+": "+routine.Prompt, key)
 	// With no channel to tell, there is no news to keep.
 	ran := instance.Ran{At: now.Unix(), Task: record.ID, Notified: len(s.routineNews) == 0}
@@ -161,6 +162,15 @@ func (s *Server) addRoutine(w http.ResponseWriter, r *http.Request) {
 	where := "/instances/" + held.ID + "#routines"
 	if routine.Title == "" || routine.Prompt == "" {
 		s.turnAway(w, r, where, "a routine needs a title and what to ask")
+		return
+	}
+	// The title is the subject of the mail about each run, and a subject is one line.
+	if strings.ContainsAny(routine.Title, "\r\n") {
+		s.turnAway(w, r, where, "a routine's title is one line")
+		return
+	}
+	if !within(routine.Title, mostTitle) || !within(routine.Prompt, mostPrompt) {
+		s.turnAway(w, r, where, "a routine's title is at most 120 characters, and what to ask at most 20,000")
 		return
 	}
 	if _, err := s.instances.AddRoutine(held.ID, routine); err != nil {

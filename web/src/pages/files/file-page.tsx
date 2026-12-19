@@ -1,6 +1,6 @@
 import { useLocation } from "react-router"
 
-import { Loading } from "@/components/controls"
+import { Loading, StaleNote } from "@/components/controls"
 import { PageBar, PageBody } from "@/components/page"
 import { dataOf, pagePath, usePageData } from "@/lib/api"
 import { FileView } from "@/pages/files/file-view"
@@ -22,18 +22,21 @@ export function FilePage() {
     )
   }
   return (
-    <FileView
-      key={address}
-      page={page}
-      address={address}
-      frame={(actions, file) => (
-        <>
-          <PageBar title={page.File.Name} crumbs={page.Crumbs}>
-            {actions}
-          </PageBar>
-          <PageBody className="max-w-5xl">{file}</PageBody>
-        </>
-      )}
-    />
+    <>
+      <StaleNote loaded={loaded} />
+      <FileView
+        key={address}
+        page={page}
+        address={address}
+        frame={(actions, file) => (
+          <>
+            <PageBar title={page.File.Name} crumbs={page.Crumbs}>
+              {actions}
+            </PageBar>
+            <PageBody className="max-w-5xl">{file}</PageBody>
+          </>
+        )}
+      />
+    </>
   )
 }

@@ -73,11 +73,15 @@ export function RoomMenu({
           <DropdownMenuItem
             closeOnClick={false}
             onClick={() => {
-              void navigator.clipboard?.writeText(
-                location.origin + location.pathname
-              )
-              setCopied(true)
-              window.setTimeout(() => setCopied(false), 1_500)
+              void navigator.clipboard
+                ?.writeText(location.origin + location.pathname)
+                .then(
+                  () => {
+                    setCopied(true)
+                    window.setTimeout(() => setCopied(false), 1_500)
+                  },
+                  () => undefined
+                )
             }}
           >
             <LinkIcon /> {copied ? "Link copied" : "Copy link"}

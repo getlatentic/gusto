@@ -165,13 +165,21 @@ func refusedForNow(err error) bool {
 // git:// and http:// send everything in the clear.
 var protocols = "GIT_ALLOW_PROTOCOL=https:ssh:file"
 
+// StallLimit is how long a clone over http may move less than a kilobyte a second before git gives up on it: a remote that
+// accepts the connection and then says nothing holds the clone otherwise. A clone that is merely large keeps its speed.
+var StallLimit = 60 * time.Second
+
 func clone(ctx context.Context, env []string, remote, dir, into string) error {
 	if env == nil {
 		env = os.Environ()
 	}
-	// The double dash ends the options, so an address is never read as one.
-	command := exec.CommandContext(ctx, "git", "-C", dir, "clone", "--quiet", "--", remote, into)
-	command.Env = append(env, protocols, "GIT_TERMINAL_PROMPT=0")
+	// The double dash ends the options, so an address is never read as one. A local repository is cloned as a remote one is, its
+	// objects copied rather than hard-linked: the runner refuses objects that share a name with another repository's.
+	command := exec.CommandContext(ctx, "git", "-C", dir, "clone", "--quiet", "--no-local", "--", remote, into)
+	// The transport helper git starts holds the output open after git itself is killed; WaitDelay lets go of it.
+	command.WaitDelay = 2 * time.Second
+	command.Env = append(env, protocols, "GIT_TERMINAL_PROMPT=0", "GIT_HTTP_LOW_SPEED_LIMIT=1000",
+		fmt.Sprintf("GIT_HTTP_LOW_SPEED_TIME=%d", max(1, int(StallLimit/time.Second))))
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(output)))
 	}

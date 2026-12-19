@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/changelog"
 )
@@ -155,6 +156,20 @@ func answerJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// mostDeviceBody bounds what a computer that is not signed in may send, and mostLabel the name it gives itself, in letters.
+const (
+	mostDeviceBody = 4 << 10
+	mostLabel      = 80
+)
+
+// cutLabel is a label of at most mostLabel letters.
+func cutLabel(label string) string {
+	if utf8.RuneCountInString(label) <= mostLabel {
+		return label
+	}
+	return string([]rune(label)[:mostLabel])
+}
+
 // startDevice answers a computer that wants to sign in. Nobody is signed in yet, so it asks for nothing but a label.
 func (s *Server) startDevice(w http.ResponseWriter, r *http.Request) {
 	if s.tokens == nil {
@@ -164,8 +179,8 @@ func (s *Server) startDevice(w http.ResponseWriter, r *http.Request) {
 	var asked struct {
 		Label string `json:"label"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&asked)
-	label := strings.TrimSpace(asked.Label)
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, mostDeviceBody)).Decode(&asked)
+	label := cutLabel(strings.TrimSpace(asked.Label))
 	if label == "" {
 		label = "computer"
 	}

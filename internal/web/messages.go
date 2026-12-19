@@ -13,11 +13,16 @@ import (
 
 // withMessage is the address back with a message under key, and the seal that lets the page show it.
 func (s *Server) withMessage(back, key, text string) string {
+	// What is said goes before a fragment, which a browser does not send.
+	back, fragment, _ := strings.Cut(back, "#")
+	if fragment != "" {
+		fragment = "#" + fragment
+	}
 	join := "?"
 	if strings.Contains(back, "?") {
 		join = "&"
 	}
-	return back + join + key + "=" + url.QueryEscape(text) + "&" + sealOf(key) + "=" + s.keeper.sign(sealed(key, text))
+	return back + join + key + "=" + url.QueryEscape(text) + "&" + sealOf(key) + "=" + s.keeper.sign(sealed(key, text)) + fragment
 }
 
 // message is the message under key that this server sealed, or nothing.

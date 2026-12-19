@@ -130,6 +130,20 @@ func (held Agent) copied() Agent {
 	return held
 }
 
+// mostAgentsPerPerson is how many agents one person may have made.
+const mostAgentsPerPerson = 200
+
+// madeBy is how many agents the owner made. The caller holds the guard.
+func (s *Store) madeBy(owner string) int {
+	count := 0
+	for _, held := range s.held {
+		if held.Owner == owner {
+			count++
+		}
+	}
+	return count
+}
+
 // Make keeps a new agent for its owner. Its name must be one no other agent in its team has, since people mention agents by name.
 func (s *Store) Make(wanted Agent) (Agent, error) {
 	s.guard.Lock()
@@ -142,6 +156,9 @@ func (s *Store) Make(wanted Agent) (Agent, error) {
 		return Agent{}, errors.New("choose how the agent runs")
 	}
 	wanted.Team = team.Stored(wanted.Team)
+	if s.madeBy(wanted.Owner) >= mostAgentsPerPerson {
+		return Agent{}, fmt.Errorf("a person makes at most %d agents", mostAgentsPerPerson)
+	}
 	if err := s.nameFree(wanted.Name, wanted.Team, ""); err != nil {
 		return Agent{}, err
 	}
@@ -225,12 +242,24 @@ func keepUsersChoices(held *Agent) {
 // ErrNoAccess is a person choosing for an agent they may not work with.
 var ErrNoAccess = errors.New("you do not work with this agent, so you do not choose what it may do with your apps")
 
+// mostAddress is the longest address a person is let work with an agent by, and mostAccess how many people one agent is shared with.
+const (
+	mostAddress = 254
+	mostAccess  = 500
+)
+
 // SetAccess lets a person work with an agent, or stops them. A person stopped loses what they chose for its apps.
 func (s *Store) SetAccess(id, who string, allowed bool) (Agent, error) {
 	who = strings.ToLower(strings.TrimSpace(who))
+	if allowed && len(who) > mostAddress {
+		return Agent{}, fmt.Errorf("an address is at most %d characters", mostAddress)
+	}
 	return s.Change(id, func(held *Agent) error {
 		held.Access = slices.DeleteFunc(held.Access, func(each string) bool { return each == who })
 		if allowed {
+			if len(held.Access) >= mostAccess {
+				return fmt.Errorf("an agent is shared with at most %d people", mostAccess)
+			}
 			held.Access = append(held.Access, who)
 		}
 		return nil

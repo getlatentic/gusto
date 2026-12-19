@@ -1,5 +1,5 @@
-import { useRef, useState } from "react"
-import { useLocation } from "react-router"
+import { useEffect, useRef, useState } from "react"
+import { useLocation, useNavigate } from "react-router"
 
 import { AgentMark } from "@/components/controls"
 import { Notice, PageBar } from "@/components/page"
@@ -8,6 +8,7 @@ import { api } from "@/store/api"
 import { useShell } from "@/lib/shell"
 import { QueuedMessages } from "@/pages/conversation/queued-messages"
 import { AddDialog } from "@/pages/conversation/add-dialog"
+import { CommentNote } from "@/pages/conversation/comment-note"
 import {
   ConversationComposer,
   type ComposerHandle,
@@ -36,12 +37,18 @@ import { withBase } from "@/lib/base"
 export function ConversationPage() {
   const where = useLocation()
   // A preview that is starting is looked at again every few seconds until it has.
-  const cached = api.endpoints.page.useQueryState(pagePath(where)).data as
-    ConversationData | undefined
+  const cached = api.endpoints.page.useQueryState(pagePath(where))
+    .currentData as ConversationData | undefined
   const loaded = usePageData<ConversationData>({
     pollingInterval: cached?.Starting ? 3_000 : 0,
   })
-  if (loaded.state === "failed") {
+  // What is on screen is the page of this address: read, or still held while it is read again or the read failed. A page of another
+  // address is not shown under this one. Only a page never read, or gone, is the error.
+  const page = loaded.state === "ready" ? loaded.data : cached
+  if (
+    loaded.state === "failed" &&
+    ([401, 403, 404].includes(loaded.status) || !page)
+  ) {
     return (
       <>
         <PageBar title="Conversation" />
@@ -53,8 +60,24 @@ export function ConversationPage() {
       </>
     )
   }
-  if (!loaded.data) return <PageBar title="Conversation" />
-  return <Conversation key={loaded.data.Path} page={loaded.data} />
+  if (!page) return <PageBar title="Conversation" />
+  const stale =
+    loaded.state === "failed"
+      ? loaded.message
+      : loaded.state === "ready"
+        ? loaded.stale
+        : undefined
+  return (
+    <>
+      {stale && (
+        <Notice>
+          The latest changes did not load ({stale}). What is shown may be out of
+          date.
+        </Notice>
+      )}
+      <Conversation key={page.Path} page={page} />
+    </>
+  )
 }
 
 // wide is whether files open beside the conversation rather than in a page of their own.
@@ -69,6 +92,25 @@ function Conversation({ page }: { page: ConversationData }) {
   const composer = useRef<ComposerHandle>(null)
   const [files, setFiles] = useState<OpenFile[]>([])
   const [current, setCurrent] = useState("")
+  const navigate = useNavigate()
+  const { search } = useLocation()
+  // here says the conversation is still the page shown: a comment that lands after the person went elsewhere leaves them there.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+  // A comment from the changes beside the conversation lands on it; a note from the server rides in the address.
+  const commented = (landed: string) => {
+    if (
+      here.current &&
+      landed &&
+      (landed.split("#")[0] !== page.Path || search !== "")
+    )
+      navigate(landed)
+  }
   const openFile = (href: string, name: string) => {
     if (!wide()) return false
     setFiles((open) =>
@@ -149,6 +191,7 @@ function Conversation({ page }: { page: ConversationData }) {
           />
           <div className="px-6 pt-2 pb-3 max-nav:px-3">
             <QueuedMessages page={page} />
+            <CommentNote conversation={page.Path} />
             <ConversationComposer page={page} live={live} handle={composer} />
           </div>
         </section>
@@ -159,6 +202,7 @@ function Conversation({ page }: { page: ConversationData }) {
             current={current}
             onShow={setCurrent}
             onOpen={openFile}
+            onSent={commented}
             onClose={(href) => {
               const left = files.filter((file) => file.href !== href)
               setFiles(left)

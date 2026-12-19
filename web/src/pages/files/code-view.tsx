@@ -4,9 +4,13 @@ import type { HLJSApi } from "highlight.js"
 import { escapeText, numberedLines } from "@/domain/file-view"
 
 // highlight.js is read the first time a page shows code, so no other page waits for it.
-let highlighter: Promise<HLJSApi> | undefined
+// When it cannot be read, as a page of an old build or one offline cannot, the text is shown without colors.
+let highlighter: Promise<HLJSApi | undefined> | undefined
 const loadHighlighter = () =>
-  (highlighter ??= import("highlight.js/lib/common").then((m) => m.default))
+  (highlighter ??= import("highlight.js/lib/common").then(
+    (m) => m.default,
+    () => undefined
+  ))
 
 // What highlight.js writes is spans named by kind, so the block says how each kind looks, in the colors of the theme; each line is
 // numbered by a counter, so a copy of the code carries no numbers.
@@ -41,7 +45,7 @@ export function CodeView({
 
 function Highlighted({ text, language }: { text: string; language: string }) {
   const hljs = use(loadHighlighter())
-  const html = hljs.getLanguage(language)
+  const html = hljs?.getLanguage(language)
     ? hljs.highlight(text, { language, ignoreIllegals: true }).value
     : escapeText(text)
   return <Lines html={html} />

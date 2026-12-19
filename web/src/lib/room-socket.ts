@@ -109,12 +109,18 @@ export class RoomSocket {
     this.listen()
   }
 
+  // closed says this socket was let go. What a closing connection reports is not news: another conversation's socket of the same
+  // room may still be live, and the store keeps one state for the room.
+  private closed = false
+
   private setOnline(online: boolean) {
+    if (this.closed) return
     this.online = online
     this.events.onOnline(online)
   }
 
   private setFollowing(following: boolean) {
+    if (this.closed) return
     this.following = following
     this.events.onFollowing(following)
   }
@@ -230,6 +236,7 @@ export class RoomSocket {
   }
 
   close() {
+    this.closed = true
     this.client.disconnect()
   }
 

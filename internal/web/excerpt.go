@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/getlatentic/gusto/pkg/task"
@@ -34,7 +33,7 @@ func readExcerpt(dir task.Dir, id, name string, limit int) (excerpt, bool) {
 	if !dir.PlainOut(name) {
 		return excerpt{}, false
 	}
-	file, err := os.Open(dir.OutFile(name))
+	file, err := dir.OpenOut(name)
 	if err != nil {
 		return excerpt{}, false
 	}
@@ -90,5 +89,5 @@ func measure(size int64) string {
 	case size >= 1<<10:
 		return fmt.Sprintf("%.1f KiB", float64(size)/(1<<10))
 	}
-	return fmt.Sprintf("%d bytes", size)
+	return fmt.Sprintf("%d %s", size, plural(int(size), "byte"))
 }

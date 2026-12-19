@@ -13,7 +13,7 @@ import (
 )
 
 func TestAFolderWithAPageInItCanBePreviewedAndNothingElseCan(t *testing.T) {
-	got := previewsOf([]string{"2048-app/index.html", "2048-app/script.js", "index.html", "docs/guide/index.html", "a/b.html", "../x/index.html", "a b/index.html", "2048-app/index.html"})
+	got := previewsOf([]string{"2048-app/index.html", "2048-app/script.js", "index.html", "docs/guide/index.html", "a/b.html", "../x/index.html", "a b/index.html", "2048-app/index.html"}, 10)
 	want := []string{"2048-app", ".", "docs/guide"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("%v, wanted %v", got, want)

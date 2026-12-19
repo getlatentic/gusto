@@ -22,6 +22,9 @@ func Name(brief string, at time.Time) string {
 	return stamp + "-" + words
 }
 
+// mostSlug is how many characters of the words of a brief name its task; a name must fit in a file name.
+const mostSlug = 48
+
 func slug(text string) string {
 	var out []rune
 	words := 0
@@ -29,6 +32,9 @@ func slug(text string) string {
 		switch {
 		case unicode.IsLetter(letter) || unicode.IsDigit(letter):
 			out = append(out, letter)
+			if len(out) >= mostSlug {
+				return strings.Trim(string(out), "-")
+			}
 		case len(out) > 0 && out[len(out)-1] != '-':
 			words++
 			if words >= 5 || len(out) >= 32 {

@@ -44,12 +44,29 @@ type Thread struct {
 // a title changes.
 func (s *Store) NewThread(id, title string) (Thread, error) { return s.NewThreadIn(id, title, "") }
 
+// mostThreads is how many conversations one instance keeps. Each is a file, read whole to number the next one.
+const mostThreads = 500
+
+// ErrFull is that an agent already keeps the most conversations or routines it may.
+var ErrFull = errors.New("an agent keeps no more")
+
+// roomForThread is an error when the instance keeps the most conversations it may. The caller holds the guard.
+func (s *Store) roomForThread(id string) error {
+	if len(s.threads[id]) >= mostThreads {
+		return fmt.Errorf("%w: at most %d conversations", ErrFull, mostThreads)
+	}
+	return nil
+}
+
 // NewThreadIn opens a conversation that works in a folder of the instance's folder.
 func (s *Store) NewThreadIn(id, title, dir string) (Thread, error) {
 	s.guard.Lock()
 	defer s.guard.Unlock()
 	if _, found := s.held[id]; !found {
 		return Thread{}, fmt.Errorf("no instance called %s", id)
+	}
+	if err := s.roomForThread(id); err != nil {
+		return Thread{}, err
 	}
 	return s.openIn(id, title, dir)
 }

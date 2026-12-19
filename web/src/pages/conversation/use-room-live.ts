@@ -37,7 +37,10 @@ export function useRoomLive(page: ConversationData): RoomLive {
     // land after a frame and put back an older list.
     { refetchOnFocus: false }
   )
-  const online = useAppSelector((all) => all.rooms[room]?.connection === "live")
+  // The conversation has its own connection once its turns are read; the room being live is another conversation's say nothing of it.
+  const online =
+    useAppSelector((all) => all.rooms[room]?.connection === "live") &&
+    read.currentData !== undefined
   const here = useAppSelector((all) => all.rooms[room]?.here ?? noone)
   return {
     turns: read.data ?? {
@@ -47,11 +50,11 @@ export function useRoomLive(page: ConversationData): RoomLive {
     },
     online,
     here,
-    say: (text) => sayInRoom(room, text),
+    say: (text) => sayInRoom(page.Path, text),
     // Only a room's socket can stop a reply; a conversation with one agent stops it by its form.
     stop: (ref) =>
-      page.Instance.Room ? stopInRoom(room, ref) : Promise.resolve(false),
-    typed: () => typedInRoom(room),
+      page.Instance.Room ? stopInRoom(page.Path, ref) : Promise.resolve(false),
+    typed: () => typedInRoom(page.Path),
   }
 }
 

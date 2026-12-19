@@ -142,7 +142,7 @@ func (s *Server) demoWait(w http.ResponseWriter, r *http.Request, person Person)
 	}
 	page := view{Title: "Your gusto demo", Org: Org{Slug: person.Org, Name: demo.Company}, Person: person, DemoLeft: left,
 		Book: s.Store.set.Demo.BookURL, Extendable: !demo.Extended && s.Store.set.Demo.Extend > 0 && !demo.Expires.IsZero(),
-		Notice: r.URL.Query().Get("notice")}
+		Notice: demoNotices[r.URL.Query().Get("notice")]}
 	if state != Ready {
 		// A visitor is waiting on this page, which is drawn again the moment the demo's state changes.
 		page.Watch, page.DemoWords = &watch{State: state}, waitingWords(state)
@@ -179,21 +179,32 @@ func waitingWords(state State) string {
 	return "Getting your demo ready. This takes about a minute."
 }
 
+// demoNotices is what the wait page may say of a demo that was not extended, by the key the redirect carries: an address says which
+// of these, and never the words.
+var demoNotices = map[string]string{
+	"no-extension": "This demo cannot be extended any more.",
+	"not-extended": "The demo could not be extended.",
+}
+
 func (s *Server) extendDemo(w http.ResponseWriter, r *http.Request, person Person) {
+	if person.Role != Admin {
+		http.Redirect(w, r, "/demo/wait", http.StatusSeeOther)
+		return
+	}
 	_, err := s.Store.ExtendDemo(r.Context(), person.Org)
 	notice := ""
 	switch {
 	case errors.Is(err, ErrNoExtension):
-		notice = "This demo cannot be extended any more."
+		notice = "no-extension"
 	case err != nil:
 		slog.Error("a demo was not extended", "error", err)
-		notice = "The demo could not be extended."
+		notice = "not-extended"
 	}
 	if notice == "" {
 		http.Redirect(w, r, "/demo/wait", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/demo/wait?notice="+strings.ReplaceAll(notice, " ", "+"), http.StatusSeeOther)
+	http.Redirect(w, r, "/demo/wait?notice="+notice, http.StatusSeeOther)
 }
 
 // stopDemoPage asks a visitor whether to end their demo now, since everything in it is deleted with it.
@@ -205,9 +216,13 @@ func (s *Server) stopDemoPage(w http.ResponseWriter, r *http.Request, person Per
 	s.render(w, http.StatusOK, "demo-stop", view{Title: "End your gusto demo"})
 }
 
-// stopDemo ends a visitor's demo now, which is what it does at the end of its time, and takes them to the page that
+// stopDemo ends a demo now, for the person who started it (a colleague brought in may not),, which is what it does at the end of its time, and takes them to the page that
 // says when it is done.
 func (s *Server) stopDemo(w http.ResponseWriter, r *http.Request, person Person) {
+	if person.Role != Admin {
+		http.Redirect(w, r, "/demo/wait", http.StatusSeeOther)
+		return
+	}
 	if err := s.Store.StopDemo(r.Context(), person.Org); err != nil {
 		http.Redirect(w, r, "/org", http.StatusSeeOther)
 		return
@@ -224,7 +239,7 @@ func (s *Server) demoEndedPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	page := view{Title: "Your gusto demo has ended", Ended: true, Name: lead.Name, Book: s.Store.set.Demo.BookURL}
+	page := view{Title: "Your gusto demo has ended", Ended: true, Book: s.Store.set.Demo.BookURL}
 	if lead.Ended.IsZero() {
 		page.Title, page.Ending, page.Refresh = "Ending your gusto demo", true, true
 	}
@@ -237,7 +252,7 @@ func (s *Server) demoEnded(ctx context.Context, w http.ResponseWriter, slug stri
 	if !found || lead.Ended.IsZero() {
 		return false
 	}
-	s.render(w, http.StatusGone, "demo-end", view{Title: "Your gusto demo has ended", Ended: true, Name: lead.Name, Book: s.Store.set.Demo.BookURL})
+	s.render(w, http.StatusGone, "demo-end", view{Title: "Your gusto demo has ended", Ended: true, Book: s.Store.set.Demo.BookURL})
 	return true
 }
 

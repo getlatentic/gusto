@@ -26,14 +26,29 @@ import (
 // tested against.
 func TestMain(m *testing.M) {
 	if os.Getenv("CLOUD_FAKE_ORG") == "1" {
+		exitWithParent()
 		fakeOrgServer()
 		return
 	}
 	if socket := os.Getenv("CLOUD_FAKE_HOST_SOCKET"); socket != "" {
+		exitWithParent()
 		fakeHost(socket)
 		return
 	}
 	os.Exit(m.Run())
+}
+
+// exitWithParent ends this helper process when the test run that started it is gone. A run that is killed or times out never runs
+// its cleanups, and a helper that ignores SIGTERM on purpose would otherwise outlive it for ever.
+func exitWithParent() {
+	parent := os.Getppid()
+	go func() {
+		for range time.Tick(time.Second) {
+			if os.Getppid() != parent {
+				os.Exit(0)
+			}
+		}
+	}()
 }
 
 func fakeOrgServer() {

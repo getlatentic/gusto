@@ -37,6 +37,10 @@ import (
 )
 
 type Server struct {
+	// patches keeps what each record's patch says.
+	patches *patchCache
+	// proofs keeps each record's proof until one of its files changes.
+	proofs    proofCache
 	index     *tasks.Index
 	instances *instance.Store
 	queue     *tasks.Queue
@@ -146,7 +150,8 @@ func New(index *tasks.Index, instances *instance.Store, queue *tasks.Queue, pass
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{index: index, instances: instances, queue: queue, keeper: keeper, identity: identity, catalog: offered, models: models}
+	s := &Server{index: index, instances: instances, queue: queue, keeper: keeper, identity: identity, catalog: offered, models: models,
+		patches: newPatchCache()}
 	keeper.now = s.memberNow
 	keeper.base = s.cookieBase
 	// A server made only to read who is who has no tasks, so nothing to hand on.
@@ -200,20 +205,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /instances/{id}/file", s.guard(s.saveFile))
 	mux.HandleFunc("GET /instances/{id}/files", s.guard(s.folderPage))
 	mux.HandleFunc("GET /instances/{id}/raw", s.guard(s.folderRaw))
-	mux.HandleFunc("POST /instances/{id}/tasks", s.guard(s.runTask))
-	mux.HandleFunc("POST /instances/{id}/model", s.guard(s.changeModel))
-	mux.HandleFunc("POST /instances/{id}/apps", s.guard(s.publishApp))
-	mux.HandleFunc("POST /instances/{id}/apps/{app}/remove", s.guard(s.removeApp))
+	mux.HandleFunc("POST /instances/{id}/tasks", s.guard(s.unarchived(s.runTask)))
+	mux.HandleFunc("POST /instances/{id}/model", s.guard(s.unarchived(s.changeModel)))
+	mux.HandleFunc("POST /instances/{id}/apps", s.guard(s.unarchived(s.publishApp)))
+	mux.HandleFunc("POST /instances/{id}/apps/{app}/remove", s.guard(s.unarchived(s.removeApp)))
 	mux.HandleFunc("/apps/{id}/{rest...}", s.guard(s.app))
 	mux.HandleFunc("/apps/{id}", s.guard(s.app))
-	mux.HandleFunc("POST /instances/{id}/routines", s.guard(s.addRoutine))
-	mux.HandleFunc("POST /instances/{id}/routines/{routine}/{action}", s.guard(s.changeRoutine))
+	mux.HandleFunc("POST /instances/{id}/routines", s.guard(s.unarchived(s.addRoutine)))
+	mux.HandleFunc("POST /instances/{id}/routines/{routine}/{action}", s.guard(s.unarchived(s.changeRoutine)))
 	mux.HandleFunc("POST /instances/{id}/threads", s.guard(s.openThread))
 	mux.HandleFunc("GET /instances/{id}/threads/{thread}/live", s.guard(s.turnLive))
-	mux.HandleFunc("POST /instances/{id}/threads/{thread}/say", s.guard(s.say))
-	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}", s.guard(s.editQueued))
-	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}/now", s.guard(s.steerQueued))
-	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}/remove", s.guard(s.removeQueued))
+	s.sayRoutes(mux)
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}", s.guard(s.unarchived(s.editQueued)))
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}/now", s.guard(s.unarchived(s.steerQueued)))
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}/remove", s.guard(s.unarchived(s.removeQueued)))
 	mux.HandleFunc("POST /templates/{name}", s.guard(s.startTemplate))
 	s.roomRoutes(mux)
 	if s.sockets != nil {

@@ -10,6 +10,20 @@ export async function sendForm(
   files: File[] = [],
   submitter: HTMLElement | null = null
 ): Promise<string> {
+  try {
+    return await post(form, files, submitter)
+  } catch (err) {
+    // A control that showed a choice as made can take it back: the server did not keep it.
+    form.dispatchEvent(new Event("sendfailed"))
+    throw err
+  }
+}
+
+async function post(
+  form: HTMLFormElement,
+  files: File[],
+  submitter: HTMLElement | null
+): Promise<string> {
   const multipart = form.enctype === "multipart/form-data"
   const fields = new FormData(form, submitter)
   // A browser whose FormData does not take the button (Safari before 16.4) leaves it out, and Steer would be sent as Queue.
@@ -30,10 +44,17 @@ export async function sendForm(
     credentials: "same-origin",
     body,
   })
+  // A session that ended answers 401. Loading the page again takes the person to sign in, and back to this page after.
+  if (answer.status === 401) {
+    window.location.reload()
+    throw new Failure(401, "signed out")
+  }
   if (!answer.ok) {
     throw new Failure(
       answer.status,
-      (await answer.text()).trim() || answer.statusText
+      (await answer.text()).trim() ||
+        answer.statusText ||
+        `The server answered ${answer.status}.`
     )
   }
   const landed = new URL(answer.url)

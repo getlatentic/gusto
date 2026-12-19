@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 
@@ -47,25 +48,69 @@ func (r ran) Says() string {
 	return string(r.Input)
 }
 
-// ranBy reads what a run did. It is bounded, because a harness that loops
-// can write thousands, and the file itself is one link away.
+// ranBy reads what a run did: its last 200 steps, since the newest are what a person watching it needs. It is bounded, because a
+// harness that loops can write thousands, and the file itself is one link away.
 func ranBy(dir task.Dir) []ran {
-	file, err := os.Open(dir.OutFile("commands.jsonl"))
+	last, _ := ranByCounted(dir)
+	return last
+}
+
+// ranByCounted is ranBy and how many steps the run took in all.
+func ranByCounted(dir task.Dir) ([]ran, int) {
+	file, err := dir.OpenOut("commands.jsonl")
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	defer file.Close()
 	const most = 200
 	var done []ran
-	lines := bufio.NewScanner(file)
-	lines.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for lines.Scan() && len(done) < most {
+	total := 0
+	eachLongLine(file, mostStepLine, func(line []byte, tooLong bool) {
 		var one ran
-		if json.Unmarshal(lines.Bytes(), &one) == nil {
-			done = append(done, one)
+		if tooLong {
+			total++
+			return
 		}
+		if json.Unmarshal(line, &one) != nil {
+			return
+		}
+		total++
+		// The oldest are dropped in a batch, so the cost of keeping the last most steps is spread over the steps read.
+		if len(done) == 2*most {
+			done = append(done[:0], done[most:]...)
+		}
+		done = append(done, one)
+	})
+	return done[max(len(done)-most, 0):], total
+}
+
+// mostStepLine is the longest line of the record of commands that is read; a longer one is counted as a step and not shown.
+const mostStepLine = 4 << 20
+
+// eachLongLine gives each line of a reader to take, and says of a line longer than most that it was too long, with none of its
+// text. A line that is too long does not stop the lines after it from being read.
+func eachLongLine(in io.Reader, most int, take func(line []byte, tooLong bool)) {
+	reader := bufio.NewReaderSize(in, 64*1024)
+	var line []byte
+	tooLong := false
+	for {
+		part, more, err := reader.ReadLine()
+		if err != nil {
+			return
+		}
+		if !tooLong {
+			line = append(line, part...)
+			tooLong = len(line) > most
+		}
+		if more {
+			if tooLong {
+				line = nil
+			}
+			continue
+		}
+		take(line, tooLong)
+		line, tooLong = line[:0], false
 	}
-	return done
 }
 
 // calls is a run's traffic through the proxy: the model calls it made, what
@@ -126,29 +171,42 @@ type hashedFile struct {
 	SHA256 string
 }
 
-// hashed pairs what is on disk with what the manifest says. No hash means the
-// manifest does not name the file: manifest.json, which cannot hash itself, and
-// anything that appeared after the run, which `gusto verify` reports.
-func hashed(names []string, manifest *record.Manifest) []hashedFile {
+// mostHashed is how many files of a record the page lists with their fingerprints; the proof says how many there are.
+const mostHashed = 1000
+
+// hashed pairs what is on disk with what the manifest says, for the files the manifest names, at most mostHashed of them. A file it
+// does not name, as manifest.json, which cannot hash itself, or anything that appeared after the run, which `gusto verify` reports,
+// is not listed. cut says more files were named than are listed.
+func hashed(names []string, manifest *record.Manifest) (files []hashedFile, cut bool) {
 	claimed := map[string]string{}
 	for _, entry := range entriesOf(manifest) {
 		claimed[entry.Name] = entry.SHA256
 	}
-	files := make([]hashedFile, 0, len(names))
+	files = make([]hashedFile, 0, min(len(names), mostHashed))
 	for _, name := range names {
-		files = append(files, hashedFile{Name: name, SHA256: claimed[name]})
+		sum := claimed[name]
+		switch {
+		case sum == "":
+		case len(files) < mostHashed:
+			files = append(files, hashedFile{Name: name, SHA256: sum})
+		default:
+			cut = true
+		}
 	}
-	return files
+	return files, cut
 }
 
 func listing(dir task.Dir) []string {
+	if info, err := os.Lstat(dir.Out()); err != nil || !info.IsDir() {
+		return nil
+	}
 	entries, err := os.ReadDir(dir.Out())
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for _, entry := range entries {
-		if entry.Type().IsRegular() {
+		if entry.Type().IsRegular() && !task.IsPart(entry.Name()) {
 			names = append(names, entry.Name())
 		}
 	}

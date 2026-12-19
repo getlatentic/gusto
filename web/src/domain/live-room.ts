@@ -2,6 +2,7 @@
 // others, whose agent replied, who is typing, and what may be attached to a message. Nothing here draws or connects.
 
 import type { LiveFrame, TurnView } from "@/pages/conversation/types"
+import { plural } from "@/lib/format"
 
 export type Meaning =
   | { kind: "put"; turn: TurnView }
@@ -50,8 +51,16 @@ export function typingWords(names: string[]): string {
 
 export function sizeWords(bytes: number): string {
   if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(1)} MB`
-  if (bytes >= 1 << 10) return `${Math.round(bytes / (1 << 10))} KB`
+  if (bytes >= 1 << 10)
+    return `${Math.min(1023, Math.round(bytes / (1 << 10)))} KB`
   return bytes === 1 ? "1 byte" : `${bytes} bytes`
+}
+
+// sameFile says whether two chosen files are one file chosen twice.
+function sameFile(a: File, b: File): boolean {
+  return (
+    a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
+  )
 }
 
 export interface Attaching {
@@ -71,12 +80,15 @@ export function attach(
   const kept = [...attached]
   let refused = ""
   for (const file of adding) {
+    if (kept.some((each) => sameFile(each, file))) {
+      continue
+    }
     if (file.size > biggest) {
       refused = `${file.name} is more than ${sizeWords(biggest)}, so it was not attached.`
     } else if (file.name.includes("@")) {
       refused = `${file.name} has an @ in its name, which the room would read as a mention. Rename it to attach it.`
     } else if (kept.length >= most) {
-      refused = `A message takes at most ${most} files.`
+      refused = `A message takes at most ${most} ${plural(most, "file")}.`
     } else {
       kept.push(file)
     }

@@ -10,28 +10,24 @@ import (
 // previewFolder is a folder in the agent's folder, as a preview names it.
 var previewFolder = regexp.MustCompile(`^(?:\.|[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*)$`)
 
-// previewsOf is the folders among files that hold a page: where an index.html is.
-func previewsOf(files []string) []string {
+// previewsOf is the folders among files that hold a page, where an index.html is: the first most of them.
+func previewsOf(files []string, most int) []string {
 	var folders []string
+	seen := map[string]bool{}
 	for _, file := range files {
+		if len(folders) >= most {
+			break
+		}
 		if path.Base(file) != "index.html" {
 			continue
 		}
 		folder := path.Dir(path.Clean(file))
-		if previewFolder.MatchString(folder) && !contains(folders, folder) {
+		if previewFolder.MatchString(folder) && !seen[folder] {
+			seen[folder] = true
 			folders = append(folders, folder)
 		}
 	}
 	return folders
-}
-
-func contains(list []string, want string) bool {
-	for _, each := range list {
-		if each == want {
-			return true
-		}
-	}
-	return false
 }
 
 // previewing is what the page says of the agent's apps: one that answers is opened, one that is starting is waited for.

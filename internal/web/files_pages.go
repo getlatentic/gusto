@@ -162,7 +162,9 @@ func (s *Server) viewedIn(found foundFile, source bool) (viewedFile, error) {
 		file.Kind = kindText
 	}
 	s.fill(&file, found.resolved, found.info.Size())
-	editable(&file, found.resolved, found.info.Size(), found.held.Archived != 0)
+	// A save does not go through a link, so a file reached through one is only read.
+	_, throughLink := folderPath(s.instances.AgentFolder(found.held.ID), strings.TrimPrefix(found.path, "/"))
+	editable(&file, found.resolved, found.info.Size(), found.held.Archived != 0 || throughLink != nil)
 	return file, nil
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { Loading } from "@/components/controls"
+import { Loading, StaleNote } from "@/components/controls"
 import { withSource } from "@/domain/file-view"
 import { dataOf, useData } from "@/lib/api"
 import { FileCrumbs, FileView } from "@/pages/files/file-view"
@@ -18,6 +18,7 @@ export function PanelFile({ href }: { href: string }) {
       className="min-h-0 flex-1 overflow-y-auto px-5 pb-8"
       data-testid="panel-file"
     >
+      <StaleNote loaded={loaded} />
       {page ? (
         <FileView
           key={address}

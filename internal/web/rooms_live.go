@@ -31,9 +31,9 @@ type replyNotes struct {
 // mostReplyNotes bounds the kept notes; at the bound they are all dropped and read again as they are asked for.
 const mostReplyNotes = 20000
 
-// mentionReach is how much of what follows an @ is kept: the longest name an agent or a person can have, in the widest letters,
-// and the character after it, which says whether the name ended there.
-const mentionReach = 4 * 34
+// mentionReach is how much of a reply from an @ on is kept: the @, the longest name anybody can have, eighty letters (a demo visitor's
+// name is held to that), in the widest letters, and the character after it, which says whether the name ended there.
+const mentionReach = 1 + 4*80 + 4
 
 func (n *replyNotes) of(s *Server, record tasks.Record) replyNote {
 	n.guard.Lock()
@@ -57,14 +57,25 @@ func (n *replyNotes) of(s *Server, record tasks.Record) replyNote {
 // itself would be.
 func mentionsOf(text string) string {
 	var kept strings.Builder
+	runStart, runEnd := -1, -1
+	flush := func() {
+		if runStart >= 0 {
+			kept.WriteString(text[runStart:runEnd])
+			kept.WriteByte('\n')
+		}
+	}
 	for at := strings.IndexByte(text, '@'); at >= 0; {
 		if at == 0 || !wordy(lastRune(text[:at])) {
 			end := min(len(text), at+mentionReach)
 			for end < len(text) && !utf8.RuneStart(text[end]) {
 				end--
 			}
-			kept.WriteString(text[at:end])
-			kept.WriteByte('\n')
+			// An @ inside what is already kept extends it, so what is kept is never more than the reply and one reach.
+			if runStart < 0 || at > runEnd {
+				flush()
+				runStart = at
+			}
+			runEnd = max(runEnd, end)
 		}
 		next := strings.IndexByte(text[at+1:], '@')
 		if next < 0 {
@@ -72,7 +83,28 @@ func mentionsOf(text string) string {
 		}
 		at += 1 + next
 	}
-	return kept.String()
+	flush()
+	return withinKept(kept.String())
+}
+
+// mostKept bounds what is kept of one reply's mentions, so the notes held for many replies stay small.
+const mostKept = 4 << 10
+
+// withinKept is the kept text cut to mostKept, less the last mention it cuts into: a name cut short would read as one that ended
+// there.
+func withinKept(kept string) string {
+	if len(kept) <= mostKept {
+		return kept
+	}
+	cut := mostKept
+	for !utf8.RuneStart(kept[cut]) {
+		cut--
+	}
+	cut = strings.LastIndexByte(kept[:cut], '@')
+	if cut < 0 {
+		return ""
+	}
+	return kept[:cut]
 }
 
 // roomActivity is when the newest thing in a conversation happened, and a word that changes whenever anything in it does: a turn

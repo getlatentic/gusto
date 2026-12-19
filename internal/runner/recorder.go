@@ -53,7 +53,7 @@ func Open(dir task.Dir, adapter harness.Adapter) (*Recorder, error) {
 		{"commands.jsonl", &record.commands},
 		{"stderr.log", &record.errs},
 	} {
-		file, err := os.Create(dir.OutFile(opening.name))
+		file, err := dir.CreateOut(opening.name)
 		if err != nil {
 			return nil, err
 		}

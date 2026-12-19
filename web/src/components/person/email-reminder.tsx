@@ -3,6 +3,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { tellCloud } from "@/lib/cloud"
 import { api } from "@/store/api"
+import { plural } from "@/lib/format"
 
 interface Account {
   confirmed: boolean
@@ -45,8 +46,8 @@ export function EmailReminder({ from, send }: { from: string; send: string }) {
     >
       <p className="m-0 font-medium">Confirm your email address</p>
       <p className="m-0 text-muted-foreground">
-        It lifts the trial to {account.jobs} tasks a month and lets you invite
-        colleagues. We mailed a link to{" "}
+        It lifts the trial to {account.jobs} {plural(account.jobs, "task")} a
+        month and lets you invite colleagues. We mailed a link to{" "}
         <span className="wrap-anywhere text-foreground">{account.email}</span>.
       </p>
       {said && (

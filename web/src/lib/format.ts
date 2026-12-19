@@ -9,8 +9,8 @@ export function usd(amount: number): string {
 
 // compact is a count of tokens at a glance: 950, 4.0k, 12k, 1.2M.
 export function compact(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1e6).toFixed(1)}M`
-  if (count >= 10_000) return `${(count / 1e3).toFixed(0)}k`
+  if (count >= 999_500) return `${(count / 1e6).toFixed(1)}M`
+  if (count >= 9_950) return `${(count / 1e3).toFixed(0)}k`
   if (count >= 1_000) return `${(count / 1e3).toFixed(1)}k`
   return String(count)
 }
@@ -77,7 +77,7 @@ export function dayFromISO(text: string | null): Date | undefined {
 // bytes is a file's size at a glance: 512 B, 12 KB, 3.4 MB.
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`
-  if (n < 1_048_576) return `${Math.round(n / 1024)} KB`
+  if (n < 1_048_576) return `${Math.min(1023, Math.round(n / 1024))} KB`
   return `${(n / 1_048_576).toFixed(1)} MB`
 }
 

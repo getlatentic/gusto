@@ -13,7 +13,7 @@ import (
 // the start of each turn; its mute, which each person sets for themselves; and its archive, which an admin sets for everybody.
 
 func (s *Server) roomSettingRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /rooms/{id}/guidelines", s.guard(s.setRoomGuidelines))
+	mux.HandleFunc("POST /rooms/{id}/guidelines", s.guard(s.unarchived(s.setRoomGuidelines)))
 	mux.HandleFunc("POST /rooms/{id}/mute", s.guard(s.muteRoom))
 	mux.HandleFunc("POST /rooms/{id}/archive", s.guard(s.archiveRoom))
 }
@@ -23,6 +23,18 @@ const roomArchivedWords = "this room is archived, so nothing can be said in it u
 
 // roomArchivedFilesWords is why no file is added to or changed in an archived room, by a person's upload, an edit or a sync.
 const roomArchivedFilesWords = "this room is archived, so its files cannot be added to or changed until an admin brings it back"
+
+// unarchived is a handler for a route that changes a room, which does not run for a room that is archived: it is kept as it was
+// until an admin brings it back.
+func (s *Server) unarchived(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if held, found := s.instances.Get(r.PathValue("id")); found && held.Room && held.Archived != 0 {
+			http.Error(w, roomArchivedWords, http.StatusConflict)
+			return
+		}
+		next(w, r)
+	}
+}
 
 // roomHome is the room's newest conversation, where a change to its settings comes back to.
 func (s *Server) roomHome(held instance.Instance) string {
