@@ -56,13 +56,21 @@ function QueuedList({
 function useFocusMessageBox(empty: boolean) {
   const inside = useRef(false)
   useEffect(() => {
-    const note = () => {
-      inside.current = !!document.activeElement?.closest?.(
-        "[data-testid='queued']"
-      )
+    const list = () =>
+      document.activeElement?.closest?.("[data-testid='queued']") != null
+    const into = () => {
+      inside.current = list()
     }
-    document.addEventListener("focusin", note)
-    return () => document.removeEventListener("focusin", note)
+    const out = (event: FocusEvent) => {
+      const to = event.relatedTarget as Element | null
+      if (!to?.closest?.("[data-testid='queued']")) inside.current = false
+    }
+    document.addEventListener("focusin", into)
+    document.addEventListener("focusout", out)
+    return () => {
+      document.removeEventListener("focusin", into)
+      document.removeEventListener("focusout", out)
+    }
   }, [])
   useEffect(() => {
     if (!empty || !inside.current) return

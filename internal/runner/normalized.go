@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 )
 
@@ -14,9 +16,13 @@ const (
 	mostNormalizedBytes = 1 << 20
 )
 
-// withNormalizedAsTheyEnd takes, as it ends, each file that is the brought one with its CRLF line endings turned to LF, where the
-// folder's attributes say text=auto. Git leaves such a file alone when its own index holds it with CRLF, so the pull's file is clean
-// to git; the runner's index does not hold it yet, so it stages the file as LF and the base's CRLF copy would show as the turn's.
+// withNormalizedAsTheyEnd takes a pulled CRLF file as the runner stages it, in the folder's text=auto attribute: git converts a
+// file to LF when it adds it, unless its own index already holds the file with CRLF, and the runner's index does not yet. What
+// the working copy says decides whose the staged LF file is.
+//   - The working copy is the brought file exactly: git calls it clean, so the base takes the end's blob.
+//   - The working copy still has CRLF lines but is not the brought file: the turn edited it, so the base takes the brought
+//     file with its CRLF turned to LF, and the turn's hunks are the lines it changed.
+//   - The working copy has no CRLF: the turn changed the line endings, which the base leaves as they were brought.
 func withNormalizedAsTheyEnd(ctx context.Context, g turnGit, base, after string) (string, error) {
 	differ, err := filesDiffering(ctx, g, base, after)
 	if err != nil || len(differ) == 0 {
@@ -26,20 +32,72 @@ func withNormalizedAsTheyEnd(ctx context.Context, g turnGit, base, after string)
 	if err != nil || len(auto) == 0 {
 		return base, err
 	}
+	root, err := os.OpenRoot(workingFolderOf(g.dir))
+	if err != nil {
+		return base, nil
+	}
+	defer root.Close()
 	var info bytes.Buffer
 	for _, entry := range auto {
-		same, err := sameButForCRLF(ctx, g, entry)
+		object, err := baseObjectFor(ctx, g, root, entry)
 		if err != nil {
 			return "", err
 		}
-		if same {
-			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, entry.newObject, entry.path)
+		if object != "" {
+			fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, object, entry.path)
 		}
 	}
 	if info.Len() == 0 {
 		return base, nil
 	}
 	return treeWith(ctx, g, base, &info, "update-index", "-z", "--index-info")
+}
+
+// baseObjectFor is the blob the base is to hold for the file, or nothing to leave it as it is.
+func baseObjectFor(ctx context.Context, g turnGit, root *os.Root, entry rawEntry) (string, error) {
+	brought, ok, err := smallBlob(ctx, g, entry.object)
+	if err != nil || !ok || !convertible(brought) {
+		return "", err
+	}
+	working, ok := workingBytes(root, entry.path)
+	if !ok {
+		return "", nil
+	}
+	switch {
+	case bytes.Equal(working, brought):
+		return entry.newObject, nil
+	case bytes.Contains(working, []byte("\r\n")):
+		return hashBlob(ctx, g, bytes.ReplaceAll(brought, []byte("\r\n"), []byte("\n")))
+	}
+	return "", nil
+}
+
+// convertible says git would turn the contents' CRLF into LF as text: some CRLF, no NUL, and no CR that is not part of one.
+func convertible(contents []byte) bool {
+	if !bytes.Contains(contents, []byte("\r\n")) || bytes.IndexByte(contents, 0) >= 0 {
+		return false
+	}
+	return bytes.Count(contents, []byte("\r")) == bytes.Count(contents, []byte("\r\n"))
+}
+
+// hashBlob writes the contents as a blob in the runner's repository and names it.
+func hashBlob(ctx context.Context, g turnGit, contents []byte) (string, error) {
+	out, err := gitOut(ctx, g.env, bytes.NewReader(contents), "hash-object", "-w", "--stdin")
+	return strings.TrimSpace(string(out)), err
+}
+
+// workingBytes is the regular file's contents in the working folder, unless it is larger than mostNormalizedBytes.
+func workingBytes(root *os.Root, path string) ([]byte, bool) {
+	if info, err := root.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() > mostNormalizedBytes {
+		return nil, false
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	contents, err := io.ReadAll(io.LimitReader(file, mostNormalizedBytes+1))
+	return contents, err == nil && len(contents) <= mostNormalizedBytes
 }
 
 // textAutoOf is each of files the end tree's attributes mark text=auto, at most mostNormalizedFiles of them.
@@ -61,19 +119,6 @@ func textAutoOf(ctx context.Context, g turnGit, after string, files map[string]r
 		}
 	}
 	return auto, nil
-}
-
-// sameButForCRLF says the end's blob is the base's with each CRLF turned to LF, both small enough to read.
-func sameButForCRLF(ctx context.Context, g turnGit, entry rawEntry) (bool, error) {
-	was, ok, err := smallBlob(ctx, g, entry.object)
-	if err != nil || !ok || !bytes.Contains(was, []byte("\r\n")) {
-		return false, err
-	}
-	now, ok, err := smallBlob(ctx, g, entry.newObject)
-	if err != nil || !ok {
-		return false, err
-	}
-	return bytes.Equal(bytes.ReplaceAll(was, []byte("\r\n"), []byte("\n")), now), nil
 }
 
 // smallBlob is the blob's bytes, unless it is larger than mostNormalizedBytes.

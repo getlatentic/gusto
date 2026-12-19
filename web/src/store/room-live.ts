@@ -211,7 +211,7 @@ export function checkEvery(told: boolean, replying: boolean): number {
 }
 
 // pagesOf is the conversation's page as it is read now, one entry for each address it is read under (the address may carry a note
-// in its query), with the settings mark each was drawn with; a page not read yet is the one tag, drawn with the opening mark.
+// in its query), with the settings mark each was drawn with (none when the page carries none, which is never told from the turns); a page not read yet is the one tag, drawn with the opening mark.
 function pagesOf(state: unknown, arg: RoomArg): { id: string; mark: string }[] {
   const base = `/app/api${arg.path}`
   const read = api.util
@@ -229,7 +229,7 @@ function pagesOf(state: unknown, arg: RoomArg): { id: string; mark: string }[] {
   if (read.length === 0) return [{ id: base, mark: arg.settings }]
   return read.map((entry) => ({
     id: entry.id,
-    mark: entry.data?.Settings?.Mark ?? arg.settings,
+    mark: entry.data?.Settings?.Mark ?? "",
   }))
 }
 
@@ -268,7 +268,7 @@ function snapshotter(
       ).unwrap()
       // The page around the turns is drawn with the settings it was read with; once it is read again it says the new ones.
       const stale = fresh.Settings
-        ? pages().filter((page) => page.mark !== fresh.Settings)
+        ? pages().filter((page) => page.mark && page.mark !== fresh.Settings)
         : []
       if (stale.length > 0)
         dispatch(
