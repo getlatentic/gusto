@@ -50,8 +50,7 @@
 37 12 internal/instance/membership.go:(*Store).Join
 40 12 internal/integration/archive.go:(*sink).file
 29 11 internal/integration/archive.go:(*sink).zip
-37 13 internal/integration/git.go:(Clone).Fetch
-41 17 internal/integration/git.go:(Clone).check
+38 13 internal/integration/git.go:(Clone).Fetch
 50 17 internal/integration/manifest.go:readManifest
 44 13 internal/integration/servers.go:(*Plugin).readServers
 16 11 internal/integration/servers.go:checkURL

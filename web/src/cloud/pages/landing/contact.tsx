@@ -65,12 +65,17 @@ function ContactForm({
   site: string
 }) {
   const [typing, setTyping] = useState(contact.Error !== "")
+  const [sent, setSent] = useState(false)
   return (
     <form
       className="grid gap-3"
       method="post"
       action="/contact"
       onInput={() => setTyping(true)}
+      onSubmit={(event) => {
+        if (sent) event.preventDefault()
+        else setSent(true)
+      }}
       data-testid="contact-form"
     >
       <Refusal>{contact.Error}</Refusal>
@@ -102,7 +107,9 @@ function ContactForm({
         data-testid="contact-note"
       />
       {site && typing && <BotCheck site={site} />}
-      <Submit data-testid="contact-send">Send</Submit>
+      <Submit aria-disabled={sent || undefined} data-testid="contact-send">
+        {sent ? "Sending…" : "Send"}
+      </Submit>
     </form>
   )
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/getlatentic/gusto/internal/team"
@@ -53,7 +54,17 @@ func (s *Server) mayUse(r *http.Request, owner string) bool {
 	if s.admin(r) {
 		return true
 	}
+	return s.isOwner(r, owner)
+}
+
+// isOwner says whether the person asking is the owner, an admin or not.
+func (s *Server) isOwner(r *http.Request, owner string) bool {
 	return owner != "" && (owner != sharedSignIn || s.soleOwner()) && strings.EqualFold(owner, s.askerName(r))
+}
+
+// yourInstances is the agents the person asking made, an admin's too: not everybody's, which ownInstances lists for an admin.
+func (s *Server) yourInstances(r *http.Request) []instance.Instance {
+	return slices.DeleteFunc(s.ownInstances(r, s.instances.List()), func(each instance.Instance) bool { return !s.isOwner(r, each.Who) })
 }
 
 // owned is the instance the path names when the person asking may use it: its owner, in its team.

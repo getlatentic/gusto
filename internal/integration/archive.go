@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -37,7 +36,7 @@ func unpack(data []byte, parent string, maxFiles int, maxBytes int64) (string, e
 	sink := &sink{root: into, maxFiles: maxFiles, maxBytes: maxBytes}
 	switch {
 	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
-		err = sink.checkedZip(data)
+		err = sink.zip(data)
 	case bytes.HasPrefix(data, []byte{0x1f, 0x8b}):
 		err = sink.tarGz(data)
 	default:
@@ -145,34 +144,43 @@ func (s *sink) folder(name string) error {
 	return os.MkdirAll(target, 0o755)
 }
 
-// mostDirectoryBytes is how much of a zip's central directory one file may take: archive/zip holds all of it before the count of
-// files can be looked at.
-const mostDirectoryBytes = 1024
+// directoryAllowance is how many bytes of a zip's central directory one allowed file may take. archive/zip holds the whole directory
+// before the files can be counted, so what it may read is bounded: from the end of the upload, where the directory is, and nowhere else.
+const directoryAllowance = 1024
 
-// directoryBytes is the size of the central directory a zip's end record declares, and false when no end record is found.
-func directoryBytes(data []byte) (uint32, bool) {
-	const endSignature, endSize = "PK\x05\x06", 22
-	tail := data[max(0, len(data)-(endSize+0xffff)):]
-	at := bytes.LastIndex(tail, []byte(endSignature))
-	if at < 0 || len(tail)-at < endSize {
-		return 0, false
-	}
-	return binary.LittleEndian.Uint32(tail[at+12:]), true
+// errTooManyFiles is what a zip's reads end with when its directory is larger than the files a plugin may hold take.
+var errTooManyFiles = errors.New("the zip's directory is too large")
+
+// boundedReads is a reader of an upload that gives up when more has been read from it than a directory of the files allowed holds.
+type boundedReads struct {
+	data   []byte
+	budget int
 }
 
-// checkedZip unpacks a zip, unless its central directory is too large for the files a plugin may hold: archive/zip holds the whole
-// directory before the files can be counted.
-func (s *sink) checkedZip(data []byte) error {
-	if size, found := directoryBytes(data); found && uint64(size) > uint64(s.maxFiles)*mostDirectoryBytes {
-		return rejected("it holds more than %d files", s.maxFiles)
+func (b *boundedReads) ReadAt(p []byte, off int64) (int, error) {
+	if b.budget -= len(p); b.budget < 0 {
+		return 0, errTooManyFiles
 	}
-	return s.zip(data)
+	return bytes.NewReader(b.data).ReadAt(p, off)
+}
+
+// openZip reads a zip's directory, unless it is larger than the files a plugin may hold take. The end records, with the longest
+// comment a zip holds, and zip64's, are read as well as the directory.
+func openZip(data []byte, maxFiles int) (*zip.Reader, error) {
+	reader, err := zip.NewReader(&boundedReads{data: data, budget: maxFiles*directoryAllowance + 1<<17}, int64(len(data)))
+	if errors.Is(err, errTooManyFiles) {
+		return nil, rejected("it holds more than %d files", maxFiles)
+	}
+	if err != nil {
+		return nil, rejected("the upload is not a zip: %v", err)
+	}
+	return reader, nil
 }
 
 func (s *sink) zip(data []byte) error {
-	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	reader, err := openZip(data, s.maxFiles)
 	if err != nil {
-		return rejected("the upload is not a zip: %v", err)
+		return err
 	}
 	for _, entry := range reader.File {
 		switch {
