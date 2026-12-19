@@ -221,7 +221,7 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, ticket Ticket, rest
 			http.Error(w, errSilent.Error(), http.StatusGatewayTimeout)
 			return
 		}
-		call.Error, call.Took = err.Error(), since(sent)
+		call.Error, call.Took = callError(err), since(sent)
 		report(r.Context(), call)
 		p.note(task, call)
 		http.Error(w, "the model did not answer", http.StatusBadGateway)

@@ -67,6 +67,8 @@ func (s *Server) protocol() []call {
 		{"POST", "/api/jobs", apitoken.Submit, "send a task directory to be run, as an organization's program does", false, s.sent(apitoken.Submit, s.accept)},
 		{"GET", "/api/spend", apitoken.Spend, "the spend report", false, s.sent(apitoken.Spend, s.spendJSON)},
 		{"GET", "/api/usage/sessions", apitoken.Spend, "the model calls added up by session, the latest first; a person's token reads that person's own", false, s.usageAccess(s.usageSessionsJSON)},
+		{"GET", "/api/usage/requests", apitoken.Spend, "every call that matches, the latest first, a page at a time; a person's token reads that person's own", false, s.usageAccess(s.usageRequestsJSON)},
+		{"GET", requestsLive, apitoken.Spend, "a word each time new calls are written, for a reader of everyone's calls", true, s.usageAccess(s.usageLive)},
 		{"GET", "/api/usage/calls", apitoken.Spend, "one session's calls, the latest first, from ?session=", false, s.usageAccess(s.usageCallsJSON)},
 		{"GET", "/api/usage/totals", apitoken.Spend, "the calls that match, added up", false, s.usageAccess(s.usageTotalsJSON)},
 		{"GET", "/api/usage/facets", apitoken.Spend, "the people, agents, agent types, providers and models that calls have", false, s.usageAccess(s.usageFacetsJSON)},

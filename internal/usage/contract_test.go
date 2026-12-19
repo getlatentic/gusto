@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -19,7 +20,8 @@ type contractCase struct {
 // TestContract holds every store to the same rules: the in-memory fake, SQLite, and Postgres when
 // GUSTO_TEST_POSTGRES_URL names a server.
 func TestContract(t *testing.T) {
-	cases := append(append(append(append(append(append(storageCases, filterCases...), listingCases...), sortCases...), exportCases...), concurrencyCases...), groupCases...)
+	cases := slices.Concat(storageCases, filterCases, listingCases, sortCases, exportCases, concurrencyCases, groupCases,
+		recentCases, aroundCases)
 	for _, b := range backends(t) {
 		t.Run(b.name, func(t *testing.T) {
 			for _, c := range cases {
@@ -91,7 +93,7 @@ var storageCases = []contractCase{
 		full := usage.Row{Task: "t", Line: 3, At: at(5), Session: "s", Person: "ada", Team: "core", Project: "web",
 			Engine: "codex", Agent: "reviewer", Provider: "openai", Credential: "key-1", Model: "gpt",
 			InputTokens: p64(0), OutputTokens: p64(7), CachedTokens: p64(2), USD: pf(0), Status: 429, TookMS: 31,
-			Refused: "daily cap", Translated: "responses"}
+			Refused: "daily cap", Translated: "responses", Error: "upstream reset"}
 		bare := usage.Row{Task: "t", Line: 4, At: at(4), Session: "s", Person: "ada", Engine: "codex", Provider: "openai", Model: "gpt"}
 		add(t, s, full, bare)
 		rows := must[[]usage.Row](t)(callsOf(s, "s", 50))
