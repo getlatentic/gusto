@@ -28,7 +28,7 @@ const roomArchivedFilesWords = "this room is archived, so its files cannot be ad
 // until an admin brings it back.
 func (s *Server) unarchived(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if held, found := s.instances.Get(r.PathValue("id")); found && held.Room && held.Archived != 0 {
+		if held, found := s.shared(r); found && held.Room && held.Archived != 0 {
 			http.Error(w, roomArchivedWords, http.StatusConflict)
 			return
 		}

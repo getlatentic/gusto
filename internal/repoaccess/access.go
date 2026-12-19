@@ -67,6 +67,10 @@ type Repo struct{ Owner, Name string }
 
 func (r Repo) String() string { return r.Owner + "/" + r.Name }
 
+// repoPart is an owner or a name that is one segment of a repository's path on the forge: it holds nothing that changes which
+// address the App is asked about.
+var repoPart = regexp.MustCompile(`^\.?[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+
 var scp = regexp.MustCompile(`^[\w.-]+@([^:/]+):([^/]+)/([^/]+?)(?:\.git)?/?$`)
 
 // Locate reads a repository address, in any of the forms git takes, and says
@@ -78,7 +82,7 @@ func (f Forge) Locate(remote string) (Repo, bool) {
 		return Repo{}, false
 	}
 	if found := scp.FindStringSubmatch(remote); found != nil {
-		return Repo{Owner: found[2], Name: found[3]}, strings.EqualFold(found[1], web.Hostname())
+		return named(found[2], found[3], strings.EqualFold(found[1], web.Hostname()))
 	}
 	parsed, err := url.Parse(remote)
 	if err != nil || parsed.Host == "" {
@@ -90,7 +94,15 @@ func (f Forge) Locate(remote string) (Repo, bool) {
 	}
 	owner, name, found := strings.Cut(strings.Trim(parsed.Path, "/"), "/")
 	name = strings.TrimSuffix(strings.TrimSuffix(name, "/"), ".git")
-	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
+	if !found {
+		return Repo{}, false
+	}
+	return named(owner, name, same)
+}
+
+// named is the repository an address names, when its owner and name are each one plain segment.
+func named(owner, name string, same bool) (Repo, bool) {
+	if !repoPart.MatchString(owner) || !repoPart.MatchString(name) {
 		return Repo{}, false
 	}
 	return Repo{Owner: owner, Name: name}, same

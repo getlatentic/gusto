@@ -218,6 +218,10 @@ func (s *Store) List() ([]*Integration, error) {
 			continue
 		}
 		held, err := s.read(entry.Name())
+		if errors.Is(err, ErrNotFound) {
+			// A folder with no record is an import that ended before it wrote one.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

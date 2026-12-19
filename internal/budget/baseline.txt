@@ -69,7 +69,6 @@
 21 13 internal/registry/address.go:(*Registry).checkAddress
 41 12 internal/registry/effective.go:(*Registry).Effective
 62 29 internal/registry/history.go:Describe
-23 11 internal/repoaccess/access.go:(Forge).Locate
 43 15 internal/retention/sweep.go:Sweep
 33 12 internal/roomlive/broker.go:(*Broker).History
 41 11 internal/roomlive/livetest/ws.go:DialWS

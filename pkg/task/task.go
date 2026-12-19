@@ -425,14 +425,22 @@ func Read(d Dir) (Spec, error) {
 	return spec, nil
 }
 
+// spendable is whether a money cap, when there is one, is a number something can be spent under.
+func spendable(cap *float64) bool {
+	return cap == nil || !(*cap < 0 || math.IsNaN(*cap) || math.IsInf(*cap, 0))
+}
+
 // mostSeconds is the longest time budget a task takes: a year, far below what a duration holds.
 const mostSeconds = 366 * 24 * 60 * 60
 
 // Check refuses a money cap nothing could spend under. A negative cap would
 // refuse every call and read, to whoever set it, like a typo that capped nothing.
 func (b Budget) Check() error {
-	if b.USD != nil && (*b.USD < 0 || math.IsNaN(*b.USD) || math.IsInf(*b.USD, 0)) {
+	if !spendable(b.USD) {
 		return fmt.Errorf("a budget of $%.4f is not a cap anything can spend under", *b.USD)
+	}
+	if !spendable(b.MonthUSD) {
+		return fmt.Errorf("a monthly allowance of $%.4f is not a cap anything can spend under", *b.MonthUSD)
 	}
 	if b.Seconds < 0 || b.Seconds > mostSeconds {
 		return fmt.Errorf("a budget of %d seconds is not a time anything can run for: it is from 0 to %d", b.Seconds, mostSeconds)
