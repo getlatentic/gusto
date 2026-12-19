@@ -64,27 +64,6 @@ const snapshot: TurnsData = {
   Settings: "s",
 }
 
-describe("review 66: a page put away and brought back", () => {
-  // pagehide lets the socket go so the page can enter the back-forward cache; when the page is restored its timers run again
-  // but the socket stays closed. A closed socket reports nothing, so the room still says live and the check runs every thirty
-  // seconds as if the socket were telling it, though nothing is.
-  it("does not say live once its socket was let go on pagehide", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify(snapshot)))
-    )
-    const store = makeStore()
-    const turns = store.dispatch(roomApi.endpoints.turns.initiate(room))
-    await turns
-    await vi.waitFor(() =>
-      expect(store.getState().rooms.r?.connection).toBe("live")
-    )
-    window.dispatchEvent(new Event("pagehide"))
-    expect(store.getState().rooms.r?.connection).not.toBe("live")
-    turns.unsubscribe()
-  })
-})
-
 describe("review 66: settings changed from this page", () => {
   // A change made on the page reads the page again, which draws the new settings, and the turns are read again with it. The
   // turns' listener keeps the settings it was opened with and only compares them in a snapshot, so the next snapshot reads the

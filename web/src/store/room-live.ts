@@ -57,13 +57,11 @@ export const roomApi = api.injectEndpoints({
           cacheEntryRemoved,
           updateCachedData,
           getCacheEntry,
+          getState,
         }
       ) {
-        const snapshot = snapshotter(
-          arg,
-          dispatch,
-          updateCachedData,
-          () => getCacheEntry().data
+        const snapshot = snapshotter(arg, dispatch, updateCachedData, () =>
+          pageSettings(getState(), arg)
         )
         try {
           await cacheDataLoaded
@@ -200,16 +198,13 @@ function keepChecking(
     void check()
     socket?.seen()
   }
-  const leave = () => socket?.pause()
   document.addEventListener("visibilitychange", back)
   window.addEventListener("online", back)
-  window.addEventListener("pagehide", leave)
   return () => {
     open = false
     window.clearInterval(every)
     document.removeEventListener("visibilitychange", back)
     window.removeEventListener("online", back)
-    window.removeEventListener("pagehide", leave)
   }
 }
 
@@ -219,13 +214,21 @@ export function checkEvery(told: boolean, replying: boolean): number {
   return replying ? 10 : 30
 }
 
+// pageSettings is the settings mark the conversation's page was last read with, or the one it was opened with while it is not read.
+function pageSettings(state: unknown, arg: RoomArg): string {
+  const page = api.endpoints.page.select(`/app/api${arg.path}`)(
+    state as Parameters<ReturnType<typeof api.endpoints.page.select>>[0]
+  ).data as { Settings?: { Mark?: string } } | undefined
+  return page?.Settings?.Mark ?? arg.settings
+}
+
 // snapshotter takes the whole conversation again. Frames that arrive while it is taken are held and put after it, since the
 // snapshot may be older than they are.
 function snapshotter(
   arg: RoomArg,
   dispatch: Dispatch,
   updateCachedData: (recipe: (draft: TurnsData) => TurnsData | void) => void,
-  turnsNow: () => TurnsData | undefined
+  drawnWith: () => string
 ) {
   let taking = false
   let stopped = false
@@ -246,9 +249,6 @@ function snapshotter(
     if (taking || stopped) return
     taking = true
     try {
-      // The turns carry the room's settings as they were when last read, whoever read them: a snapshot that says otherwise means the
-      // page around the turns is out of date, and is read once.
-      const before = turnsNow()?.Settings
       const fresh = await dispatch(
         roomApi.endpoints.turns.initiate(arg, {
           forceRefetch: true,
@@ -256,7 +256,8 @@ function snapshotter(
         })
       ).unwrap()
       // The room's settings are drawn with the page around the turns, so a change to them reads the page again.
-      if (before && fresh.Settings && fresh.Settings !== before) {
+      // The page around the turns is drawn with the settings it was read with; once it is read again it says the new ones.
+      if (fresh.Settings && fresh.Settings !== drawnWith()) {
         dispatch(api.util.invalidateTags([pageTag(arg.path)]))
       }
     } catch {

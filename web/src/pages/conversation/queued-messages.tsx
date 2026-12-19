@@ -50,36 +50,48 @@ function QueuedList({
   )
 }
 
-// useKeepFocus puts focus back where it was when a row it was in leaves the list (taken back, or sent): on the row that took its
-// place, or on the last one. Focus that had moved elsewhere is left where it is.
+// useKeepFocus puts focus back where it was when the row it was in leaves the list (taken back, or sent): on the row that took its
+// place, or on the last one. It follows which row holds focus, and lets go of it when focus goes anywhere else, so focus the person
+// moved elsewhere is not pulled back.
 function useKeepFocus(
   list: React.RefObject<HTMLOListElement | null>,
   queued: QueuedView[]
 ) {
-  const was = useRef<{ ids: string[]; at: number }>({ ids: [], at: -1 })
+  const focused = useRef<string | null>(null)
+  const was = useRef<string[]>([])
+  useEffect(() => {
+    const node = list.current
+    if (!node) return
+    const rowOf = (target: EventTarget | null) =>
+      (target as HTMLElement | null)
+        ?.closest?.("[data-queued]")
+        ?.getAttribute("data-queued") ?? null
+    const into = (event: FocusEvent) => {
+      focused.current = rowOf(event.target)
+    }
+    const out = (event: FocusEvent) => {
+      if (!node.contains(event.relatedTarget as Node | null))
+        focused.current = null
+    }
+    node.addEventListener("focusin", into)
+    node.addEventListener("focusout", out)
+    return () => {
+      node.removeEventListener("focusin", into)
+      node.removeEventListener("focusout", out)
+    }
+  }, [list])
   useEffect(() => {
     const ids = queued.map((message) => message.ID)
-    const before = was.current
-    const gone = before.ids.findIndex((id) => !ids.includes(id))
+    const held = focused.current
     const lost =
-      document.activeElement === document.body || !document.activeElement
-    if (gone >= 0 && gone === before.at && lost) {
+      !document.activeElement || document.activeElement === document.body
+    if (held && !ids.includes(held) && lost) {
       const rows = list.current?.querySelectorAll("li") ?? []
-      const target = rows[Math.min(gone, rows.length - 1)]
-      target?.querySelector<HTMLElement>("button")?.focus()
+      const at = Math.min(was.current.indexOf(held), rows.length - 1)
+      rows[at]?.querySelector<HTMLElement>("button")?.focus()
     }
-    was.current = { ids, at: before.at }
+    was.current = ids
   }, [queued, list])
-  useEffect(() => {
-    const note = (event: FocusEvent) => {
-      const row = (event.target as HTMLElement).closest("li")
-      const rows = Array.from(list.current?.querySelectorAll("li") ?? [])
-      was.current.at = row ? rows.indexOf(row) : -1
-    }
-    const node = list.current
-    node?.addEventListener("focusin", note)
-    return () => node?.removeEventListener("focusin", note)
-  }, [list])
 }
 
 function QueuedMessage({
@@ -141,6 +153,7 @@ function QueuedMessage({
   return (
     <li
       ref={row}
+      data-queued={message.ID}
       className="rounded-md border bg-sunken py-1.5 pr-1.5 pl-3 text-sm"
     >
       <form
