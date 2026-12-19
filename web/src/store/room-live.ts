@@ -59,7 +59,12 @@ export const roomApi = api.injectEndpoints({
           getCacheEntry,
         }
       ) {
-        const snapshot = snapshotter(arg, dispatch, updateCachedData)
+        const snapshot = snapshotter(
+          arg,
+          dispatch,
+          updateCachedData,
+          () => getCacheEntry().data
+        )
         try {
           await cacheDataLoaded
         } catch {
@@ -195,7 +200,7 @@ function keepChecking(
     void check()
     socket?.seen()
   }
-  const leave = () => socket?.close()
+  const leave = () => socket?.pause()
   document.addEventListener("visibilitychange", back)
   window.addEventListener("online", back)
   window.addEventListener("pagehide", leave)
@@ -219,12 +224,11 @@ export function checkEvery(told: boolean, replying: boolean): number {
 function snapshotter(
   arg: RoomArg,
   dispatch: Dispatch,
-  updateCachedData: (recipe: (draft: TurnsData) => TurnsData | void) => void
+  updateCachedData: (recipe: (draft: TurnsData) => TurnsData | void) => void,
+  turnsNow: () => TurnsData | undefined
 ) {
   let taking = false
   let stopped = false
-  // settings are the settings the page was last drawn with; a snapshot that says otherwise reads the page again, once.
-  let settings = arg.settings
   let held: LiveFrame[] = []
   const put = (frame: LiveFrame) => {
     if (stopped) return
@@ -242,6 +246,9 @@ function snapshotter(
     if (taking || stopped) return
     taking = true
     try {
+      // The turns carry the room's settings as they were when last read, whoever read them: a snapshot that says otherwise means the
+      // page around the turns is out of date, and is read once.
+      const before = turnsNow()?.Settings
       const fresh = await dispatch(
         roomApi.endpoints.turns.initiate(arg, {
           forceRefetch: true,
@@ -249,8 +256,7 @@ function snapshotter(
         })
       ).unwrap()
       // The room's settings are drawn with the page around the turns, so a change to them reads the page again.
-      if (fresh.Settings && fresh.Settings !== settings) {
-        settings = fresh.Settings
+      if (before && fresh.Settings && fresh.Settings !== before) {
         dispatch(api.util.invalidateTags([pageTag(arg.path)]))
       }
     } catch {

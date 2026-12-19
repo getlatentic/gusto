@@ -206,7 +206,7 @@ func listing(dir task.Dir) []string {
 	}
 	var names []string
 	for _, entry := range entries {
-		if entry.Type().IsRegular() {
+		if entry.Type().IsRegular() && !task.IsPart(entry.Name()) {
 			names = append(names, entry.Name())
 		}
 	}

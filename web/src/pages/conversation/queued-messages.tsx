@@ -29,8 +29,11 @@ function QueuedList({
 }) {
   // Sending one now stops the reply only while one is being written; a turn that waits for the agent is not stopped.
   const stops = useHolding(page) === ""
+  const list = useRef<HTMLOListElement>(null)
+  useKeepFocus(list, queued)
   return (
     <ol
+      ref={list}
       aria-label="Messages waiting for the reply to end"
       data-testid="queued"
       className="m-0 mx-auto mb-2 grid w-full max-w-208 list-none gap-1.5 p-0"
@@ -45,6 +48,38 @@ function QueuedList({
       ))}
     </ol>
   )
+}
+
+// useKeepFocus puts focus back where it was when a row it was in leaves the list (taken back, or sent): on the row that took its
+// place, or on the last one. Focus that had moved elsewhere is left where it is.
+function useKeepFocus(
+  list: React.RefObject<HTMLOListElement | null>,
+  queued: QueuedView[]
+) {
+  const was = useRef<{ ids: string[]; at: number }>({ ids: [], at: -1 })
+  useEffect(() => {
+    const ids = queued.map((message) => message.ID)
+    const before = was.current
+    const gone = before.ids.findIndex((id) => !ids.includes(id))
+    const lost =
+      document.activeElement === document.body || !document.activeElement
+    if (gone >= 0 && gone === before.at && lost) {
+      const rows = list.current?.querySelectorAll("li") ?? []
+      const target = rows[Math.min(gone, rows.length - 1)]
+      target?.querySelector<HTMLElement>("button")?.focus()
+    }
+    was.current = { ids, at: before.at }
+  }, [queued, list])
+  useEffect(() => {
+    const note = (event: FocusEvent) => {
+      const row = (event.target as HTMLElement).closest("li")
+      const rows = Array.from(list.current?.querySelectorAll("li") ?? [])
+      was.current.at = row ? rows.indexOf(row) : -1
+    }
+    const node = list.current
+    node?.addEventListener("focusin", note)
+    return () => node?.removeEventListener("focusin", note)
+  }, [list])
 }
 
 function QueuedMessage({

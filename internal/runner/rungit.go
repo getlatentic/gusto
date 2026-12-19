@@ -75,7 +75,7 @@ func writePatch(ctx context.Context, dir task.Dir, name string, env []string, mo
 // it unless most is negative. It is written under another name and put in place when whole, so a reader never finds it half written.
 // What a failed write left is removed.
 func writeDiffs(ctx context.Context, dir task.Dir, name string, env []string, most int64, start io.Reader, diffs ...[]string) error {
-	writing := name + ".part"
+	writing := name + task.PartSuffix
 	file, err := dir.CreateOut(writing)
 	if err != nil {
 		return err

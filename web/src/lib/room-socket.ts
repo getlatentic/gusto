@@ -235,6 +235,12 @@ export class RoomSocket {
     this.client.connect()
   }
 
+  // pause lets the connection go without letting the socket go, as a page does that is put away to be brought back: what the
+  // connection reports is still news, since nothing else keeps the room's state.
+  pause() {
+    this.client.disconnect()
+  }
+
   close() {
     this.closed = true
     this.client.disconnect()

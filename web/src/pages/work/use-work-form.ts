@@ -4,6 +4,7 @@ import { useNavigate } from "react-router"
 import { isAppPage } from "@/components/app-link"
 import { useRefreshAll } from "@/lib/api"
 import { sendForm } from "@/lib/forms"
+import { useInFlight } from "@/lib/use-in-flight"
 import { withBase } from "@/lib/base"
 
 // useWorkForm sends one of the work pages' forms without leaving the page, then goes where the server sent the person, where
@@ -13,19 +14,19 @@ export function useWorkForm() {
   const navigate = useNavigate()
   const refreshAll = useRefreshAll()
   const [failed, setFailed] = useState("")
-  const [sending, setSending] = useState(false)
+  const flight = useInFlight()
   // send gives where the server sent the person, or nothing when the form was turned away outright.
   const send = async (form: HTMLFormElement): Promise<string> => {
     let landed: string
     setFailed("")
-    setSending(true)
+    const end = flight.begin()
     try {
       landed = await sendForm(form)
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
       return ""
     } finally {
-      setSending(false)
+      end()
     }
     refreshAll()
     if (!landed) return ""
@@ -37,5 +38,5 @@ export function useWorkForm() {
     event.preventDefault()
     return send(event.currentTarget)
   }
-  return { submit, send, failed, sending }
+  return { submit, send, failed, sending: flight.busy }
 }

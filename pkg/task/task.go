@@ -259,15 +259,29 @@ func (d Dir) PublishOut(from, to string) error {
 	return root.Rename(from, to)
 }
 
-// WriteOut writes out/n afresh, as CreateOut makes it.
+// PartSuffix ends the name a file of out/ is written under until it is whole: out/n.part is put in place as out/n (PublishOut). A
+// file with this ending is the runner's own and unfinished, and is not part of the record.
+const PartSuffix = ".part"
+
+// IsPart says a name in out/ is a file still being written.
+func IsPart(name string) bool { return strings.HasSuffix(name, PartSuffix) }
+
+// WriteOut writes out/n afresh, as CreateOut makes it, and puts it in place whole, so a reader finds the old file, no file, or the
+// new one, and never one that is empty or half written.
 func (d Dir) WriteOut(n string, data []byte) error {
-	file, err := d.CreateOut(n)
+	file, err := d.CreateOut(n + PartSuffix)
 	if err != nil {
 		return err
 	}
 	_, err = file.Write(data)
 	if closed := file.Close(); err == nil {
 		err = closed
+	}
+	if err == nil {
+		err = d.PublishOut(n+PartSuffix, n)
+	}
+	if err != nil {
+		d.RemoveOut(n + PartSuffix)
 	}
 	return err
 }
