@@ -62,7 +62,7 @@ func splitAt(at string) (id, dir string) {
 // folderAgent is the agent a place names, when it is one of the person's, in a team they are in.
 func (s *Server) folderAgent(r *http.Request, id string) (instance.Instance, bool) {
 	held, found := s.instances.Get(id)
-	if !found || !s.inTeam(r, held.Team) || !s.mayUse(r, held.Who) {
+	if !found || !s.inTeam(r, held.Team) || !s.mayRead(r, held) {
 		return instance.Instance{}, false
 	}
 	return held, true

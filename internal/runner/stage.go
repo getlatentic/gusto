@@ -56,6 +56,9 @@ func loggedUnlessStopped(ctx context.Context, dir task.Dir, what string, err err
 // is left out too, and the scan notes it, so the turn still has a record. An attribute can make git refuse a file, as a
 // working-tree-encoding the file is not written in does; then the folder is staged again with no file re-encoded, and logged.
 func addFolder(ctx context.Context, dir task.Dir, env []string, nested []string, scan *folderScan) error {
+	if err := writeAttributes(dir, "* -ident\n"); err != nil {
+		return err
+	}
 	err := addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
 	for try := 0; err != nil && ctx.Err() == nil && try < mostAddTries; try++ {
 		unopened := unopenedFiles(err)
@@ -71,14 +74,20 @@ func addFolder(ctx context.Context, dir task.Dir, env []string, nested []string,
 		return err
 	}
 	slog.Warn("git refused a file of the folder; it is staged again with no file re-encoded", "task", dir.Path(), "err", err)
+	if err := writeAttributes(dir, "* -ident -working-tree-encoding\n"); err != nil {
+		return err
+	}
+	return addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
+}
+
+// writeAttributes sets the attributes of the runner's own repository, which outrank the folder's .gitattributes. Staging keeps
+// every file as the agent wrote it: ident would fold "$Id: text $" to "$Id$".
+func writeAttributes(dir task.Dir, content string) error {
 	attributes := filepath.Join(objectsOf(dir), "info", "attributes")
 	if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(attributes, []byte("* -working-tree-encoding\n"), 0o600); err != nil {
-		return err
-	}
-	return addAllBut(ctx, dir, env, nested, scan.unreadable, scan.unstageable)
+	return os.WriteFile(attributes, []byte(content), 0o600)
 }
 
 // mostAddTries is how many times staging is tried again with the files git could not open left out: git names only as many as

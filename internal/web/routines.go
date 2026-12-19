@@ -130,6 +130,10 @@ func (s *Server) startRoutine(now time.Time, held instance.Instance, routine ins
 		_ = s.instances.RoutineRan(held.ID, routine.ID, instance.Ran{At: now.Unix(), Skipped: "its conversation is gone"})
 		return
 	}
+	if held.Room && held.RoleOf(routine.Who) == "" {
+		_ = s.instances.RoutineRan(held.ID, routine.ID, instance.Ran{At: now.Unix(), Skipped: "its owner is no longer in the room"})
+		return
+	}
 	if last := s.latestTurn(thread); last.ID != "" && !last.State.Done() {
 		_ = s.instances.RoutineRan(held.ID, routine.ID, instance.Ran{At: now.Unix(), Skipped: "the last run was still answering"})
 		return
@@ -147,7 +151,7 @@ func (s *Server) startRoutine(now time.Time, held instance.Instance, routine ins
 
 // addRoutine keeps a routine on an agent: a title, what to ask, and when.
 func (s *Server) addRoutine(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}

@@ -51,13 +51,13 @@
 40 12 internal/integration/archive.go:(*sink).file
 29 11 internal/integration/archive.go:(*sink).zip
 37 13 internal/integration/git.go:(Clone).Fetch
-41 20 internal/integration/git.go:(Clone).check
+41 17 internal/integration/git.go:(Clone).check
 50 17 internal/integration/manifest.go:readManifest
 44 13 internal/integration/servers.go:(*Plugin).readServers
 16 11 internal/integration/servers.go:checkURL
 39 11 internal/integration/skills.go:(*Plugin).readSkills
 40 14 internal/integration/store.go:(*Integration).Compare
-50 13 internal/integration/store.go:(*Store).Import
+51 13 internal/integration/store.go:(*Store).Import
 33 12 internal/isolation/backends.go:virtualMachine
 16 12 internal/tasks/limits.go:(*Index).hold
 52 12 internal/tasks/queue.go:(*Queue).one

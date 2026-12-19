@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -36,7 +37,7 @@ func unpack(data []byte, parent string, maxFiles int, maxBytes int64) (string, e
 	sink := &sink{root: into, maxFiles: maxFiles, maxBytes: maxBytes}
 	switch {
 	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
-		err = sink.zip(data)
+		err = sink.checkedZip(data)
 	case bytes.HasPrefix(data, []byte{0x1f, 0x8b}):
 		err = sink.tarGz(data)
 	default:
@@ -142,6 +143,30 @@ func (s *sink) folder(name string) error {
 		return rejected("it holds more than %d files and folders", s.maxFiles)
 	}
 	return os.MkdirAll(target, 0o755)
+}
+
+// mostDirectoryBytes is how much of a zip's central directory one file may take: archive/zip holds all of it before the count of
+// files can be looked at.
+const mostDirectoryBytes = 1024
+
+// directoryBytes is the size of the central directory a zip's end record declares, and false when no end record is found.
+func directoryBytes(data []byte) (uint32, bool) {
+	const endSignature, endSize = "PK\x05\x06", 22
+	tail := data[max(0, len(data)-(endSize+0xffff)):]
+	at := bytes.LastIndex(tail, []byte(endSignature))
+	if at < 0 || len(tail)-at < endSize {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint32(tail[at+12:]), true
+}
+
+// checkedZip unpacks a zip, unless its central directory is too large for the files a plugin may hold: archive/zip holds the whole
+// directory before the files can be counted.
+func (s *sink) checkedZip(data []byte) error {
+	if size, found := directoryBytes(data); found && uint64(size) > uint64(s.maxFiles)*mostDirectoryBytes {
+		return rejected("it holds more than %d files", s.maxFiles)
+	}
+	return s.zip(data)
 }
 
 func (s *sink) zip(data []byte) error {

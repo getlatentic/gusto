@@ -67,7 +67,7 @@ type Repo struct{ Owner, Name string }
 
 func (r Repo) String() string { return r.Owner + "/" + r.Name }
 
-var scp = regexp.MustCompile(`^[\w.-]+@([^:/]+):([^/]+)/(.+?)(?:\.git)?/?$`)
+var scp = regexp.MustCompile(`^[\w.-]+@([^:/]+):([^/]+)/([^/]+?)(?:\.git)?/?$`)
 
 // Locate reads a repository address, in any of the forms git takes, and says
 // whether it is on this forge. A local path, or a repository elsewhere, is not

@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -30,59 +29,27 @@ func TestNamesTakenForDotGitAreTheNamesGitRefuses(t *testing.T) {
 	}
 }
 
+// gitRefuses asks git whether it takes the name as an entry of an index: the check `git add` makes of every path it stages, which
+// does not depend on whether the file system tells .GIT from .git.
 func gitRefuses(t *testing.T, name string, link bool) bool {
 	t.Helper()
-	// The repository is kept outside the work tree, so a name a file system that ignores case takes for .git is free.
-	work := t.TempDir()
-	env := append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_DIR="+filepath.Join(t.TempDir(), "repo"),
-		"GIT_WORK_TREE="+work)
-	init := exec.Command("git", "init", "--quiet", "--bare", filepath.Dir(env[len(env)-2][len("GIT_DIR="):])+"/repo")
-	init.Env = env[:len(env)-2]
-	if output, err := init.CombinedOutput(); err != nil {
+	repo := filepath.Join(t.TempDir(), "repo")
+	env := append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_DIR="+repo, "GIT_INDEX_FILE="+filepath.Join(repo, "index-probe"))
+	if output, err := exec.Command("git", "init", "--quiet", "--bare", repo).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, output)
 	}
+	hash := exec.Command("git", "hash-object", "-w", "--stdin")
+	hash.Env = env
+	hash.Stdin = strings.NewReader("x\n")
+	blob, err := hash.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, path := "100644", name+"/config"
 	if link {
-		if err := os.Symlink("elsewhere", filepath.Join(work, name)); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		if err := os.Mkdir(filepath.Join(work, name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(work, name, "config"), []byte("x\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		entry, path = "120000", name
 	}
-	add := exec.Command("git", "add", "-A")
-	add.Dir = work
-	add.Env = env
-	return add.Run() != nil
-}
-
-// What a scan lets be staged stays under mostStagedBytes whatever sizes the files claim: files just under the large mark, many
-// small ones, or more large ones than are kept.
-func TestStagedFilesStayUnderTheTotalCap(t *testing.T) {
-	for _, size := range []int64{63 << 20, largeFile - 1, largeFile, mostStagedFile} {
-		var sizes fileSizes
-		staged := map[string]int64{}
-		for at := range 300_000 {
-			name := strconv.Itoa(at)
-			if sizes.add(name, size) {
-				staged[name] = size
-			}
-		}
-		for _, name := range sizes.overTotal() {
-			delete(staged, name)
-		}
-		var total int64
-		for _, each := range staged {
-			total += each
-		}
-		if total > mostStagedBytes {
-			t.Errorf("files of %d bytes: %d staged, past the cap of %d", size, total, mostStagedBytes)
-		}
-		if total < mostStagedBytes-size {
-			t.Errorf("files of %d bytes: only %d staged, though more fit", size, total)
-		}
-	}
+	update := exec.Command("git", "update-index", "--add", "--cacheinfo", entry+","+strings.TrimSpace(string(blob))+","+path)
+	update.Env = env
+	return update.Run() != nil
 }

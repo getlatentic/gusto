@@ -132,9 +132,14 @@ func (s *Sessions) readSigned(r *http.Request, name string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	email, until, found := strings.Cut(string(text), "|")
+	// An address may hold a bar, so the expiry is what follows the last one.
+	at := strings.LastIndex(string(text), "|")
+	if at < 0 {
+		return "", false
+	}
+	email, until := string(text[:at]), string(text[at+1:])
 	seconds, err := strconv.ParseInt(until, 10, 64)
-	if !found || err != nil || !s.now().Before(time.Unix(seconds, 0)) {
+	if err != nil || !s.now().Before(time.Unix(seconds, 0)) {
 		return "", false
 	}
 	return email, true

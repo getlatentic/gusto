@@ -14,7 +14,7 @@ import (
 // under the names those rules take for .gitmodules. core.protectNTFS also reads a "\\" as a folder's end, so each part of a name
 // between them is held to the rules, .git included.
 func takenForDotGit(name string, link bool) bool {
-	if strings.EqualFold(name, ".git") {
+	if name == ".git" {
 		return false
 	}
 	if strings.Contains(name, `\`) {

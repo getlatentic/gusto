@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -102,11 +104,28 @@ func (c Clone) check(ctx context.Context, address string) error {
 		return fmt.Errorf("the host %s cannot be found", parsed.Hostname())
 	}
 	for _, ip := range ips {
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		if !public(ip) {
 			return fmt.Errorf("%s is on a private network, which this does not reach unless an administrator allows it", parsed.Hostname())
 		}
 	}
 	return nil
+}
+
+// notPublic is the IPv4 ranges that are neither the public internet nor private, loopback or link-local to Go: carrier-grade NAT
+// (100.64.0.0/10, where overlay networks live and Alibaba Cloud's metadata service is), benchmarking, IETF protocol assignments
+// and the reserved block.
+var notPublic = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+// public says whether an address is on the public internet.
+func public(ip net.IP) bool {
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		return false
+	}
+	address, ok := netip.AddrFromSlice(ip)
+	return ok && !slices.ContainsFunc(notPublic, func(prefix netip.Prefix) bool { return prefix.Contains(address.Unmap()) })
 }
 
 // fetch gets one commit, at depth one, with nothing of the machine's git configuration and no questions asked, and says which commit
