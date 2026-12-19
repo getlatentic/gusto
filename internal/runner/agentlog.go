@@ -20,6 +20,9 @@ type headLog struct {
 	// made, whose parents after the first are what it took in. A fetch writes FETCH_HEAD afresh, so a pull is read here too, or a
 	// second pull would hide the first.
 	movedOnto, merges []string
+	// resetOnto is each commit a reset or a checkout moved the head onto: a fetched one is brought, though the head may be moved off
+	// it again with the files kept.
+	resetOnto []string
 	// pulled is each of movedOnto a pull moved onto, which it fetched; a merge's fast-forward fetched nothing, so what it moved
 	// onto is brought only when a ref the turn began with or a fetch names it, not when the agent made it in a worktree since gone.
 	pulled []string
@@ -250,7 +253,16 @@ func (log *headLog) entry(commit, message string) {
 		// A reset to where the head is, as a stash does, moves nothing.
 	default:
 		// Any other move of the head, as a reset or a rebase onto what a fetch brought, takes the work made so far to before it.
-		log.settleMade()
+		log.noteOtherMove(commit, message)
+	}
+}
+
+// noteOtherMove notes a move of the head that is no pull, as a reset or a checkout of a commit: the work made so far is before it, and
+// the commit it moved onto is noted for the fetched ones to be told.
+func (log *headLog) noteOtherMove(commit, message string) {
+	log.settleMade()
+	if strings.HasPrefix(message, "reset: moving to ") || strings.HasPrefix(message, "checkout: moving from") {
+		log.resetOnto = append(log.resetOnto, strings.Clone(commit))
 	}
 }
 

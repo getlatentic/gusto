@@ -104,7 +104,6 @@
 24 11 internal/web/models_admin.go:priceOf
 48 16 internal/web/personal_events.go:(*Server).eventsJSON
 48 11 internal/web/personal_turns.go:(*Server).followJSON
-22 11 internal/web/rooms_crew.go:mentionSpans
 31 14 internal/web/rooms_unread.go:(*Server).unreadIn
 45 13 internal/web/sharing.go:(*Server).publishApp
 91 27 internal/web/sharing.go:(*Server).serveApp

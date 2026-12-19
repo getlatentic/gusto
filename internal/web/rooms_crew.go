@@ -85,22 +85,32 @@ func mentionSpans(text string, names []string) []span {
 	slices.SortFunc(sorted, func(a, b string) int { return len(b) - len(a) })
 	var found []span
 	for at := strings.IndexByte(text, '@'); at >= 0; {
+		resume := at + 1
 		if at == 0 || !wordy(lastRune(text[:at])) {
-			for _, name := range sorted {
-				end := at + 1 + len(name)
-				if name != "" && end <= len(text) && strings.EqualFold(text[at+1:end], name) && (end == len(text) || !wordy(firstRune(text[end:]))) {
-					found = append(found, span{at, end, name})
-					break
-				}
+			if each, ok := mentionAt(text, at, sorted); ok {
+				found = append(found, each)
+				resume = each.end
 			}
 		}
-		next := strings.IndexByte(text[at+1:], '@')
+		next := strings.IndexByte(text[resume:], '@')
 		if next < 0 {
 			break
 		}
-		at += 1 + next
+		at = resume + next
 	}
 	return found
+}
+
+// mentionAt is the mention of the longest of the names, given longest first, that the @ at starts, if any. What follows a mention
+// is searched after its end, so no two mentions overlap.
+func mentionAt(text string, at int, sorted []string) (span, bool) {
+	for _, name := range sorted {
+		end := at + 1 + len(name)
+		if name != "" && end <= len(text) && strings.EqualFold(text[at+1:end], name) && (end == len(text) || !wordy(firstRune(text[end:]))) {
+			return span{at, end, name}, true
+		}
+	}
+	return span{}, false
 }
 
 func wordy(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '@' }

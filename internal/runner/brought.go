@@ -130,6 +130,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 	fetchedHeads, firstAfter := repo.fetchedBeforeCommit(since.timed)
 	squashed := squashedIn(ctx, g, end.heads[0], fetchedHeads, firstAfter, since.picked)
 	heads := append(append(slices.Clip(end.heads), squashed...), notRebasedAway(ctx, g, end.heads[0], since)...)
+	heads = append(heads, since.resetOnto...)
 	tips, bases, err := broughtTips(ctx, env, before, heads, since)
 	if err != nil || len(tips) == 0 {
 		return err
@@ -230,6 +231,8 @@ type sinceStart struct {
 	replayed map[string]bool
 	// timed is the agent's commits with the time of each.
 	timed []madeCommit
+	// resetOnto is each fetched commit a reset or a checkout moved the head onto.
+	resetOnto []string
 }
 
 func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before Start, objects string) (sinceStart, error) {
@@ -239,6 +242,7 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before S
 	}
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made, madeBeforePull: log.madeBeforePull,
 		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked, rebased: log.rebased, replayed: log.replayed, timed: log.timed}
+	since.resetOnto = slices.DeleteFunc(slices.Clone(log.resetOnto), func(commit string) bool { return !slices.Contains(since.fetched, commit) })
 	fetchHeads := repo.fetchHeadSet()
 	for _, onto := range log.movedOnto {
 		if name, named := log.mergedFrom[onto]; named && repo.fetchedSource(name, fetchHeads) {
