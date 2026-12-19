@@ -82,7 +82,7 @@ func (s *Server) subscribe(each *conn, event centrifuge.SubscribeEvent, done cen
 	// The socket is a watcher before it is let in, so a Revalidate from here on finds it; one that ran between the check and the
 	// subscription is caught by asking again once it is subscribed.
 	s.watch(each, event.Channel)
-	if err := s.backend.Authorize(each.viewer, room); err != nil {
+	if err := s.allowed(each.viewer, room, stream); err != nil {
 		s.unsubscribed(each, event.Channel)
 		done(centrifuge.SubscribeReply{}, centrifuge.ErrorPermissionDenied)
 		return
@@ -92,14 +92,37 @@ func (s *Server) subscribe(each *conn, event centrifuge.SubscribeEvent, done cen
 		options = centrifuge.SubscribeOptions{EnablePositioning: true, EnableRecovery: true, RecoveryMode: centrifuge.RecoveryModeStream}
 	}
 	done(centrifuge.SubscribeReply{Options: options}, nil)
-	if s.backend.Authorize(each.viewer, room) != nil {
+	if s.allowed(each.viewer, room, stream) != nil {
 		each.client.Unsubscribe(event.Channel, centrifuge.Unsubscribe{Code: unsubscribeLeftRoom, Reason: "not in this room"})
+		return
+	}
+	if !stream {
+		s.joined(room)
+	}
+}
+
+// allowed asks the rule for the channel: a room's stream is for the people in the room, and its live channel for whoever may
+// open the conversation.
+func (s *Server) allowed(viewer Viewer, room string, stream bool) error {
+	if stream {
+		return s.backend.Authorize(viewer, room)
+	}
+	return s.backend.AuthorizeLive(viewer, room)
+}
+
+// joined tells whoever asked with OnJoin that somebody started following a live channel, after they were let in.
+func (s *Server) joined(room string) {
+	s.mu.Lock()
+	told := s.onJoin
+	s.mu.Unlock()
+	if told != nil {
+		told(room)
 	}
 }
 
 func (s *Server) presence(each *conn, event centrifuge.PresenceEvent, done centrifuge.PresenceCallback) {
 	room, stream, ok := channelRoom(event.Channel)
-	if !ok || stream || s.backend.Authorize(each.viewer, room) != nil {
+	if !ok || stream || s.backend.AuthorizeLive(each.viewer, room) != nil {
 		done(centrifuge.PresenceReply{}, centrifuge.ErrorPermissionDenied)
 		return
 	}
@@ -174,6 +197,33 @@ func (s *Server) snapshot() []*conn {
 	return all
 }
 
+// Watched is the rooms and conversations somebody follows the live channel of now.
+func (s *Server) Watched() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rooms []string
+	for channel := range s.channel {
+		if room, stream, ok := channelRoom(channel); ok && !stream {
+			rooms = append(rooms, room)
+		}
+	}
+	return rooms
+}
+
+// OnJoin has told called with a room's id whenever somebody starts following its live channel, so what is only published
+// when it changes can be published again for them. It must not wait.
+func (s *Server) OnJoin(told func(room string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onJoin = told
+}
+
+// Publish sends a message to everybody following a room's live channel. Nothing published is kept.
+func (s *Server) Publish(room string, data []byte) error {
+	_, err := s.node.Publish(LiveChannel(room), data)
+	return err
+}
+
 // watchers is the sockets subscribed to a channel.
 func (s *Server) watchers(channel string) []*conn {
 	s.mu.Lock()
@@ -189,8 +239,9 @@ func (s *Server) watchers(channel string) []*conn {
 // is called when who is in a room changes.
 func (s *Server) Revalidate(room string) {
 	for _, channel := range []string{StreamChannel(room), LiveChannel(room)} {
+		stream := channel == StreamChannel(room)
 		for _, each := range s.watchers(channel) {
-			if s.backend.Authorize(each.viewer, room) != nil {
+			if s.allowed(each.viewer, room, stream) != nil {
 				each.client.Unsubscribe(channel, centrifuge.Unsubscribe{Code: unsubscribeLeftRoom, Reason: "not in this room"})
 			}
 		}

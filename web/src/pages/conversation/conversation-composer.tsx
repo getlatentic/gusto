@@ -18,9 +18,9 @@ import { afterSent, refusalIn } from "@/pages/conversation/comment-send"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
-import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
+import { useHolding } from "@/pages/conversation/use-live-reply"
 import { SeenReply } from "@/pages/conversation/seen-reply"
-import { useRefreshAll } from "@/lib/api"
+import { useRefreshConversation } from "@/pages/conversation/use-refresh-conversation"
 import { withBase } from "@/lib/base"
 
 // ConversationComposer is where a person writes in a conversation. In a room, words alone go over the live socket when it is
@@ -60,7 +60,8 @@ export function ConversationComposer({
   const room = page.Instance.Room
   // While a reply is written, Send queues the message for when it ends, and Steer takes it up now.
   const replying = !room && page.Waiting
-  const refresh = useRefreshAll()
+  const refreshConversation = useRefreshConversation(page.Path)
+  const refresh = () => refreshConversation()
   // here is the conversation the box is in now, so that a send that lands after the person left it does not take them back.
   const here = useRef({ path: page.Path, mounted: true })
   useEffect(() => {
@@ -314,7 +315,7 @@ function Steer({
   page: ConversationData
   disabled: boolean
 }) {
-  const waiting = holdingNow(page, useLiveTurn(page)) !== ""
+  const waiting = useHolding(page) !== ""
   return (
     <Button
       type="submit"

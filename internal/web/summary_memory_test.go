@@ -34,7 +34,7 @@ func TestCachedSummaryHoldsNoMoreThanItCounts(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	held := int64(after.HeapAlloc) - int64(before.HeapAlloc)
-	counted := int64(sizeOf(summary))
+	counted := int64(summaryBytes(summary))
 	if len(summary.Names) != 300 || summary.Names[0] != "f0" {
 		t.Fatalf("names %d, first %q", len(summary.Names), summary.Names[0])
 	}

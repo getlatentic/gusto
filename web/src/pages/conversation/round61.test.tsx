@@ -35,6 +35,7 @@ const arg: RoomArg = {
   thread: "1",
   me: "ada@acme.com",
   stream: { Path: "/live?room=r", Seq: 3, Epoch: "e" },
+  live: { Path: "/live?room=r" },
   settings: "s",
 }
 const snapshot: TurnsData = {

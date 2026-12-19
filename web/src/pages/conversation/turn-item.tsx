@@ -1,6 +1,6 @@
 import { isPlainClick } from "@/lib/clicks"
 import { InfoIcon, UserIcon } from "lucide-react"
-import type { ReactNode } from "react"
+import { memo, type ReactNode } from "react"
 
 import { AgentMark } from "@/components/controls"
 import { ownerWords } from "@/domain/live-room"
@@ -32,7 +32,8 @@ function meta(turn: TurnView, reply: boolean): string {
 
 // TurnItem is one turn of a conversation: what was said, and the agent's reply to it; or a note or notice of a room.
 // live, when it is given, is what a reply still being written has done so far, drawn in place of the plain word that it works.
-export function TurnItem({
+// A turn is drawn again only when it, its progress or its live part changed, not whenever the list around it is.
+export const TurnItem = memo(function TurnItem({
   turn,
   progress,
   live,
@@ -64,7 +65,7 @@ export function TurnItem({
       )}
     </article>
   )
-}
+})
 
 function Notice({ turn }: { turn: TurnView }) {
   const { page, openFile } = useConversation()

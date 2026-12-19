@@ -16,6 +16,7 @@ const arg: RoomArg = {
   thread: "1",
   me: "ada@acme.com",
   stream: null,
+  live: null,
   settings: "s",
 }
 const snapshot: TurnsData = {

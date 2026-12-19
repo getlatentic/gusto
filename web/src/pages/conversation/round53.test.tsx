@@ -193,6 +193,7 @@ describe("review 53: a conversation's socket and the room's state", () => {
       thread,
       me: "ada@acme.com",
       stream,
+      live: { Path: "/live?room=r" },
       settings: "s",
     })
     vi.stubGlobal(
@@ -219,6 +220,7 @@ describe("review 53: a conversation's socket and the room's state", () => {
       each.Thread.ID = "2"
       each.Path = "/instances/r/threads/2"
       each.Stream = stream
+      each.Live = { Path: "/live?room=r" }
     })
     const wrap = ({ children }: { children: ReactNode }) => (
       <Provider store={store}>{children}</Provider>

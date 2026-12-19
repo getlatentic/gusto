@@ -8,7 +8,7 @@ import { useRefreshAll } from "@/lib/api"
 import { withBase } from "@/lib/base"
 import { sendForm } from "@/lib/forms"
 import type { ConversationData, QueuedView } from "@/pages/conversation/types"
-import { holdingNow, useLiveTurn } from "@/pages/conversation/use-live-turn"
+import { useHolding } from "@/pages/conversation/use-live-reply"
 import { SeenReply } from "@/pages/conversation/seen-reply"
 import { composing } from "@/lib/composing"
 
@@ -28,7 +28,7 @@ function QueuedList({
   queued: QueuedView[]
 }) {
   // Sending one now stops the reply only while one is being written; a turn that waits for the agent is not stopped.
-  const stops = holdingNow(page, useLiveTurn(page)) === ""
+  const stops = useHolding(page) === ""
   return (
     <ol
       aria-label="Messages waiting for the reply to end"

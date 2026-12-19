@@ -32,6 +32,7 @@ const argOf = (thread: string): RoomArg => ({
   thread,
   me: "ada@acme.com",
   stream: { Path: "/live?room=r", Seq: 3, Epoch: "e" },
+  live: { Path: "/live?room=r" },
   settings: "s",
 })
 

@@ -29,6 +29,7 @@ import { useRoomDialog } from "@/pages/conversation/room-dialog"
 import { TurnList } from "@/pages/conversation/turn-list"
 import type { ConversationData } from "@/pages/conversation/types"
 import { useRoomForm } from "@/pages/conversation/use-room-form"
+import { useReplyEnded } from "@/pages/conversation/use-live-reply"
 import { useRoomLive } from "@/pages/conversation/use-room-live"
 import { withBase } from "@/lib/base"
 
@@ -85,6 +86,7 @@ const wide = () => window.matchMedia("(min-width: 72rem)").matches
 function Conversation({ page }: { page: ConversationData }) {
   const admin = useShell().data?.Admin ?? false
   const live = useRoomLive(page)
+  useReplyEnded(page, live.turns.Turns ?? [])
   const forms = useRoomForm(page)
   const [dialog, showDialog] = useRoomDialog()
   const composer = useRef<ComposerHandle>(null)
@@ -184,7 +186,6 @@ function Conversation({ page }: { page: ConversationData }) {
           <TurnList
             page={page}
             turns={live.turns.Turns ?? []}
-            typing={live.typing}
             failed={forms.failed}
             onStarter={(said) => composer.current?.write(said)}
           />

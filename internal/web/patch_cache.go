@@ -60,7 +60,7 @@ func (c *patchCache) summary(dir task.Dir, name string) patchSummary {
 	if summary.unread {
 		return summary
 	}
-	c.keep(&cachedEntry{key: key, stamp: stamp, value: summary, bytes: perEntryBytes + len(key) + sizeOf(summary)})
+	c.keep(&cachedEntry{key: key, stamp: stamp, value: summary, bytes: perEntryBytes + len(key) + summaryBytes(summary)})
 	return summary
 }
 
@@ -107,8 +107,8 @@ func stampOf(dir task.Dir, name string) (string, bool) {
 	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano()), true
 }
 
-// sizeOf is about how many bytes a summary keeps in memory.
-func sizeOf(summary patchSummary) int {
+// summaryBytes is about how many bytes a summary keeps in memory.
+func summaryBytes(summary patchSummary) int {
 	size := 0
 	for _, names := range [][]string{summary.Names, summary.Deleted, summary.Sources} {
 		for _, name := range names {

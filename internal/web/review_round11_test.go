@@ -57,7 +57,7 @@ func TestSummingAPatchCostsLittleMoreThanItKeeps(t *testing.T) {
 	// A patch of empty files is nearly all names, and what is kept is a name, a sum and a map entry a file; a map that grows by
 	// doubling allocates about twice what it ends with. Five times the patch bounds that, where reading every section whole did not.
 	if limit := uint64(5 * b.Len()); allocated > limit {
-		t.Errorf("summing a %d-byte patch allocated %d MB, more than five times the patch (kept: about %d MB)", b.Len(), allocated>>20, sizeOf(summary)>>20)
+		t.Errorf("summing a %d-byte patch allocated %d MB, more than five times the patch (kept: about %d MB)", b.Len(), allocated>>20, summaryBytes(summary)>>20)
 	}
 }
 
