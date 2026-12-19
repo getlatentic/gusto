@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -58,6 +59,8 @@ type conversationState struct {
 	stream  *liveStream
 	version string
 	turns   []turn
+	// queued is what waits behind the running turn of a conversation with one agent.
+	queued []queuedView
 	// running is the turn that has not finished, or the first of a room's that has not.
 	running string
 }
@@ -81,10 +84,9 @@ func (s *Server) conversationOf(r *http.Request) (conversationState, bool) {
 	newest, version := s.activityOfRoom(state.held, state.thread)
 	state.version = version
 	state.turns = s.fullTurns(state.held, state.thread)
-	if len(state.turns) > 0 && !state.turns[len(state.turns)-1].State.Done() {
-		state.running = state.turns[len(state.turns)-1].ID
-	}
-	if state.held.Room {
+	if !state.held.Room {
+		state.turns, state.queued, state.running = splitQueued(state.turns, s.keeper.who(r))
+	} else {
 		// The room is written only when its newest message moved.
 		_ = s.instances.Saw(held.ID, state.thread.ID, s.askerName(r), newest)
 		state.turns = s.roomTimeline(state.held, state.thread, state.turns)
@@ -140,6 +142,7 @@ func (s *Server) conversationData(r *http.Request) (map[string]any, error) {
 		"Agent":       agentViewOf(answers),
 		"DirectAgent": directAgentOf(held),
 		"Turns":       s.turnViews(state.turns, s.sceneOf(held, thread)),
+		"Queued":      state.queued,
 		"Starters":    s.startersOf(held),
 		"Several":     len(offered) > 1,
 		"Models":      s.modelOptionsOf(offered),
@@ -151,6 +154,7 @@ func (s *Server) conversationData(r *http.Request) (map[string]any, error) {
 		"Latest":      state.running,
 		"Holding":     s.holdingOfLatest(held, state.running),
 		"Hint":        hintOf(held, answers),
+		"Live":        s.liveOf(held),
 	}
 	maps.Copy(page, s.roomParts(r, state))
 	return page, nil
@@ -295,19 +299,69 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("now") == "1" {
-		s.interrupt(r, record, who)
+		if note := s.steer(r, record, who, seenIn(r)); note != "" {
+			s.turnAway(w, r, threadPath(thread), note)
+			return
+		}
 	}
 	http.Redirect(w, r, threadPath(thread)+"#"+record.ID, http.StatusSeeOther)
 }
 
-// interrupt stops what is running in the thread of a turn just queued, for that turn to be taken up now: the agent is asked to
-// cancel, keeps what it did in its session, and the queued turn runs as soon as the stopped one has ended.
-func (s *Server) interrupt(r *http.Request, queued tasks.Record, by string) {
+// steer takes a turn just queued up now, and says what the person should know when that was not done: the turn is queued
+// either way.
+func (s *Server) steer(r *http.Request, record tasks.Record, by string, seen seenReply) string {
+	note, err := s.takeUpNow(r, record, by, seen)
+	if errors.Is(err, tasks.ErrStarted) {
+		// Nothing was running, and the queue took it at once.
+		return ""
+	}
+	if err != nil {
+		return "your message is queued, but could not be sent now: " + err.Error()
+	}
+	return note
+}
+
+// interrupt stops the reply running in the conversation of a turn just queued, for that turn to be next in the conversation:
+// the agent is asked to cancel, and keeps what it did in its session. Only the reply the person saw being written is stopped,
+// and the note says what they should know when what they saw is not what is happening now.
+func (s *Server) interrupt(r *http.Request, queued tasks.Record, by string, seen seenReply) string {
+	current, found := s.runningHere(queued)
+	switch {
+	case found && (!seen.named || current.ID == seen.id):
+		return s.stopFor(r, current, by)
+	case found && seen.id == "":
+		return "a reply started here since you looked, and was not stopped; " + nextHere
+	case found:
+		return "another reply started here since you looked, and was not stopped; " + nextHere
+	case seen.id != "":
+		return "the reply you saw is no longer being written, so nothing was stopped; " + nextHere
+	}
+	return ""
+}
+
+// nextHere is what a steered message is sure of: one agent writes one reply at a time across all its conversations, so a
+// message of another conversation can be taken before it.
+const nextHere = "your message is next in this conversation"
+
+// runningHere is the reply being written in the conversation of a turn, if one is.
+func (s *Server) runningHere(queued tasks.Record) (tasks.Record, bool) {
 	for _, record := range s.index.Unfinished(queued.Lane()) {
-		if record.ID != queued.ID && record.Thread == queued.Thread && record.State == tasks.Running && s.mayUseRecord(r, record) {
-			s.stopRecord(record, by)
+		if record.ID != queued.ID && record.Thread == queued.Thread && record.State == tasks.Running {
+			return record, true
 		}
 	}
+	return tasks.Record{}, false
+}
+
+// stopFor stops a reply for a turn taken up now, and says why when it was not stopped.
+func (s *Server) stopFor(r *http.Request, record tasks.Record, by string) string {
+	if !s.mayUseRecord(r, record) {
+		return "the reply is someone else's, so it was not stopped; " + nextHere
+	}
+	if after, _, status := s.stopRecord(record, by); status != http.StatusOK && !after.State.Done() {
+		return "the reply could not be stopped; " + nextHere
+	}
+	return ""
 }
 
 // startTurn queues what somebody said in a thread as a task and records it there. With a request id it first looks for the

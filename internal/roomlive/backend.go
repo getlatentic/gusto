@@ -56,6 +56,10 @@ type Backend interface {
 	Alive(viewer Viewer) bool
 	// Authorize says whether the person may watch and speak in the room now.
 	Authorize(viewer Viewer, room string) error
+	// AuthorizeLive says whether the person may follow the live channel of a room or of a conversation they may open: who is
+	// there, who is typing and the replies being written. It never allows more than Authorize, and allows a conversation that is
+	// not a room, which has no stream.
+	AuthorizeLive(viewer Viewer, room string) error
 	// Do carries out a command as the person, after checking again that they may.
 	Do(ctx context.Context, viewer Viewer, command Command) (Result, error)
 }

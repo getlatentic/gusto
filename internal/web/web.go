@@ -107,6 +107,8 @@ type Server struct {
 	// sockets is what keeps a room's page up to date, and announce is what turns a task's changes into its room's events.
 	sockets  *roomlive.Server
 	announce *announcer
+	// pulse tells the people following a conversation what its replies being written are doing.
+	pulse    *replyPulse
 	shutting shutting
 	health   Health
 	wrong    attempts
@@ -210,6 +212,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /instances/{id}/threads", s.guard(s.openThread))
 	mux.HandleFunc("GET /instances/{id}/threads/{thread}/live", s.guard(s.turnLive))
 	mux.HandleFunc("POST /instances/{id}/threads/{thread}/say", s.guard(s.say))
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}", s.guard(s.editQueued))
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}/now", s.guard(s.steerQueued))
+	mux.HandleFunc("POST /instances/{id}/threads/{thread}/queued/{turn}/remove", s.guard(s.removeQueued))
 	mux.HandleFunc("POST /templates/{name}", s.guard(s.startTemplate))
 	s.roomRoutes(mux)
 	if s.sockets != nil {

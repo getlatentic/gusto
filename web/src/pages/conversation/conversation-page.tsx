@@ -6,6 +6,7 @@ import { Notice, PageBar } from "@/components/page"
 import { pagePath, usePageData } from "@/lib/api"
 import { api } from "@/store/api"
 import { useShell } from "@/lib/shell"
+import { QueuedMessages } from "@/pages/conversation/queued-messages"
 import { AddDialog } from "@/pages/conversation/add-dialog"
 import {
   ConversationComposer,
@@ -27,6 +28,7 @@ import { useRoomDialog } from "@/pages/conversation/room-dialog"
 import { TurnList } from "@/pages/conversation/turn-list"
 import type { ConversationData } from "@/pages/conversation/types"
 import { useRoomForm } from "@/pages/conversation/use-room-form"
+import { useReplyEnded } from "@/pages/conversation/use-live-reply"
 import { useRoomLive } from "@/pages/conversation/use-room-live"
 import { withBase } from "@/lib/base"
 
@@ -61,6 +63,7 @@ const wide = () => window.matchMedia("(min-width: 72rem)").matches
 function Conversation({ page }: { page: ConversationData }) {
   const admin = useShell().data?.Admin ?? false
   const live = useRoomLive(page)
+  useReplyEnded(page, live.turns.Turns ?? [])
   const forms = useRoomForm(page)
   const [dialog, showDialog] = useRoomDialog()
   const composer = useRef<ComposerHandle>(null)
@@ -141,11 +144,11 @@ function Conversation({ page }: { page: ConversationData }) {
           <TurnList
             page={page}
             turns={live.turns.Turns ?? []}
-            typing={live.typing}
             failed={forms.failed}
             onStarter={(said) => composer.current?.write(said)}
           />
           <div className="px-6 pt-2 pb-3 max-nav:px-3">
+            <QueuedMessages page={page} />
             <ConversationComposer page={page} live={live} handle={composer} />
           </div>
         </section>

@@ -1,10 +1,13 @@
 import { Centrifuge, type ClientInfo, type Subscription } from "centrifuge"
 
+import type { ReplyFrame } from "@/domain/live-reply"
 import type { LiveFrame } from "@/pages/conversation/types"
 import { withBase } from "@/lib/base"
 
 // A room, live. One WebSocket carries what others say and what agents do into the page as it happens, who is here and who is
-// typing, and sends what the person says, stops and has read. It is Centrifuge's client over the server's /live.
+// typing, what each reply being written is doing, and sends what the person says, stops and has read. It is Centrifuge's client
+// over the server's /live. A conversation with one agent is not a room and has no stream: its socket follows the live channel
+// alone, for its reply being written.
 //
 // The stream is positioned: the page says where in the room's log what it shows was drawn, and the server replays what happened
 // since, in order, so nothing is lost or shown twice across a reconnect or a restart. When it cannot, onLost asks for the whole
@@ -19,7 +22,11 @@ export interface Present {
 export interface RoomEvents {
   onFrame: (frame: LiveFrame) => void
   onLost: () => void
+  // onOnline is the stream subscribed or not, which is when what the person says can go over the socket.
   onOnline: (online: boolean) => void
+  // onFollowing is the live channel subscribed or not, which is when replies being written are told without asking.
+  onFollowing: (following: boolean) => void
+  onReply: (frame: ReplyFrame) => void
   // onRemoved is the person taken out of the room, or the room gone.
   onRemoved: () => void
   onPresence: (people: Present[]) => void
@@ -30,7 +37,9 @@ export interface RoomPlace {
   room: string
   thread: string
   me: string
-  stream: { Path: string; Seq: number; Epoch: string }
+  // path is where the socket opens.
+  path: string
+  stream: { Path: string; Seq: number; Epoch: string } | null
   // versionPath is asked when the socket keeps failing, to tell a person who signed out from a network that dropped.
   versionPath: string
 }
@@ -42,6 +51,19 @@ interface Result {
 
 let counter = 0
 
+// Heard is a publication on the live channel, before it is told apart.
+interface Heard {
+  type?: string
+  who?: string
+  name?: string
+  thread?: string
+}
+
+// removedBy says an unsubscription is for good: the person is not in the room any more, or it is gone.
+function removedBy(code: number): boolean {
+  return code === 2403 || code === 103
+}
+
 // newID is a command's own id, so a command sent again after its answer was lost is done once.
 function newID(): string {
   counter += 1
@@ -51,7 +73,7 @@ function newID(): string {
 
 export class RoomSocket {
   private readonly client: Centrifuge
-  private readonly stream: Subscription
+  private readonly stream: Subscription | null
   private readonly channel: Subscription
   private readonly everyone = new Map<string, ClientInfo>()
   private failures = 0
@@ -60,24 +82,27 @@ export class RoomSocket {
   private readonly place: RoomPlace
   private readonly events: RoomEvents
   online = false
+  following = false
 
   constructor(place: RoomPlace, events: RoomEvents) {
     this.place = place
     this.events = events
     const scheme = location.protocol === "https:" ? "wss://" : "ws://"
     this.client = new Centrifuge(
-      scheme + location.host + withBase(place.stream.Path),
+      scheme + location.host + withBase(place.path),
       {
         minReconnectDelay: 500,
         maxReconnectDelay: 10_000,
         timeout: 8_000,
       }
     )
-    this.stream = this.client.newSubscription(`room:${place.room}`, {
-      positioned: true,
-      recoverable: true,
-      since: { offset: place.stream.Seq, epoch: place.stream.Epoch },
-    })
+    this.stream = place.stream
+      ? this.client.newSubscription(`room:${place.room}`, {
+          positioned: true,
+          recoverable: true,
+          since: { offset: place.stream.Seq, epoch: place.stream.Epoch },
+        })
+      : null
     this.channel = this.client.newSubscription(`live:${place.room}`, {
       joinLeave: true,
     })
@@ -89,20 +114,44 @@ export class RoomSocket {
     this.events.onOnline(online)
   }
 
+  private setFollowing(following: boolean) {
+    this.following = following
+    this.events.onFollowing(following)
+  }
+
   private listen() {
-    this.stream.on("subscribed", (ctx) => {
+    if (this.stream) this.listenToStream(this.stream)
+    this.listenToChannel()
+    this.client.on("connected", () => {
+      this.failures = 0
+    })
+    this.client.on("error", () => this.checkSignedIn())
+  }
+
+  private listenToStream(stream: Subscription) {
+    stream.on("subscribed", (ctx) => {
       this.setOnline(true)
       if (ctx.wasRecovering && !ctx.recovered) this.events.onLost()
     })
-    this.stream.on("subscribing", () => this.setOnline(false))
-    this.stream.on("unsubscribed", (ctx) => {
+    stream.on("subscribing", () => this.setOnline(false))
+    stream.on("unsubscribed", (ctx) => {
       this.setOnline(false)
-      if (ctx.code === 2403 || ctx.code === 103) this.events.onRemoved()
+      if (removedBy(ctx.code)) this.events.onRemoved()
     })
-    this.stream.on("publication", (ctx) =>
+    stream.on("publication", (ctx) =>
       this.events.onFrame(ctx.data as LiveFrame)
     )
+  }
+
+  private listenToChannel() {
+    this.channel.on("subscribing", () => this.setFollowing(false))
+    this.channel.on("unsubscribed", (ctx) => {
+      this.setFollowing(false)
+      // A room's stream says the person was taken out; a conversation that is not a room has only this to say it.
+      if (!this.stream && removedBy(ctx.code)) this.events.onRemoved()
+    })
     this.channel.on("subscribed", () => {
+      this.setFollowing(true)
       this.channel
         .presence()
         .then((result) => {
@@ -120,22 +169,19 @@ export class RoomSocket {
       this.everyone.delete(ctx.info.client)
       this.tellPresence()
     })
-    this.channel.on("publication", (ctx) => {
-      const data = ctx.data as {
-        type?: string
-        who?: string
-        name?: string
-        thread?: string
-      }
-      if (data?.type !== "typing" || !data.who || data.who === this.place.me)
-        return
-      if (data.thread && data.thread !== this.place.thread) return
-      this.events.onTyping(data.who, data.name ?? "")
-    })
-    this.client.on("connected", () => {
-      this.failures = 0
-    })
-    this.client.on("error", () => this.checkSignedIn())
+    this.channel.on("publication", (ctx) => this.hear(ctx.data as Heard))
+  }
+
+  // hear passes on what the live channel said: a reply's news, or somebody else typing in this conversation.
+  private hear(data: Heard) {
+    if (data?.type === "reply") {
+      this.events.onReply(data as ReplyFrame)
+      return
+    }
+    if (data?.type !== "typing" || !data.who || data.who === this.place.me)
+      return
+    if (data.thread && data.thread !== this.place.thread) return
+    this.events.onTyping(data.who, data.name ?? "")
   }
 
   // checkSignedIn stops trying, every third failure, when it is because the person signed out, which a failed upgrade cannot say.
@@ -178,7 +224,7 @@ export class RoomSocket {
   }
 
   start() {
-    this.stream.subscribe()
+    this.stream?.subscribe()
     this.channel.subscribe()
     this.client.connect()
   }

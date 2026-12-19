@@ -3,7 +3,7 @@ import { useNavigate } from "react-router"
 
 import { sendForm } from "@/lib/forms"
 import type { ConversationData } from "@/pages/conversation/types"
-import { useRefreshAll } from "@/lib/api"
+import { useRefreshConversation } from "@/pages/conversation/use-refresh-conversation"
 import { withBase } from "@/lib/base"
 
 // useRoomForm sends one of the room's forms without leaving the page, then shows what the server said: it moves to where the
@@ -11,7 +11,7 @@ import { withBase } from "@/lib/base"
 // A form the server turned away outright (not the person's to send) leaves its reason in failed.
 export function useRoomForm(page: ConversationData) {
   const navigate = useNavigate()
-  const refreshAll = useRefreshAll()
+  const refresh = useRefreshConversation(page.Path)
   const [failed, setFailed] = useState("")
   const send = async (form: HTMLFormElement) => {
     let landed: string
@@ -22,8 +22,8 @@ export function useRoomForm(page: ConversationData) {
       setFailed(err instanceof Error ? err.message : String(err))
       return
     }
-    // A room change can show anywhere: in the room, its turns and the side list.
-    refreshAll()
+    // A room change shows in the room, its turns and the side list.
+    refresh()
     if (landed)
       navigate(landed, { replace: landed.split("?")[0] === page.Path })
   }

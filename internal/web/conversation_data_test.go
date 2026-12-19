@@ -17,6 +17,7 @@ type conversationJSON struct {
 	Agent             agentView
 	DirectAgent       *directAgentView
 	Turns             []turnView
+	Queued            []queuedView
 	Starters          []string
 	Several           bool
 	Models            []option
@@ -27,6 +28,7 @@ type conversationJSON struct {
 	Hint              string
 	Mentions          []mentionable
 	Names             []string
+	Live              *liveChannel
 	Stream            *liveStream
 	Version           string
 	Headcount         int

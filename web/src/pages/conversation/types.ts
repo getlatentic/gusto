@@ -146,6 +146,8 @@ export interface ConversationData {
     MarkDark: string
   } | null
   Turns: TurnView[] | null
+  // Queued is what waits, in order, for the running turn to end: each can be changed, sent now, or taken back.
+  Queued: QueuedView[] | null
   Starters: string[] | null
   // Several says the model can be changed here, and Models what it can be changed to.
   Several: boolean
@@ -163,6 +165,9 @@ export interface ConversationData {
   Names: string[] | null
   // Stream is where the room's live layer is, from which point; nothing when the room is not live.
   Stream: { Path: string; Seq: number; Epoch: string } | null
+  // Live is where the conversation's socket opens, for its live channel (who is here, who is typing, what each reply being
+  // written is doing); nothing when the live layer is off. A room has it alongside its stream.
+  Live: { Path: string } | null
   Version: string
   Headcount: number
   Settings: {
@@ -199,6 +204,14 @@ export interface ConversationData {
   // AttachMost and AttachBytes are how many files a room message may carry, and how big each may be.
   AttachMost: number
   AttachBytes: number
+}
+
+export interface QueuedView {
+  ID: string
+  Said: string
+  Queued: number
+  // Mine says the person looking sent it, and so may change its words.
+  Mine: boolean
 }
 
 // TurnsData is /app/api/instances/{id}/threads/{thread}/turns: the turns as they are now, for a snapshot.
