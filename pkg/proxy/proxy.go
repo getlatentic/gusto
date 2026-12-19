@@ -158,14 +158,14 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, ticket Ticket, rest
 		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 		return
 	}
-	sent := time.Now()
-	if refusal := p.ledger.Allow(task, credential.Name, asked.model, credential.Public); refusal != nil {
-		refused := spend.RefusedCall(rest, asked.model, sent.Unix(), refusal)
-		refused.Own = credential.Public
-		report(r.Context(), refused)
-		p.refuse(w, task, refused)
+	limits := p.currentLimits()
+	hold, allowed := p.allow(w, r, ticket.Task, rest, credential, asked, limits)
+	if !allowed {
 		return
 	}
+	// The call is counted before its hold is given back, so the ledger never sees it as neither.
+	defer p.ledger.Release(hold)
+	sent := time.Now()
 	// What leaves is masked before it is translated, so that the provider sees the mask whatever shape the agent called in.
 	redactor := p.redactor.Load()
 	masked, maskedRequest := maskRequest(redactor, asked.body)
@@ -175,7 +175,6 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, ticket Ticket, rest
 		wire.Fail(w, translated.From, http.StatusBadRequest, err.Error())
 		return
 	}
-	limits := p.currentLimits()
 	body = capOutput(body, path, limits.MaxOutput)
 	to, err := url.JoinPath(credential.Address, path)
 	if err != nil {
@@ -270,6 +269,20 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, ticket Ticket, rest
 	priced := p.priced(call, meter.Usage())
 	report(r.Context(), priced)
 	p.note(task, priced)
+}
+
+// allow asks the ledger whether a call may leave, and answers the container with the cap's reason when it may not. A call
+// that may leave holds the most it can cost until it is counted.
+func (p *Proxy) allow(w http.ResponseWriter, r *http.Request, task, rest string, credential Credential, asked question, limits Limits) (*spend.Hold, bool) {
+	hold, refusal := p.ledger.Allow(r.Context(), task, asked.ask(credential, limits.MaxOutput))
+	if refusal == nil {
+		return hold, true
+	}
+	refused := spend.RefusedCall(rest, asked.model, time.Now().Unix(), refusal)
+	refused.Own = credential.Public
+	report(r.Context(), refused)
+	p.refuse(w, task, refused)
+	return nil, false
 }
 
 // priced puts the provider's count and its cost on a call. Either stays null

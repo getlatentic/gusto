@@ -13,6 +13,9 @@ type Price struct {
 	CachedInputPerMillion *float64 `json:"cachedInputPerMillion,omitempty"`
 	CacheWritePerMillion  *float64 `json:"cacheWritePerMillion,omitempty"`
 	OutputPerMillion      float64  `json:"outputPerMillion"`
+	// PictureTokens is the most input tokens one picture costs on this model, where it differs from
+	// DefaultPictureTokens. Providers count a picture in tokens of their own, so the figure is the model's.
+	PictureTokens *int64 `json:"pictureTokens,omitempty"`
 	// Peak is when the provider charges more. DeepSeek charges twice its base
 	// rate on weekday mornings, UTC, so one call costs two amounts depending
 	// on the hour it was sent.
