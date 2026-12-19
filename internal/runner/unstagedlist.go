@@ -27,7 +27,7 @@ func writeUnstaged(dir task.Dir, scan folderScan) error {
 	if err := dir.RemoveOut(UnstagedList); err != nil {
 		return err
 	}
-	left := append(append([]string{}, scan.unreadable...), scan.unstageable...)
+	left := withoutRepeats(append(append([]string{}, scan.unreadable...), scan.unstageable...))
 	if len(left) == 0 {
 		return nil
 	}

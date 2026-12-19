@@ -88,7 +88,7 @@ func writeAttributes(dir task.Dir, content string) error {
 const mostAddTries = 8
 
 // unopenedFile matches git's line for a file of the folder it could not open.
-var unopenedFile = regexp.MustCompile(`error: open\("(.+?)"\): `)
+var unopenedFile = regexp.MustCompile(`(?s)error: open\("(.+?)"\): `)
 
 // unopenedFiles is each file git says it could not open in a failed git add.
 func unopenedFiles(err error) []string {

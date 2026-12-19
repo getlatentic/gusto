@@ -144,7 +144,13 @@ function Changes({
   onDraft: (words: string) => void
   focusToggle: boolean
 }) {
-  const [target, setTarget] = useState<Target | null>(null)
+  const [opened, setTarget] = useState<Target | null>(null)
+  // The box stays under the file it quotes: when the patch is read again and that file stands elsewhere, the box goes with it, and
+  // when it is gone there is no box.
+  const placed = opened
+    ? (page.Patch?.Files ?? []).findIndex((each) => each.Name === opened.name)
+    : -1
+  const target = opened && placed >= 0 ? { ...opened, file: placed } : null
   // seen is how many landed comments this view has acted on: when one more lands, the open box closes if nothing is left of
   // what was in it. dismissed is how many were landed when the person last opened a box, which puts away "Sent".
   const [seen, setSeen] = useState(sender.landed)
