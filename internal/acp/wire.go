@@ -49,43 +49,56 @@ func newConn(in io.Writer, out io.Reader, keep func(string) error) *conn {
 	return &conn{in: in, lines: lines, keep: keep}
 }
 
-// call sends one request and reads until its answer, serving whatever the agent
-// asks of the client on the way.
+// call sends one request and reads until its answer.
 func (c *conn) call(method string, params any) (json.RawMessage, error) {
-	c.next++
-	id := c.next
-	if err := c.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+	id, err := c.request(method, params)
+	if err != nil {
 		return nil, err
 	}
+	return c.answer(method, id)
+}
+
+func (c *conn) request(method string, params any) (int, error) {
+	c.next++
+	return c.next, c.send(map[string]any{"jsonrpc": "2.0", "id": c.next, "method": method, "params": params})
+}
+
+// answer reads until the answer to request id, serving whatever the agent asks of the client on the way.
+func (c *conn) answer(method string, id int) (json.RawMessage, error) {
 	for c.lines.Scan() {
-		line := c.lines.Text()
-		var got message
-		if err := json.Unmarshal([]byte(line), &got); err != nil {
-			if err := c.kept(line); err != nil {
-				return nil, err
-			}
-			continue
+		result, done, err := c.read(c.lines.Text(), fmt.Sprint(id))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", method, err)
 		}
-		if got.Method != "" && got.ID != nil {
-			if err := c.serve(got); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if err := c.kept(line); err != nil {
-			return nil, err
-		}
-		if got.Method == "" && got.ID != nil && string(*got.ID) == fmt.Sprint(id) {
-			if got.Error != nil {
-				return nil, fmt.Errorf("%s: %w", method, got.Error)
-			}
-			return got.Result, nil
+		if done {
+			return result, nil
 		}
 	}
 	if err := c.lines.Err(); err != nil {
 		return nil, err
 	}
 	return nil, fmt.Errorf("%s: %w", method, errClosed)
+}
+
+// read takes one line from the agent: a request is served, anything else is kept, and the answer to id ends the wait.
+func (c *conn) read(line, id string) (json.RawMessage, bool, error) {
+	var got message
+	if err := json.Unmarshal([]byte(line), &got); err != nil {
+		return nil, false, c.kept(line)
+	}
+	if got.Method != "" && got.ID != nil {
+		return nil, false, c.serve(got)
+	}
+	if err := c.kept(line); err != nil {
+		return nil, false, err
+	}
+	if got.Method != "" || got.ID == nil || string(*got.ID) != id {
+		return nil, false, nil
+	}
+	if got.Error != nil {
+		return nil, true, got.Error
+	}
+	return got.Result, true, nil
 }
 
 var errClosed = errors.New("the agent stopped before it answered")
