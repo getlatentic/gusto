@@ -135,7 +135,7 @@ func (s *Server) startRoutine(now time.Time, held instance.Instance, routine ins
 		return
 	}
 	// The slot is the key, so a restart that finds the same slot due starts one turn and not two.
-	key := "routine-" + held.ID + "-" + routine.ID + "-" + strconv.FormatInt(now.Unix()/60, 10)
+	key := "routine-" + held.ID + "-" + routine.Thread + "-" + strconv.FormatInt(now.Unix()/60, 10)
 	record, _, err := s.startTurn(routine.Who, held, thread, "[routine] "+routine.Title+": "+routine.Prompt, key)
 	// With no channel to tell, there is no news to keep.
 	ran := instance.Ran{At: now.Unix(), Task: record.ID, Notified: len(s.routineNews) == 0}

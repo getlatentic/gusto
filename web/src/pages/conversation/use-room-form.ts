@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router"
 
 import { sendForm } from "@/lib/forms"
@@ -13,7 +13,11 @@ export function useRoomForm(page: ConversationData) {
   const navigate = useNavigate()
   const refresh = useRefreshConversation(page.Path)
   const [failed, setFailed] = useState("")
+  const sending = useRef(new WeakSet<HTMLFormElement>())
+  // A form that is already on its way is not sent again: pressing its button twice is one request.
   const send = async (form: HTMLFormElement) => {
+    if (sending.current.has(form)) return false
+    sending.current.add(form)
     let landed: string
     setFailed("")
     try {
@@ -21,6 +25,8 @@ export function useRoomForm(page: ConversationData) {
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
       return false
+    } finally {
+      sending.current.delete(form)
     }
     // A room change shows in the room, its turns and the side list.
     refresh()

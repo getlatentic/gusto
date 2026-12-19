@@ -46,7 +46,35 @@ type fileLinks struct {
 // drawable says whether a text is short enough, and has few enough link openings, to be drawn as Markdown in a time that does not grow
 // past what a page may take.
 func drawable(text string) bool {
-	return len(text) <= mostMarkdown && strings.Count(text, "[") <= mostBrackets
+	return len(text) <= mostMarkdown && strings.Count(text, "[") <= mostBrackets && strings.Count(text, "*")+strings.Count(text, "_") <= mostEmphasis &&
+		!nestedTooDeep(text)
+}
+
+// mostEmphasis is how many "*" and "_" a text may hold to be drawn as Markdown: the time to draw delimiters that are never closed grows
+// with the square of their number.
+const mostEmphasis = 4096
+
+// mostNesting is how many quote and list markers may open a line of a text drawn as Markdown: the time to draw a container inside a
+// container grows with the square of the depth.
+const mostNesting = 32
+
+// nestedTooDeep says whether any line opens with more than mostNesting quote, list or indent marks.
+func nestedTooDeep(text string) bool {
+	for line := range strings.SplitSeq(text, "\n") {
+		marks := 0
+		for _, r := range line {
+			if !strings.ContainsRune("-*+>\t 0123456789.)", r) {
+				break
+			}
+			if r != ' ' {
+				marks++
+			}
+		}
+		if marks > mostNesting {
+			return true
+		}
+	}
+	return false
 }
 
 // replyIn is a reply as HTML, with its links to the agent's files made to open them.
