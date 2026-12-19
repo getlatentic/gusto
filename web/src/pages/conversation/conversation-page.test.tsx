@@ -6,16 +6,6 @@ import { conversationOf, roomOf, turnOf } from "@/pages/conversation/fixture"
 import type { ConversationData } from "@/pages/conversation/types"
 import { renderPage } from "@/test/render"
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "EventSource",
-    class {
-      addEventListener() {}
-      close() {}
-    }
-  )
-})
-
 const route = "/instances/:id/threads/:thread"
 
 function draw(page: ConversationData, query = "") {
@@ -167,6 +157,7 @@ describe("a conversation with one agent", () => {
         turn: "t2",
         items: [{ kind: "said", text: "working on it" }],
         steps: 0,
+        skip: 0,
       },
     })
     const reply = await screen.findByTestId("reply")
