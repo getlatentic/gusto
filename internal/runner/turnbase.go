@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,6 +28,9 @@ type turnEnd struct {
 	// replayed is each commit a rebase made by replaying one.
 	replayed map[string]bool
 	after    string
+	// resetOnly is whether a reset or a checkout, which moves the head and may leave the files, is all that put the head where it
+	// ended: what the head holds then did not reach the folder, and a path the turn left alone is not the turn's undoing.
+	resetOnly bool
 	// start is the working folder as the turn found it, as a tree.
 	start string
 }
@@ -80,6 +84,9 @@ func withUnchangedAsTheyEnd(ctx context.Context, g turnGit, before Start, base s
 		return "", err
 	}
 	own = slices.DeleteFunc(own, func(entry rawEntry) bool { return changed[entry.path] })
+	if end.resetOnly && len(own) > 0 {
+		return "", errors.New("a reset or checkout put the head on brought work, and the folder lacks it: whether the turn took it out is not told")
+	}
 	reached, err := reachedHead(ctx, g, before.Head, end.now, own)
 	if err != nil {
 		return "", err

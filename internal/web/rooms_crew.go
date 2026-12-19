@@ -105,9 +105,8 @@ func mentionSpans(text string, names []string) []span {
 // is searched after its end, so no two mentions overlap.
 func mentionAt(text string, at int, sorted []string) (span, bool) {
 	for _, name := range sorted {
-		end := at + 1 + len(name)
-		if name != "" && end <= len(text) && strings.EqualFold(text[at+1:end], name) && (end == len(text) || !wordy(firstRune(text[end:]))) {
-			return span{at, end, name}, true
+		if end, ok := foldedPrefix(text[at+1:], name); ok && name != "" && (at+1+end == len(text) || !wordy(firstRune(text[at+1+end:]))) {
+			return span{at, at + 1 + end, name}, true
 		}
 	}
 	return span{}, false
@@ -143,4 +142,18 @@ func (s *Server) roomNames(held instance.Instance) []string {
 		names = append(names, s.personName(member.Who))
 	}
 	return names
+}
+
+// foldedPrefix is how many bytes of text spell name, letter for letter, the case of a letter not mattering: a letter and the one it
+// folds to may take different numbers of bytes, so the text is read a letter at a time and never cut inside one.
+func foldedPrefix(text, name string) (int, bool) {
+	used := 0
+	for _, want := range name {
+		got, size := utf8.DecodeRuneInString(text[used:])
+		if size == 0 || got == utf8.RuneError && size == 1 || !strings.EqualFold(string(got), string(want)) {
+			return 0, false
+		}
+		used += size
+	}
+	return used, true
 }

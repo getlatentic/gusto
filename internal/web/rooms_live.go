@@ -31,9 +31,9 @@ type replyNotes struct {
 // mostReplyNotes bounds the kept notes; at the bound they are all dropped and read again as they are asked for.
 const mostReplyNotes = 20000
 
-// mentionReach is how much of what follows an @ is kept: the longest name an agent or a person can have, in the widest letters,
-// and the character after it, which says whether the name ended there.
-const mentionReach = 4 * 34
+// mentionReach is how much of what follows an @ is kept: the longest name anybody can have, eighty letters (a demo visitor's name is
+// held to that), in the widest letters, and the character after it, which says whether the name ended there.
+const mentionReach = 4 * 81
 
 func (n *replyNotes) of(s *Server, record tasks.Record) replyNote {
 	n.guard.Lock()

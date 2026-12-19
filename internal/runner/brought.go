@@ -136,7 +136,7 @@ func ownPatch(ctx context.Context, dir task.Dir, repo agentRepo, before Start, e
 		return err
 	}
 	base, err := turnBase(ctx, g, before, turnEnd{now: end.heads[0], tips: tips, bases: bases, merges: since.merges,
-		made: since.madeBeforePull, replayed: since.replayed, after: end.after})
+		made: since.madeBeforePull, replayed: since.replayed, after: end.after, resetOnly: movedByResetOnly(end.heads[0], since)})
 	if err != nil {
 		return err
 	}
@@ -413,4 +413,10 @@ func tipsOf(brought []commit) []string {
 		}
 	}
 	return tips
+}
+
+// movedByResetOnly says whether the head ended on a commit only a reset or a checkout moved it onto: no pull, merge or fast-forward
+// checked it out.
+func movedByResetOnly(head string, since sinceStart) bool {
+	return slices.Contains(since.resetOnto, head) && !slices.Contains(since.checkedOut, head)
 }
