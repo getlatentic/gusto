@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { PlusIcon } from "lucide-react"
 
 import { Loading } from "@/components/controls"
@@ -126,8 +126,11 @@ function MakeToken({
 }) {
   const [refused, setRefused] = useState("")
   const [sending, setSending] = useState(false)
+  const inFlight = useRef(false)
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (inFlight.current) return
+    inFlight.current = true
     setSending(true)
     try {
       onMade(
@@ -139,6 +142,7 @@ function MakeToken({
     } catch (err) {
       setRefused(err instanceof Error ? err.message : String(err))
     } finally {
+      inFlight.current = false
       setSending(false)
     }
   }

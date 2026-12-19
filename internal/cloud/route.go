@@ -279,10 +279,10 @@ func (s *Server) entryToken(w http.ResponseWriter, r *http.Request, person Perso
 // cloud, whose sign-in an organization at a path shares. What they may do there is the organization's server's to decide.
 // It is "" for a request with no sign-in, which the organization's server sends to sign in.
 func (s *Server) vouch(r *http.Request, slug string) string {
-	email, ok := s.Sessions.Who(r)
-	if !ok {
+	if _, ok := s.memberships(r); !ok {
 		return ""
 	}
+	email, _ := s.Sessions.Who(r)
 	key, err := s.Controller.EntryKey(slug)
 	if err != nil {
 		slog.Error("an organization's entry key could not be read", "org", slug, "error", err)

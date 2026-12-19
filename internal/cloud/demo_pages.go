@@ -87,7 +87,7 @@ func (s *Server) startDemo(w http.ResponseWriter, r *http.Request) {
 	s.provision(r.Context(), org.Slug)
 	s.tell(r.Context(), "started", org.Slug)
 	s.noticeOfDemo(r.Context(), org.Slug)
-	s.Sessions.Issue(w, person.Email)
+	s.Sessions.IssueDemo(w, person.Email)
 	s.Sessions.Choose(w, org.Slug)
 	http.Redirect(w, r, "/demo/wait", http.StatusSeeOther)
 }
