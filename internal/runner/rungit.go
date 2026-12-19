@@ -72,9 +72,11 @@ func writePatch(ctx context.Context, dir task.Dir, name string, env []string, mo
 }
 
 // writeDiffs writes out/name afresh as start, then what the git commands given print, one after the other, at most most bytes of
-// it unless most is negative. What a failed write left is removed.
+// it unless most is negative. It is written under another name and put in place when whole, so a reader never finds it half written.
+// What a failed write left is removed.
 func writeDiffs(ctx context.Context, dir task.Dir, name string, env []string, most int64, start io.Reader, diffs ...[]string) error {
-	file, err := dir.CreateOut(name)
+	writing := name + ".part"
+	file, err := dir.CreateOut(writing)
 	if err != nil {
 		return err
 	}
@@ -83,27 +85,36 @@ func writeDiffs(ctx context.Context, dir task.Dir, name string, env []string, mo
 	if most >= 0 {
 		out = capped
 	}
-	if start != nil {
-		_, err = io.Copy(out, start)
-	}
-	for _, args := range diffs {
-		if err != nil {
-			break
-		}
-		if err = gitTo(ctx, out, env, nil, args...); err != nil {
-			break
-		}
-	}
+	err = printDiffs(ctx, out, env, start, diffs)
 	if capped.over {
 		err = errTooLarge
 	}
 	if closed := file.Close(); err == nil {
 		err = closed
 	}
+	if err == nil {
+		err = dir.PublishOut(writing, name)
+	}
 	if err != nil {
+		dir.RemoveOut(writing)
 		dir.RemoveOut(name)
 	}
 	return err
+}
+
+// printDiffs writes start, then what the git commands given print, one after the other, stopping at the first that fails.
+func printDiffs(ctx context.Context, out io.Writer, env []string, start io.Reader, diffs [][]string) error {
+	if start != nil {
+		if _, err := io.Copy(out, start); err != nil {
+			return err
+		}
+	}
+	for _, args := range diffs {
+		if err := gitTo(ctx, out, env, nil, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // cappedWriter writes at most left bytes. Past that it fails, and says it went over, or, quiet, drops the rest.

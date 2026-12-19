@@ -223,6 +223,8 @@ function snapshotter(
 ) {
   let taking = false
   let stopped = false
+  // settings are the settings the page was last drawn with; a snapshot that says otherwise reads the page again, once.
+  let settings = arg.settings
   let held: LiveFrame[] = []
   const put = (frame: LiveFrame) => {
     if (stopped) return
@@ -247,7 +249,8 @@ function snapshotter(
         })
       ).unwrap()
       // The room's settings are drawn with the page around the turns, so a change to them reads the page again.
-      if (fresh.Settings && fresh.Settings !== arg.settings) {
+      if (fresh.Settings && fresh.Settings !== settings) {
+        settings = fresh.Settings
         dispatch(api.util.invalidateTags([pageTag(arg.path)]))
       }
     } catch {

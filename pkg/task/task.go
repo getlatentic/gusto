@@ -245,6 +245,20 @@ func (d Dir) CreateOut(n string) (*os.File, error) {
 	return nil, fmt.Errorf("%s keeps being made again", d.OutFile(n))
 }
 
+// PublishOut puts out/from in place as out/to, whole and at once, so a reader finds the old file, no file, or the new one, and never
+// one that is still being written. Whatever is at out/to is replaced, and nothing is followed.
+func (d Dir) PublishOut(from, to string) error {
+	root, err := d.writableOutRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := removeAll(root, to); err != nil {
+		return err
+	}
+	return root.Rename(from, to)
+}
+
 // WriteOut writes out/n afresh, as CreateOut makes it.
 func (d Dir) WriteOut(n string, data []byte) error {
 	file, err := d.CreateOut(n)

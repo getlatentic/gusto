@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useLocation, useNavigate } from "react-router"
 import { CornerDownRightIcon, PencilIcon, XIcon } from "lucide-react"
 
@@ -64,6 +64,16 @@ function QueuedMessage({
   const { search } = useLocation()
   const refresh = useRefreshAll()
   const path = `${page.Path}/queued/${encodeURIComponent(message.ID)}`
+  // Closing the field takes away what had focus, so focus goes back to the button that opened it.
+  const row = useRef<HTMLLIElement>(null)
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (wasEditing.current && !editing)
+      row.current
+        ?.querySelector<HTMLButtonElement>('[aria-label="Change"]')
+        ?.focus()
+    wasEditing.current = editing
+  }, [editing])
   const cancel = () => {
     setText(message.Said)
     setEditing(false)
@@ -94,7 +104,10 @@ function QueuedMessage({
     }
   }
   return (
-    <li className="rounded-md border bg-sunken py-1.5 pr-1.5 pl-3 text-sm">
+    <li
+      ref={row}
+      className="rounded-md border bg-sunken py-1.5 pr-1.5 pl-3 text-sm"
+    >
       <form
         method="post"
         action={withBase(path)}
