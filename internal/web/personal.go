@@ -184,7 +184,16 @@ func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&asked)
-	thread, err := s.instances.NewThread(held.ID, strings.TrimSpace(asked.Title))
+	title := strings.TrimSpace(asked.Title)
+	if !within(title, mostTitle) {
+		answerJSON(w, http.StatusBadRequest, map[string]string{"error": "a title is at most 120 characters"})
+		return
+	}
+	thread, err := s.instances.NewThread(held.ID, title)
+	if errors.Is(err, instance.ErrFull) {
+		answerJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		answerJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

@@ -29,6 +29,11 @@ async function saveText(
     body,
   })
   if (answer.ok) return ""
+  // A session that ended answers 401. Loading the page again takes the person to sign in, and back to this page after.
+  if (answer.status === 401) {
+    window.location.reload()
+    return "you were signed out"
+  }
   const said = (await answer.json().catch(() => ({}))) as { error?: string }
   return said.error || "it was not saved"
 }

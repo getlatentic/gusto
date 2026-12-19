@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -136,11 +137,14 @@ func (s *Server) beginInstance(r *http.Request, wanted instance.Instance) (start
 	return started, "", ""
 }
 
-// askedWell is why the title or the repository an agent was asked for is not one to start with, and which page to send the person
+// askedWell is why the title, the repository or the count of agents asked for is not one to start with, and which page to send the person
 // back to, or nothing.
 func (s *Server) askedWell(wanted instance.Instance) (back, why string) {
 	if !within(wanted.Title, mostTitle) {
 		return "/", "a title is at most 120 characters"
+	}
+	if wanted.Who != "" && s.instances.StartedBy(wanted.Who) >= mostAgentsStarted {
+		return "/", fmt.Sprintf("a person starts at most %d agents", mostAgentsStarted)
 	}
 	if wanted.Repo != "" {
 		if err := repoaccess.Acceptable(wanted.Repo, s.localRepos); err != nil {

@@ -47,6 +47,17 @@ func (s *Store) NewThread(id, title string) (Thread, error) { return s.NewThread
 // mostThreads is how many conversations one instance keeps. Each is a file, read whole to number the next one.
 const mostThreads = 500
 
+// ErrFull is that an agent already keeps the most conversations or routines it may.
+var ErrFull = errors.New("an agent keeps no more")
+
+// roomForThread is an error when the instance keeps the most conversations it may. The caller holds the guard.
+func (s *Store) roomForThread(id string) error {
+	if len(s.threads[id]) >= mostThreads {
+		return fmt.Errorf("%w: at most %d conversations", ErrFull, mostThreads)
+	}
+	return nil
+}
+
 // NewThreadIn opens a conversation that works in a folder of the instance's folder.
 func (s *Store) NewThreadIn(id, title, dir string) (Thread, error) {
 	s.guard.Lock()
@@ -54,8 +65,8 @@ func (s *Store) NewThreadIn(id, title, dir string) (Thread, error) {
 	if _, found := s.held[id]; !found {
 		return Thread{}, fmt.Errorf("no instance called %s", id)
 	}
-	if len(s.threads[id]) >= mostThreads {
-		return Thread{}, fmt.Errorf("an agent keeps at most %d conversations", mostThreads)
+	if err := s.roomForThread(id); err != nil {
+		return Thread{}, err
 	}
 	return s.openIn(id, title, dir)
 }

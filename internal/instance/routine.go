@@ -143,7 +143,10 @@ func (s *Store) AddRoutine(id string, routine Routine) (Routine, error) {
 		return Routine{}, err
 	}
 	if len(routines) >= mostRoutines {
-		return Routine{}, fmt.Errorf("an agent keeps at most %d routines", mostRoutines)
+		return Routine{}, fmt.Errorf("%w: at most %d routines", ErrFull, mostRoutines)
+	}
+	if err := s.roomForThread(id); err != nil {
+		return Routine{}, err
 	}
 	thread, err := s.open(id, routine.Title)
 	if err != nil {
