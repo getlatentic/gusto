@@ -35,6 +35,10 @@ func (s *Server) usageFailed(w http.ResponseWriter, err error) {
 		http.Error(w, "no such session", http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, usage.ErrBadCursor) {
+		http.Error(w, "that page of the list is not one this server gave", http.StatusBadRequest)
+		return
+	}
 	http.Error(w, "the usage could not be read: "+err.Error(), http.StatusInternalServerError)
 }
 

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -167,7 +166,8 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) finishConnecting(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if why := query.Get("error"); why != "" {
-		s.turnAway(w, r, connectionsPath, "The app did not sign you in: "+cmp.Or(query.Get("error_description"), why))
+		// What the app says comes in the address, so it is not put in the product's voice.
+		s.turnAway(w, r, connectionsPath, "The app did not sign you in.")
 		return
 	}
 	id, space, err := s.connectors.Finish(r.Context(), s.keeper.who(r), query.Get("state"), query.Get("code"))
