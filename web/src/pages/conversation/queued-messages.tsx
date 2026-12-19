@@ -16,6 +16,7 @@ import { composing } from "@/lib/composing"
 // reply, as Steer does), or taken back.
 export function QueuedMessages({ page }: { page: ConversationData }) {
   const queued = page.Queued ?? []
+  useFocusMessageBox(queued.length === 0)
   if (queued.length === 0) return null
   return <QueuedList page={page} queued={queued} />
 }
@@ -48,6 +49,31 @@ function QueuedList({
       ))}
     </ol>
   )
+}
+
+// useFocusMessageBox gives focus to the message box when the list of waiting messages empties while focus was in it, since the
+// list is gone and nothing else holds focus. Focus that was elsewhere stays there.
+function useFocusMessageBox(empty: boolean) {
+  const inside = useRef(false)
+  useEffect(() => {
+    const note = () => {
+      inside.current = !!document.activeElement?.closest?.(
+        "[data-testid='queued']"
+      )
+    }
+    document.addEventListener("focusin", note)
+    return () => document.removeEventListener("focusin", note)
+  }, [])
+  useEffect(() => {
+    if (!empty || !inside.current) return
+    inside.current = false
+    const lost =
+      !document.activeElement || document.activeElement === document.body
+    if (lost)
+      document
+        .querySelector<HTMLElement>("[data-testid='message-box']")
+        ?.focus()
+  }, [empty])
 }
 
 // useKeepFocus puts focus back where it was when the row it was in leaves the list (taken back, or sent): on the row that took its

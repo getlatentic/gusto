@@ -52,6 +52,9 @@ func turnBase(ctx context.Context, g turnGit, before Start, end turnEnd) (string
 	if merged, err = withFilteredAsTheyEnd(ctx, g, merged, end.after); err != nil {
 		return "", err
 	}
+	if merged, err = withNormalizedAsTheyEnd(ctx, g, merged, end.after); err != nil {
+		return "", err
+	}
 	if merged, err = withUnchangedAsTheyEnd(ctx, g, before, merged, end); err != nil {
 		return "", err
 	}

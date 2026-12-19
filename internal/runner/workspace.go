@@ -41,7 +41,9 @@ func Fill(spec task.Spec, dir task.Dir) error {
 	if err != nil {
 		return err
 	}
-	if err := forge.Clone(context.Background(), spec.Repo, dir.Path(), "workspace"); err != nil {
+	ctx, stop := context.WithTimeout(context.Background(), CloneDeadline)
+	defer stop()
+	if err := forge.Clone(ctx, spec.Repo, dir.Path(), "workspace"); err != nil {
 		// A repository the App does not reach is a refusal, said in the
 		// record like any other, and not a run that failed somewhere.
 		if errors.As(err, &repoaccess.NotInstalledError{}) {
@@ -54,6 +56,10 @@ func Fill(spec task.Spec, dir task.Dir) error {
 	}
 	return git(dir.WorkingFolder(), "checkout", "--quiet", spec.Ref)
 }
+
+// CloneDeadline bounds the whole clone of a task's repository, whatever the transport: a remote can hold a connection open
+// before it has said anything, which no transfer speed limit sees.
+var CloneDeadline = 30 * time.Minute
 
 // Snapshot is the working folder as a git tree, before the agent touches it, with the commit its own repository is on. A
 // turn in a conversation works in a folder earlier turns already changed, and what this turn changed is the difference from
