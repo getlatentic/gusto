@@ -139,6 +139,10 @@ func (b *fakeBackend) Authorize(viewer Viewer, room string) error {
 	return nil
 }
 
+func (b *fakeBackend) AuthorizeLive(viewer Viewer, room string) error {
+	return b.Authorize(viewer, room)
+}
+
 // Do says a message makes a turn, the way the page does: it is carried out once per command id by the live layer's dedupe,
 // and here it also checks the person again, as the real backend does.
 func (b *fakeBackend) Do(_ context.Context, viewer Viewer, command Command) (Result, error) {

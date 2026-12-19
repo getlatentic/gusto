@@ -76,6 +76,8 @@ type Server struct {
 	mu      sync.Mutex
 	conns   map[string]*conn
 	channel map[string]map[string]*conn
+	// onJoin is told of each socket let into a live channel.
+	onJoin func(room string)
 	// inflight is the commands being carried out, which shutdown waits for.
 	inflight int
 	// idle is closed once, when shutdown has begun and the last socket has gone and the last command has finished.
@@ -153,8 +155,8 @@ func logToSlog(entry centrifuge.LogEntry) {
 	slog.Log(context.Background(), level, "live: "+entry.Message, attrs...)
 }
 
-// Handler is the socket endpoint. It authenticates the person and, when the request names a room, authorizes them for it,
-// both before the connection is upgraded.
+// Handler is the socket endpoint. It authenticates the person and, when the request names a room or a conversation, checks
+// they may follow it, both before the connection is upgraded. Each channel is checked again when it is subscribed.
 func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serve) }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +171,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if room := r.URL.Query().Get("room"); room != "" {
-		if err := s.backend.Authorize(viewer, room); err != nil {
+		if err := s.backend.AuthorizeLive(viewer, room); err != nil {
 			http.Error(w, err.Error(), statusOf(err))
 			return
 		}
