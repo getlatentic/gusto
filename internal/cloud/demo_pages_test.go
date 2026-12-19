@@ -121,7 +121,7 @@ func TestADemoIsExtendedOnceFromThePage(t *testing.T) {
 		if !strings.Contains(header.Get("Location"), "notice=") {
 			t.Errorf("a second extension is said to be refused: %v", header)
 		}
-		if _, page := b.get("/demo/wait?notice=This+demo+cannot+be+extended+any+more."); shown(t, page).Extendable || shown(t, page).Notice != "This demo cannot be extended any more." {
+		if _, page := b.get("/demo/wait?notice=no-extension"); shown(t, page).Extendable || shown(t, page).Notice != "This demo cannot be extended any more." {
 			t.Errorf("an extended demo is not offered another: %+v", shown(t, page))
 		}
 	})
@@ -155,7 +155,7 @@ func TestWhenADemosTimeIsUpItsServerComputersAndOrganizationAreRemovedAndTheAddr
 			t.Errorf("the server was not stopped and forgotten: %q %q", address, state)
 		}
 		status, body, _ := b.at(slug+".cloud.test", "GET", "/", nil)
-		if got := shown(t, body); status != http.StatusGone || got.Page != "demo-end" || !got.Ended || got.Ending || got.Book != "https://cal.example/gusto" || got.Name != "Ada" {
+		if got := shown(t, body); status != http.StatusGone || got.Page != "demo-end" || !got.Ended || got.Ending || got.Book != "https://cal.example/gusto" || got.Name != "" {
 			t.Errorf("%d %+v", status, got)
 		}
 		// A page still open on the demo asks how long is left, and is told it has ended, so it goes to the page above.

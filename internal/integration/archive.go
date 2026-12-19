@@ -180,7 +180,7 @@ func (s *sink) tarGz(data []byte) error {
 		return rejected("the upload is not gzip: %v", err)
 	}
 	defer zipped.Close()
-	archive := tar.NewReader(zipped)
+	archive := tar.NewReader(&inflated{from: zipped, left: s.maxBytes + int64(s.maxFiles)*tarOverhead})
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -202,6 +202,28 @@ func (s *sink) tarGz(data []byte) error {
 			return err
 		}
 	}
+}
+
+// tarOverhead is what a tar entry may take beyond its contents: its header, its padding and its extended headers.
+const tarOverhead = 4096
+
+// inflated reads at most left bytes of what a gzip stream unpacks to, so the bytes of an archive that are not files, which are never
+// counted as written, still end at a limit.
+type inflated struct {
+	from io.Reader
+	left int64
+}
+
+func (i *inflated) Read(p []byte) (int, error) {
+	if i.left <= 0 {
+		return 0, rejected("it unpacks to more than the plugin may hold")
+	}
+	if int64(len(p)) > i.left {
+		p = p[:i.left]
+	}
+	n, err := i.from.Read(p)
+	i.left -= int64(n)
+	return n, err
 }
 
 func kind(flag byte) string {

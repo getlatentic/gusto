@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,10 @@ const (
 	mostNormalizedFiles = 256
 	mostNormalizedBytes = 1 << 20
 )
+
+// errTooManyLineEndings says more files than mostNormalizedFiles have CRLF lines to be compared, so which are the pull's cannot be
+// told, and the turn is given no turn.patch, as for any change the runner cannot tell apart.
+var errTooManyLineEndings = errors.New("more files with CRLF line endings than the runner compares")
 
 // withNormalizedAsTheyEnd takes a pulled CRLF file as the runner stages it. Git converts a file's CRLF to LF when it adds it, under
 // a text=auto attribute or core.autocrlf, unless its own index already holds the file with CRLF; the runner's index does not yet,
@@ -60,7 +65,7 @@ func normalizedEntries(ctx context.Context, g turnGit, root *os.Root, differ map
 			continue
 		}
 		if left--; left < 0 {
-			break
+			return info, errTooManyLineEndings
 		}
 		object, err := baseObjectFor(ctx, g, entry, working)
 		if err != nil {
