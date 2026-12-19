@@ -105,6 +105,8 @@ export function Footer() {
     [`${docs}/QUICKSTART.md`, "Quickstart"],
     [`${docs}/REFERENCE.md`, "Reference"],
     [`${repository}/issues`, "Help"],
+    ["/privacy", "Privacy"],
+    ["/terms", "Terms"],
   ]
   return (
     <footer className="bg-canvas text-quiet py-8 text-sm">

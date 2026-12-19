@@ -49,6 +49,8 @@ export type CloudPageName =
   | "demo-stop"
   | "demo-end"
   | "org"
+  | "privacy"
+  | "terms"
 
 export interface CloudPage {
   Page: CloudPageName

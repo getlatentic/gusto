@@ -36,6 +36,10 @@ const demoForm = lazy(() =>
     default: m.DemoFormPage,
   }))
 )
+const legal = (name: "PrivacyPage" | "TermsPage") =>
+  lazy(() =>
+    import("@/cloud/pages/legal-pages").then((m) => ({ default: m[name] }))
+  )
 const org = lazy(() =>
   import("@/cloud/pages/org/org-page").then((m) => ({ default: m.OrgPage }))
 )
@@ -56,6 +60,8 @@ export const pages: Record<CloudPageName, PageComponent> = {
   "demo-stop": demo("DemoStopPage"),
   "demo-end": demo("DemoEndPage"),
   org,
+  privacy: legal("PrivacyPage"),
+  terms: legal("TermsPage"),
 }
 
 const OperatorPage = lazy(() =>
