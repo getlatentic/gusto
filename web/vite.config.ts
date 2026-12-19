@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 import { configDefaults } from "vitest/config"
+import { precompress } from "./build/precompress.ts"
 
 // The gusto server serves this app: it builds into the Go package that embeds it, under /app/, and the server fills the
 // <!--gusto-head--> mark with its own tokens, faces and theme script. `npm run dev` runs against a gusto server on :8700,
@@ -32,7 +33,7 @@ export default defineConfig({
     renderBuiltUrl: (filename, { hostType }) =>
       hostType === "html" ? `/app/${filename}` : { relative: true },
   },
-  plugins: [react(), tailwindcss(), gustoHeadInDev()],
+  plugins: [react(), tailwindcss(), gustoHeadInDev(), precompress()],
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),

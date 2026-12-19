@@ -18,6 +18,17 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
     client_max_body_size 50m;
 
+    # Text goes out gzipped. The server packs its own files and its JSON, with brotli where the browser reads it, and nginx leaves
+    # an answer that says its encoding as it is; this covers the pages and anything else that arrives plain. Every answer here is
+    # proxied, so gzip_proxied must allow it, and a stream (text/event-stream) is not a type named, so it is never held back.
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/css text/plain text/csv text/javascript application/javascript application/json application/problem+json
+               application/manifest+json image/svg+xml;
+
     # Media are files, served here with ranges so a video seeks, and never by the front door.
     location /media/ {
         alias {{ cloud_media }}/;

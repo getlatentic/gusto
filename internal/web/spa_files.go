@@ -79,14 +79,15 @@ func SharedHead() string {
 		`<script src="` + asset("/static/look.js") + `"></script>`
 }
 
-// AppAssets serves the app's built files under /app/assets/. A built file's name carries a hash of what is in it, so a browser
-// keeps it until a new build names another.
+// AppAssets serves the app's built files under /app/assets/, each in the brotli or gzip copy the build wrote beside it when the
+// client reads one (precompressed.go). A built file's name carries a hash of what is in it, so a browser keeps it until a new
+// build names another.
 func AppAssets() http.Handler {
 	assets, err := fs.Sub(spaFiles, "spa/dist/assets")
 	if err != nil {
 		panic(err)
 	}
-	files := http.StripPrefix("/app/assets/", http.FileServerFS(assets))
+	files := http.StripPrefix("/app/assets/", precompressed(assets, http.FileServerFS(assets)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		files.ServeHTTP(w, r)
