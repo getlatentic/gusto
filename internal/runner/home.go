@@ -72,17 +72,29 @@ func unlinkWithin(folder, path string) error {
 		return nil
 	}
 	at := folder
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+	parts := strings.Split(relative, string(filepath.Separator))
+	for i, part := range parts {
 		at = filepath.Join(at, part)
 		info, err := os.Lstat(at)
 		if err != nil {
 			return nil
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		// A file where a folder is to be is in the way as much as a link is.
+		if info.Mode()&os.ModeSymlink != 0 || (i < len(parts)-1 && !info.IsDir()) {
 			return os.Remove(at)
 		}
 	}
 	return nil
+}
+
+// makeFolder makes a folder where the agent may have left a file.
+func makeFolder(target string) error {
+	if info, err := os.Lstat(target); err == nil && !info.IsDir() {
+		if err := os.Remove(target); err != nil {
+			return err
+		}
+	}
+	return os.MkdirAll(target, 0o755)
 }
 
 // copyOver copies the files under from to the same places under to, replacing what is there, and leaves what only to has. A
@@ -104,7 +116,7 @@ func copyOver(from, to, within string) error {
 			return err
 		}
 		if entry.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return makeFolder(target)
 		}
 		text, err := os.ReadFile(path)
 		if err != nil {

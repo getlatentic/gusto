@@ -40,6 +40,7 @@ func askWith(spec task.Spec, command *exec.Cmd) (record.Verdict, []byte, error) 
 	output := &headWriter{most: mostCheckOutput}
 	command.Stdout, command.Stderr, command.WaitDelay = output, output, pipeGrace
 	_ = command.Run()
+	endGroup(command)
 	// A process the check left running does not make it fail, nor keep it from ending: its code is its answer.
 	code := command.ProcessState.ExitCode()
 	return record.Verdict{Command: spec.Check, Code: code, Passed: code == 0}, output.kept(), nil

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getlatentic/gusto/internal/acp"
+	rawlines "github.com/getlatentic/gusto/internal/lines"
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
@@ -84,34 +85,35 @@ func converse(ctx context.Context, command *exec.Cmd, cwd string, spec task.Spec
 }
 
 // started starts the harness with its standard input, output and errors piped to the runner.
-func started(command *exec.Cmd) (in io.WriteCloser, out io.ReadCloser, errs harnessErrors, err error) {
+func started(command *exec.Cmd) (in io.WriteCloser, out io.Reader, errs harnessPipes, err error) {
 	if in, err = command.StdinPipe(); err != nil {
-		return nil, nil, harnessErrors{}, err
+		return nil, nil, harnessPipes{}, err
 	}
-	if out, err = command.StdoutPipe(); err != nil {
-		return nil, nil, harnessErrors{}, err
-	}
+	outRead, outWrite := io.Pipe()
 	errs.read, errs.write = io.Pipe()
-	command.Stderr, command.WaitDelay = errs.write, pipeGrace
-	return in, out, errs, command.Start()
+	errs.out = outWrite
+	command.Stdout, command.Stderr, command.WaitDelay = outWrite, errs.write, pipeGrace
+	return in, outRead, errs, command.Start()
 }
 
-// harnessErrors is where the harness's stderr is read: the harness writes it through the pipe, so a process it left running with
-// the error stream open does not keep the turn from ending.
-type harnessErrors struct {
+// harnessPipes is where the harness's stderr is read and the ends its output is written to: the harness writes through pipes the
+// runner holds, so a process it left running with an output open does not keep the turn from ending, and what the runner has not
+// yet read is not lost when the harness ends.
+type harnessPipes struct {
 	read  *io.PipeReader
 	write *io.PipeWriter
+	out   *io.PipeWriter
 }
 
 // keepErrors records the harness's stderr until it closes, then waits for the
 // process, so the record is never written from two places at once.
-func keepErrors(errs harnessErrors, record *Recorder, command *exec.Cmd) error {
+func keepErrors(errs harnessPipes, record *Recorder, command *exec.Cmd) error {
 	failed := make(chan error, 1)
 	go func() {
 		reader := bufio.NewReaderSize(errs.read, 64*1024)
 		var failure error
 		for {
-			text, err := readLine(reader, mostLine)
+			text, err := rawlines.Read(reader, mostLine)
 			if err != nil {
 				break
 			}
@@ -122,7 +124,9 @@ func keepErrors(errs harnessErrors, record *Recorder, command *exec.Cmd) error {
 		failed <- failure
 	}()
 	_ = command.Wait()
+	endGroup(command)
 	errs.write.Close()
+	errs.out.Close()
 	return <-failed
 }
 

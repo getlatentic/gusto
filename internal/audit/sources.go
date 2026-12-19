@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // readDocument reads a JSON file as it is written, without a Go type in the
@@ -63,8 +65,8 @@ func changedFiles(patch io.Reader) ([]string, error) {
 	for {
 		line, err := wholeLine(lines)
 		if header, found := bytes.CutPrefix(line, []byte("diff --git ")); found {
-			if at := bytes.LastIndex(header, []byte(" b/")); at >= 0 {
-				seen[string(header[at+3:])] = true
+			if name, found := bSide(header); found {
+				seen[name] = true
 			}
 		}
 		if err == io.EOF {
@@ -111,4 +113,18 @@ func member(document any, name string) (any, bool) {
 	}
 	value, found := object[name]
 	return value, found
+}
+
+// bSide is the name after the change in a patch's "diff --git" header. Git quotes a name that holds a character it escapes, as
+// "b/caf\303\251.txt", and writes the others bare.
+func bSide(header []byte) (string, bool) {
+	if at := bytes.LastIndex(header, []byte(` "b/`)); at >= 0 {
+		if name, err := strconv.Unquote(string(header[at+1:])); err == nil {
+			return strings.TrimPrefix(name, "b/"), true
+		}
+	}
+	if at := bytes.LastIndex(header, []byte(" b/")); at >= 0 {
+		return string(header[at+3:]), true
+	}
+	return "", false
 }

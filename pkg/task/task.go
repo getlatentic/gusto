@@ -425,11 +425,20 @@ func Read(d Dir) (Spec, error) {
 	return spec, nil
 }
 
+// mostSeconds is the longest time budget a task takes: a year, far below what a duration holds.
+const mostSeconds = 366 * 24 * 60 * 60
+
 // Check refuses a money cap nothing could spend under. A negative cap would
 // refuse every call and read, to whoever set it, like a typo that capped nothing.
 func (b Budget) Check() error {
 	if b.USD != nil && (*b.USD < 0 || math.IsNaN(*b.USD) || math.IsInf(*b.USD, 0)) {
 		return fmt.Errorf("a budget of $%.4f is not a cap anything can spend under", *b.USD)
+	}
+	if b.Seconds < 0 || b.Seconds > mostSeconds {
+		return fmt.Errorf("a budget of %d seconds is not a time anything can run for: it is from 0 to %d", b.Seconds, mostSeconds)
+	}
+	if b.Turns < 0 {
+		return fmt.Errorf("a budget of %d turns is not a number of turns", b.Turns)
 	}
 	return nil
 }

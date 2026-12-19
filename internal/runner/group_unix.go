@@ -29,6 +29,15 @@ func ownGroup(command *exec.Cmd) {
 	}
 }
 
+// endGroup ends what the harness left running in its group once the harness is done: the runner writes the record of the working
+// folder, and a process that goes on writing there makes the record not what the folder holds. A command not in a group of its own
+// is left alone.
+func endGroup(command *exec.Cmd) {
+	if command.Process != nil && command.SysProcAttr != nil && command.SysProcAttr.Setpgid {
+		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	}
+}
+
 // killStragglers kills the group again until it is empty. A child that was being forked when the group was killed can miss the
 // signal, and would hold the harness's output open until it ended. It stops after a second, so a group id used again later is
 // left alone.

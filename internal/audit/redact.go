@@ -81,18 +81,30 @@ func (s *scrubber) lines(text []byte) []byte {
 // document scrubs values and never keys, so what remains is still the same
 // shape of document a reader of that file expects.
 func (s *scrubber) document(text []byte, indent bool) []byte {
-	reader := json.NewDecoder(bytes.NewReader(text))
-	reader.UseNumber()
-	var value any
-	if err := reader.Decode(&value); err != nil {
-		return []byte(s.text(string(text)))
+	var out bytes.Buffer
+	for len(bytes.TrimSpace(text)) > 0 {
+		reader := json.NewDecoder(bytes.NewReader(text))
+		reader.UseNumber()
+		var value any
+		if err := reader.Decode(&value); err != nil {
+			out.WriteString(s.text(string(text)))
+			break
+		}
+		written, err := encode(s.value(value), indent)
+		if err != nil {
+			out.WriteString(s.text(string(text)))
+			break
+		}
+		out.Write(written)
+		text = text[reader.InputOffset():]
+		// What follows the first value, a second value or text that is none, is scrubbed as well; the space between values is kept.
+		gap := len(text) - len(bytes.TrimLeft(text, " \t\r\n"))
+		if gap < len(text) {
+			out.Write(text[:gap])
+		}
+		text = text[gap:]
 	}
-	value = s.value(value)
-	written, err := encode(value, indent)
-	if err != nil {
-		return []byte(s.text(string(text)))
-	}
-	return written
+	return out.Bytes()
 }
 
 func (s *scrubber) value(value any) any {

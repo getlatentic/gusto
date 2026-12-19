@@ -1,4 +1,5 @@
-package runner
+// Package lines reads the lines of an output a program writes without limit.
+package lines
 
 import (
 	"bufio"
@@ -7,13 +8,10 @@ import (
 	"strings"
 )
 
-// mostLine is how long a line of the agent's output is kept: 4 MiB.
-const mostLine = 4 * 1024 * 1024
-
-// readLine is the next line of a pipe without its line end. The first most bytes of a longer line are kept and the rest is read and
+// Read is the next line of a pipe without its line end. The first most bytes of a longer line are kept and the rest is read and
 // dropped, so one long line neither stops the reading, which would leave the process blocked on a pipe nobody empties, nor is held
 // whole. It fails when the pipe ends with nothing left to give.
-func readLine(reader *bufio.Reader, most int) (string, error) {
+func Read(reader *bufio.Reader, most int) (string, error) {
 	var line []byte
 	for {
 		part, err := reader.ReadSlice('\n')

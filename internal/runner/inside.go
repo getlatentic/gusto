@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	rawlines "github.com/getlatentic/gusto/internal/lines"
 	"github.com/getlatentic/gusto/internal/record"
 	"github.com/getlatentic/gusto/internal/signing"
 	"github.com/getlatentic/gusto/pkg/harness"
@@ -212,6 +213,9 @@ type said struct {
 	stderr bool
 }
 
+// mostLine is how long a line of the agent's output is kept: 4 MiB.
+const mostLine = 4 * 1024 * 1024
+
 // pipeGrace is how long a process's output is waited for after the process has ended: a process it left running holds the pipes
 // open, and a turn does not wait for it.
 const pipeGrace = 2 * time.Second
@@ -225,7 +229,8 @@ func stream(ctx context.Context, command *exec.Cmd, record *Recorder) (int, erro
 	if err := command.Start(); err != nil {
 		return 0, err
 	}
-	lines := make(chan said, 256)
+	// A few lines wait, whatever their length: a line may be 4 MiB, and the lines waiting for the record are held whole.
+	lines := make(chan said, 4)
 	var readers sync.WaitGroup
 	readers.Add(2)
 	go scan(outRead, false, lines, &readers)
@@ -245,6 +250,7 @@ func stream(ctx context.Context, command *exec.Cmd, record *Recorder) (int, erro
 		return 0, err
 	}
 	waitErr := <-ended
+	endGroup(command)
 	if ctx.Err() == context.DeadlineExceeded {
 		return command.ProcessState.ExitCode(), nil
 	}
@@ -278,7 +284,7 @@ func scan(pipe io.Reader, stderr bool, lines chan<- said, done *sync.WaitGroup) 
 	defer done.Done()
 	reader := bufio.NewReaderSize(pipe, 64*1024)
 	for {
-		text, err := readLine(reader, mostLine)
+		text, err := rawlines.Read(reader, mostLine)
 		if err != nil {
 			return
 		}
