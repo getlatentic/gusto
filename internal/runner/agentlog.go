@@ -384,7 +384,13 @@ func madeByAgent(message string) bool {
 			}
 		}
 	}
-	return pulling(message) && strings.Contains(message, "Merge made")
+	return pulling(message) && (strings.Contains(message, "Merge made") || underPullAction(message))
+}
+
+// underPullAction says whether a commit's message carries a pull's action name, as the agent's own commit does when it sets
+// GIT_REFLOG_ACTION: git adds the commit's subject after a fast-forward's words only for a commit made, never for a pull's move.
+func underPullAction(message string) bool {
+	return strings.Contains(message, "Fast-forward: ")
 }
 
 // rebaseReplays is how a rebase names, in the HEAD log, each step that writes a commit.

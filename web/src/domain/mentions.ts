@@ -57,8 +57,9 @@ const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 // pieces is a message cut into its plain text and the mentions in it, for drawing the mentions in colour as they are typed.
 export function pieces(text: string, names: string[]): Piece[] {
-  if (names.length === 0 || text === "") return [{ text, mention: false }]
-  const longestFirst = [...names]
+  const named = names.filter((name) => name !== "")
+  if (named.length === 0 || text === "") return [{ text, mention: false }]
+  const longestFirst = named
     .sort((a, b) => [...b].length - [...a].length)
     .map(escaped)
   const found = new RegExp(
