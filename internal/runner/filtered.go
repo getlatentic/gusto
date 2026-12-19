@@ -30,7 +30,7 @@ func withFilteredAsTheyEnd(ctx context.Context, g turnGit, base, after string) (
 	}
 	var info bytes.Buffer
 	for _, entry := range unchanged {
-		fmt.Fprintf(&info, "%s %s\t%s\x00", entry.newMode, entry.newObject, entry.path)
+		fmt.Fprintf(&info, "%s %s\t%s\x00", entry.mode, entry.newObject, entry.path)
 	}
 	return treeWith(ctx, g, base, &info, "update-index", "-z", "--index-info")
 }

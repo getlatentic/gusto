@@ -138,6 +138,9 @@ func (s *sink) folder(name string) error {
 	if err != nil {
 		return err
 	}
+	if s.files++; s.files > s.maxFiles {
+		return rejected("it holds more than %d files and folders", s.maxFiles)
+	}
 	return os.MkdirAll(target, 0o755)
 }
 
