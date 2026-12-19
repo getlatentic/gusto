@@ -112,9 +112,10 @@ type Server struct {
 	sockets  *roomlive.Server
 	announce *announcer
 	// pulse tells the people following a conversation what its replies being written are doing.
-	pulse  *replyPulse
-	health Health
-	wrong  attempts
+	pulse    *replyPulse
+	shutting shutting
+	health   Health
+	wrong    attempts
 	// localRepos are the directories a repository may be cloned from on this
 	// server's own disk, which is none unless the operator names them.
 	localRepos []string

@@ -18,7 +18,7 @@ var tableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
 
 // Migrations is the schema a component brings: SQL files in FS named <Dir>/sqlite/0001_name.sql and
 // <Dir>/postgres/0001_name.sql, one set for each dialect, numbered from 1 with none missing and applied in
-// version order. Table is the version table the component keeps, and Scope names the component for locks and
+// version order. A migration that can be undone has 0001_name.down.sql beside it (see Rollback). Table is the version table the component keeps, and Scope names the component for locks and
 // messages.
 type Migrations struct {
 	Scope string
@@ -52,7 +52,7 @@ func (m Migrations) load(d Dialect) ([]migration, error) {
 	}
 	var out []migration
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") || strings.HasSuffix(e.Name(), downSuffix) {
 			continue
 		}
 		mig, err := m.read(dir, e.Name())

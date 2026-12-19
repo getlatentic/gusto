@@ -41,3 +41,14 @@ func containsOf(d dbkit.Dialect) string {
 	}
 	return "instr(search, ?) > 0"
 }
+
+// Rollback takes the index back to schema version to, for an older release that knows only that far. It changes nothing
+// unless every newer version can be undone.
+func Rollback(ctx context.Context, databaseURL, dir string, to int) error {
+	return dbkit.Rollback(ctx, databaseURL, dir, databaseFile, migrations, to)
+}
+
+// CanRollback says whether Rollback could take the index back to to, without changing it.
+func CanRollback(ctx context.Context, databaseURL, dir string, to int) error {
+	return dbkit.CanRollback(ctx, databaseURL, dir, databaseFile, migrations, to)
+}

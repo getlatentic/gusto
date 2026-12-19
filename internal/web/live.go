@@ -15,6 +15,8 @@ type liveItem struct {
 	Text   string `json:"text,omitempty"`
 	What   string `json:"what,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	Failed bool   `json:"failed,omitempty"`
+	Worked bool   `json:"worked,omitempty"`
 }
 
 // liveTurn is what a turn that is running has done so far, for the page to show while it waits: all of it, as it came, with the words
@@ -71,7 +73,7 @@ func timelineOf(dir task.Dir) liveTurn {
 	if !placed {
 		for _, each := range ran {
 			shown := describe(each)
-			live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail})
+			live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail, Failed: shown.Failed, Worked: shown.Worked})
 		}
 		if text := readable(said); text != "" {
 			live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
@@ -89,7 +91,7 @@ func timelineOf(dir task.Dir) liveTurn {
 		}
 		at = end
 		shown := describe(each)
-		live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail})
+		live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail, Failed: shown.Failed, Worked: shown.Worked})
 	}
 	if text := readable(said[at:]); text != "" {
 		live.Items = append(live.Items, liveItem{Kind: "said", Text: text})

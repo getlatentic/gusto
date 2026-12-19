@@ -29,6 +29,7 @@ import { useRoomDialog } from "@/pages/conversation/room-dialog"
 import { TurnList } from "@/pages/conversation/turn-list"
 import type { ConversationData } from "@/pages/conversation/types"
 import { useRoomForm } from "@/pages/conversation/use-room-form"
+import { useChatDetail } from "@/pages/conversation/use-chat-detail"
 import { useReplyEnded } from "@/pages/conversation/use-live-reply"
 import { useRoomLive } from "@/pages/conversation/use-room-live"
 import { withBase } from "@/lib/base"
@@ -111,6 +112,7 @@ function Conversation({ page }: { page: ConversationData }) {
     )
       navigate(landed)
   }
+  const [detail, setDetail] = useChatDetail(page.Me)
   const openFile = (href: string, name: string) => {
     if (!wide()) return false
     setFiles((open) =>
@@ -133,6 +135,8 @@ function Conversation({ page }: { page: ConversationData }) {
     send: forms.send,
     submit: forms.submit,
     post: forms.post,
+    detail,
+    setDetail,
   }
   const direct = page.DirectAgent
   return (

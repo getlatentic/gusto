@@ -7,6 +7,8 @@ export interface LiveItem {
   text?: string
   what?: string
   detail?: string
+  failed?: boolean
+  worked?: boolean
 }
 
 // TimelineChange is the end of a reply's list from the first item that changed: the first `from` items stay, `items` follow them,

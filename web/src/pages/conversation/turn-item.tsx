@@ -6,6 +6,7 @@ import { AgentMark } from "@/components/controls"
 import { ownerWords } from "@/domain/live-room"
 import { clock, initial } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { doingWords, replyShown } from "@/domain/chat-detail"
 import { useConversation } from "@/pages/conversation/conversation-context"
 import { ChangesLink } from "@/pages/conversation/changes-link"
 import { fileHref, FileChips } from "@/pages/conversation/file-chips"
@@ -161,7 +162,7 @@ function Reply({
   progress?: string
   live?: ReactNode
 }) {
-  const { page, admin, openFile } = useConversation()
+  const { page, admin, openFile, detail } = useConversation()
   return (
     <div
       className={cn(block, turn.ReplyJoins ? "mt-1.5" : "mt-3")}
@@ -170,7 +171,10 @@ function Reply({
       data-done={turn.Done ? "" : undefined}
     >
       {turn.Done && (
-        <MessageTools copy={() => textOf(turn.ReplyHTML)} answer={turn.By} />
+        <MessageTools
+          copy={() => textOf(replyShown(turn, detail))}
+          answer={turn.By}
+        />
       )}
       {turn.ReplyJoins ? (
         <time
@@ -259,6 +263,7 @@ function textOf(html: string): string {
 
 // Working is a reply still being written: why it waits, or what it is doing now, and the way to stop it.
 function Working({ turn, progress }: { turn: TurnView; progress?: string }) {
+  const { detail } = useConversation()
   return (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       {turn.Holding ? (
@@ -276,7 +281,7 @@ function Working({ turn, progress }: { turn: TurnView; progress?: string }) {
             aria-hidden="true"
           />
           <span className="min-w-0 truncate" role="status">
-            {progress || "Working"}
+            {doingWords(detail, undefined, progress)}
           </span>
         </>
       )}

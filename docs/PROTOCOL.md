@@ -53,6 +53,8 @@ The token acts as that person, on their own work. The person ends it from `/devi
 | `POST /api/jobs` | token: submit | Send a task directory to be run |
 | `GET /api/spend` | token: spend | The spend report |
 | `GET /api/usage/sessions` | token: spend, or a person | The model calls added up by session, the latest first (docs/USAGE.md) |
+| `GET /api/usage/requests` | token: spend, or a person | Every call that matches, the latest first, a page at a time |
+| `GET /api/usage/live` | token: spend, or an admin | A word each time new calls are written (server-sent events) |
 | `GET /api/usage/calls` | token: spend, or a person | One session's calls, the latest first, from `?session=` |
 | `GET /api/usage/totals` | token: spend, or a person | The calls that match, added up |
 | `GET /api/usage/facets` | token: spend, or a person | The people, agents, agent types, providers and models that calls have |
@@ -62,7 +64,9 @@ The token acts as that person, on their own work. The person ends it from `/devi
 
 ## Reading usage
 
-The five `/api/usage` calls read the index of model calls. A person's token reads that person's own calls. A token with the `spend` scope reads all of them. The calls also take a signed-in session, which is how the **Download CSV** link on `/usage` works. Every filter narrows the lists, the totals, the CSV and a session's calls. The lists take `limit` (up to 1000) and `after`, and the sessions take `sort` (`last`, `cost`, `calls` or `tokens`, from the greatest). The filters and the answers are in [USAGE.md](USAGE.md).
+The `/api/usage` calls read the index of model calls. A person's token reads that person's own calls. A token with the `spend` scope reads all of them. The calls also take a signed-in session, which is how the **Download CSV** link on `/usage` works. Every filter narrows the lists, the totals, the CSV and a session's calls. The lists take `limit` (up to 1000) and `after`, and the sessions take `sort` (`last`, `cost`, `calls` or `tokens`, from the greatest). `outcome` keeps the calls that ended one way: `ok` (answered), `failed` (an error status, or no answer at all) or `refused` (a cap kept the call from leaving). The filters and the answers are in [USAGE.md](USAGE.md).
+
+`/api/usage/live` sends `event: ready` once, then `event: written` after new calls are written, at most once a second. The event carries no calls: a client reads `/api/usage/requests` again with its own filter. Only a reader of everyone's calls may follow it, since when calls are made says something of whoever made them.
 
 ## Listing tasks
 
