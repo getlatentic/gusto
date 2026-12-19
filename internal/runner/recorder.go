@@ -120,12 +120,16 @@ func (r *Recorder) paragraph(decoded map[string]any) string {
 // call is the only place a harness says it. A line on which the adapter's tool
 // name resolves is a tool call; nothing else distinguishes one.
 func (r *Recorder) did(decoded map[string]any) error {
+	if r.adapter.Ends(decoded) {
+		return r.ended(decoded)
+	}
 	name, isCall := harness.Pick(decoded, r.adapter.ToolName)
 	if !isCall || !r.adapter.Ran(decoded) {
 		return nil
 	}
 	ran := map[string]any{"tool": name, "at": r.wrote}
 	for field, path := range map[string]string{
+		"id":     r.adapter.ToolID,
 		"input":  r.adapter.ToolInput,
 		"status": r.adapter.ToolStatus,
 		"title":  r.adapter.ToolTitle,
@@ -135,6 +139,26 @@ func (r *Recorder) did(decoded map[string]any) error {
 		}
 	}
 	line, err := json.Marshal(ran)
+	if err != nil {
+		return nil
+	}
+	_, err = r.commands.WriteString(string(line) + "\n")
+	return err
+}
+
+// ended writes down how a tool call went, on a line of its own that names the call, once the agent says it is over: a call
+// is written when it starts, and a failure is said only later.
+func (r *Recorder) ended(decoded map[string]any) error {
+	id, named := harness.Pick(decoded, r.adapter.ToolID)
+	said, told := harness.Pick(decoded, r.adapter.ToolOutcome)
+	if !named || !told {
+		return nil
+	}
+	over, failed := harness.Outcome(said)
+	if !over {
+		return nil
+	}
+	line, err := json.Marshal(map[string]any{"of": id, "failed": failed})
 	if err != nil {
 		return nil
 	}
