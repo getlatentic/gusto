@@ -68,6 +68,12 @@ export function isoDay(d: Date): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
 }
 
+// utcToday is the UTC calendar day of now, as a local date: the server reads a day the usage pages send as a UTC day, so a
+// calendar of those days starts its today there.
+export function utcToday(now: Date): Date {
+  return new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+}
+
 // dayFromISO is the date an ISO day names, at local midnight, or undefined for none.
 export function dayFromISO(text: string | null): Date | undefined {
   const m = text ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(text) : null

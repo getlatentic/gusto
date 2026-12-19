@@ -13,6 +13,7 @@ import (
 type usageIndex struct {
 	store  usage.Store
 	status func() usage.Status
+	feed   *usage.Feed
 }
 
 // SetUsage gives the pages the index of model calls. A server without one answers the usage page that it records nothing.
@@ -21,6 +22,9 @@ func (s *Server) SetUsage(store usage.Store) { s.usage.store = store }
 // SetUsageStatus says how far the index has caught up, so that a page shows an index still being filled as that
 // and not as an empty month.
 func (s *Server) SetUsageStatus(f func() usage.Status) { s.usage.status = f }
+
+// SetUsageFeed gives the pages the word that new calls were written, so an open request log shows them as they come.
+func (s *Server) SetUsageFeed(f *usage.Feed) { s.usage.feed = f }
 
 func (u usageIndex) building() usage.Status {
 	if u.status == nil {

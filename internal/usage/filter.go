@@ -43,7 +43,24 @@ func (s *store) conditions(f Filter) ([]string, []any) {
 	if f.OnlySessions {
 		conds, args = appendSessions(conds, args, f.Sessions)
 	}
+	if f.Outcome != "" {
+		conds = append(conds, outcomeCondition(f.Outcome))
+	}
 	return conds, args
+}
+
+// outcomeCondition selects the calls that ended so. The failed and refused conditions are written as the partial indexes
+// that hold those calls are, so that each database reads the index rather than every call in the range.
+func outcomeCondition(o Outcome) string {
+	switch o {
+	case Answered:
+		return "refused = '' AND status < 400 AND error = ''"
+	case Failed:
+		return "refused = '' AND (status >= 400 OR error <> '')"
+	case Refused:
+		return "refused <> ''"
+	}
+	return "1 = 0"
 }
 
 func appendSessions(conds []string, args []any, sessions []string) ([]string, []any) {
