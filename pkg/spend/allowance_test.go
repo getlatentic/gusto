@@ -15,13 +15,13 @@ func TestARoomsAgentIsHeldToItsAllowanceAcrossItsTurns(t *testing.T) {
 	call := Call{Path: "/v1/chat/completions", Model: "m", AtUnix: time.Now().Unix(), Status: 200, USD: &dollar}
 	for _, turn := range []string{"t1", "t2"} {
 		ledger.Begin(turn, TermsOf(spec))
-		if refusal := ledger.Allow(turn, "", "m", false); refusal != nil {
+		if _, refusal := ledger.Allow(t.Context(), turn, Ask{Model: "m"}); refusal != nil {
 			t.Fatalf("%s was refused before the allowance was spent: %+v", turn, refusal)
 		}
 		ledger.Count(turn, call)
 	}
 	ledger.Begin("t3", TermsOf(spec))
-	refusal := ledger.Allow("t3", "", "m", false)
+	_, refusal := ledger.Allow(t.Context(), "t3", Ask{Model: "m"})
 	if refusal == nil || refusal.Cap != "allowance" || refusal.SpentUSD != 2 {
 		t.Fatalf("a third turn past the allowance was let through: %+v", refusal)
 	}
@@ -30,7 +30,7 @@ func TestARoomsAgentIsHeldToItsAllowanceAcrossItsTurns(t *testing.T) {
 	}
 	other := task.Spec{Session: "room", Agent: "a2", Harness: "pi"}
 	ledger.Begin("t4", TermsOf(other))
-	if refusal := ledger.Allow("t4", "", "m", false); refusal != nil {
+	if _, refusal := ledger.Allow(t.Context(), "t4", Ask{Model: "m"}); refusal != nil {
 		t.Errorf("another agent of the room was held to the first's allowance: %+v", refusal)
 	}
 	if report := ledger.Report(monthOf(time.Now())); len(report.Allowances) != 1 || report.Allowances[0].Name != "room/a1" {

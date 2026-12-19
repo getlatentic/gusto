@@ -97,7 +97,9 @@ type Refusal struct {
 	Team     string  `json:"team,omitempty"`
 	LimitUSD float64 `json:"limitUsd"`
 	SpentUSD float64 `json:"spentUsd"`
-	Reason   string  `json:"reason"`
+	// InFlightUSD is what calls still running may add to SpentUSD, which a cap counts as spent until they are counted.
+	InFlightUSD float64 `json:"inFlightUsd,omitempty"`
+	Reason      string  `json:"reason"`
 }
 
 // RefusedCall is the line a refused call leaves: a measured nothing.
