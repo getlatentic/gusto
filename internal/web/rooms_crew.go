@@ -82,7 +82,7 @@ type span struct {
 // "@Ada Lovelace" is not also "@Ada". A name counts only where it is not part of a longer word.
 func mentionSpans(text string, names []string) []span {
 	sorted := slices.Clone(names)
-	slices.SortFunc(sorted, func(a, b string) int { return len(b) - len(a) })
+	slices.SortFunc(sorted, func(a, b string) int { return utf8.RuneCountInString(b) - utf8.RuneCountInString(a) })
 	var found []span
 	for at := strings.IndexByte(text, '@'); at >= 0; {
 		resume := at + 1

@@ -59,7 +59,7 @@ const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 export function pieces(text: string, names: string[]): Piece[] {
   if (names.length === 0 || text === "") return [{ text, mention: false }]
   const longestFirst = [...names]
-    .sort((a, b) => b.length - a.length)
+    .sort((a, b) => [...b].length - [...a].length)
     .map(escaped)
   const found = new RegExp(
     `(^|[^\\p{L}\\p{N}_@])(@(?:${longestFirst.join("|")}))(?![\\p{L}\\p{N}_@])`,

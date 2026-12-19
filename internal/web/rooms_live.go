@@ -57,14 +57,25 @@ func (n *replyNotes) of(s *Server, record tasks.Record) replyNote {
 // itself would be.
 func mentionsOf(text string) string {
 	var kept strings.Builder
+	runStart, runEnd := -1, -1
+	flush := func() {
+		if runStart >= 0 {
+			kept.WriteString(text[runStart:runEnd])
+			kept.WriteByte('\n')
+		}
+	}
 	for at := strings.IndexByte(text, '@'); at >= 0; {
 		if at == 0 || !wordy(lastRune(text[:at])) {
 			end := min(len(text), at+mentionReach)
 			for end < len(text) && !utf8.RuneStart(text[end]) {
 				end--
 			}
-			kept.WriteString(text[at:end])
-			kept.WriteByte('\n')
+			// An @ inside what is already kept extends it, so what is kept is never more than the reply and one reach.
+			if runStart < 0 || at > runEnd {
+				flush()
+				runStart = at
+			}
+			runEnd = max(runEnd, end)
 		}
 		next := strings.IndexByte(text[at+1:], '@')
 		if next < 0 {
@@ -72,6 +83,7 @@ func mentionsOf(text string) string {
 		}
 		at += 1 + next
 	}
+	flush()
 	return kept.String()
 }
 
