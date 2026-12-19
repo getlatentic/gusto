@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router"
 
 import { isAppPage } from "@/components/app-link"
@@ -15,6 +15,7 @@ export function useWorkForm() {
   const refreshAll = useRefreshAll()
   const [failed, setFailed] = useState("")
   const flight = useInFlight()
+  const sending = useRef(new WeakSet<HTMLFormElement>())
   // send gives where the server sent the person, or nothing when the form was turned away outright.
   const send = async (form: HTMLFormElement): Promise<string> => {
     let landed: string
@@ -34,9 +35,17 @@ export function useWorkForm() {
     else window.location.assign(withBase(landed))
     return landed
   }
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  // A form that is already on its way is not sent again: pressing its button twice is one request.
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    return send(event.currentTarget)
+    const form = event.currentTarget
+    if (sending.current.has(form)) return ""
+    sending.current.add(form)
+    try {
+      return await send(form)
+    } finally {
+      sending.current.delete(form)
+    }
   }
   return { submit, send, failed, sending: flight.busy }
 }

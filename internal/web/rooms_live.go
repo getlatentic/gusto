@@ -84,7 +84,27 @@ func mentionsOf(text string) string {
 		at += 1 + next
 	}
 	flush()
-	return kept.String()
+	return withinKept(kept.String())
+}
+
+// mostKept bounds what is kept of one reply's mentions, so the notes held for many replies stay small.
+const mostKept = 4 << 10
+
+// withinKept is the kept text cut to mostKept, less the last mention it cuts into: a name cut short would read as one that ended
+// there.
+func withinKept(kept string) string {
+	if len(kept) <= mostKept {
+		return kept
+	}
+	cut := mostKept
+	for !utf8.RuneStart(kept[cut]) {
+		cut--
+	}
+	cut = strings.LastIndexByte(kept[:cut], '@')
+	if cut < 0 {
+		return ""
+	}
+	return kept[:cut]
 }
 
 // roomActivity is when the newest thing in a conversation happened, and a word that changes whenever anything in it does: a turn

@@ -43,9 +43,15 @@ type fileLinks struct {
 	base string
 }
 
+// drawable says whether a text is short enough, and has few enough link openings, to be drawn as Markdown in a time that does not grow
+// past what a page may take.
+func drawable(text string) bool {
+	return len(text) <= mostMarkdown && strings.Count(text, "[") <= mostBrackets
+}
+
 // replyIn is a reply as HTML, with its links to the agent's files made to open them.
 func (s *Server) replyIn(text, id, dir, back string) template.HTML {
-	if len(text) > mostMarkdown || strings.Count(text, "[") > mostBrackets {
+	if !drawable(text) {
 		return template.HTML("<pre>" + template.HTMLEscapeString(text) + "</pre>")
 	}
 	text = strings.ReplaceAll(text, "](/job/workspace/", "]("+folderMark)

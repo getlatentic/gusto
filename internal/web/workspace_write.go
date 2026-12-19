@@ -157,6 +157,9 @@ func (s *Server) stillWhatTheWriterSaw(id, name, full string, saw string) (curre
 	case !info.Mode().IsRegular():
 		return "", false, errPath
 	}
+	// The file is read again whatever was remembered: a writer's say-so is checked against what the file holds now, and a file
+	// that was rewritten keeping its size and time must not pass for the one the writer saw.
+	s.known.forget(id + "\x00" + name)
 	sum, err := s.known.of(id+"\x00"+name, full, info)
 	if err != nil {
 		return "", false, err
