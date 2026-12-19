@@ -1,15 +1,17 @@
 import { memo, useEffect, useRef, useState } from "react"
-import { CheckIcon } from "lucide-react"
+import { CheckIcon, XIcon } from "lucide-react"
 
+import { doingWords, liveItemsShown } from "@/domain/chat-detail"
 import { elapsed, type LiveItem } from "@/domain/live-reply"
 import { cn } from "@/lib/utils"
 import { useArrivals } from "@/motion/use-arrivals"
+import { useConversation } from "@/pages/conversation/conversation-context"
 import type { ConversationData } from "@/pages/conversation/types"
 import { useRunningReply } from "@/pages/conversation/use-live-reply"
 
 // RunningReply is the reply of a conversation that is still being written: what it is doing now, how long it has taken, and
-// everything it has said and done so far, as it came. inTurn is that it is drawn in its turn; since is when it started, in
-// milliseconds, when that is known. The message box stops it.
+// what it has said and done so far, as it came, as much as the conversation is set to show. inTurn is that it is drawn in its
+// turn; since is when it started, in milliseconds, when that is known. The message box stops it.
 export function RunningReply({
   page,
   inTurn,
@@ -19,17 +21,19 @@ export function RunningReply({
   inTurn?: boolean
   since?: number
 }) {
+  const { detail } = useConversation()
   const reply = useRunningReply(page)
-  const items = reply?.items ?? []
+  const all = reply?.items ?? []
+  const items = liveItemsShown(all, detail)
   const done = useRef<HTMLElement>(null)
   useArrivals(
     done,
     items.map((_, index) => String(index))
   )
-  const latest = items.findLast((item) => item.kind === "step")
+  const latest = all.findLast((item) => item.kind === "step")
   // What the page said when it was drawn holds only until the reply is told: a turn that was waiting may have started since.
   const holding = reply ? reply.holding : page.Holding
-  const doing = holding || latest?.what || "Working"
+  const doing = doingWords(detail, holding, latest?.what)
   return (
     <section
       ref={done}
@@ -108,10 +112,17 @@ const Item = memo(function Item({
         latest ? "text-foreground" : "text-muted-foreground"
       )}
     >
-      <CheckIcon
-        aria-hidden="true"
-        className={cn("mt-0.5 size-3.5 flex-none", latest && "invisible")}
-      />
+      {item.failed ? (
+        <XIcon
+          aria-label="Failed"
+          className="mt-0.5 size-3.5 flex-none text-bad"
+        />
+      ) : (
+        <CheckIcon
+          aria-hidden="true"
+          className={cn("mt-0.5 size-3.5 flex-none", latest && "invisible")}
+        />
+      )}
       <span className="min-w-0">
         <span className="mr-2 font-semibold">{item.what}</span>
         {item.detail && (
