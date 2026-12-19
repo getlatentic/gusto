@@ -48,6 +48,12 @@ export function DemoFormPage({ page }: { page: CloudPage }) {
             data-testid="demo-company"
           />
           {page.TurnstileSite && <BotCheck site={page.TurnstileSite} />}
+          <Quiet>
+            By starting you agree to the{" "}
+            <TextLink href="/terms">terms of use</TextLink>. See the{" "}
+            <TextLink href="/privacy">privacy notice</TextLink> for what we
+            keep.
+          </Quiet>
           <Submit data-testid="start-demo">{words.submit}</Submit>
         </form>
         {words.offersCall && page.Book && (

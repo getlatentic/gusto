@@ -241,6 +241,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /org/billing/subscribe", s.guard(s.subscribe))
 	mux.HandleFunc("POST /org/billing/manage", s.guard(s.manageBilling))
 	mux.HandleFunc("POST /stripe/webhook", s.stripeWebhook)
+	mux.HandleFunc("GET /privacy", s.privacy)
+	mux.HandleFunc("GET /terms", s.terms)
 	mux.HandleFunc("GET /invite", s.invitationPage)
 	mux.HandleFunc("POST /invite", s.acceptInvitation)
 	mux.HandleFunc("POST /contact", s.sendContact)
