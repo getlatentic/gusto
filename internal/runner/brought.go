@@ -211,6 +211,15 @@ func oldestFirst(brought []commit, own map[string]bool) (names, bases []string) 
 	return names, bases
 }
 
+// namedIn is the commits of the first list that the second names.
+func namedIn(commits, names []string) []string {
+	known := make(map[string]bool, len(names))
+	for _, name := range names {
+		known[name] = true
+	}
+	return slices.DeleteFunc(slices.Clone(commits), func(commit string) bool { return !known[commit] })
+}
+
 // fetchedOrPulled is each commit a fetch left a name for, or the HEAD log says a pull or merge since the turn began took in.
 // sinceStart is what the agent's repository says came since the turn began: each commit a fetch, pull or merge left a name for,
 // and each commit the agent made.
@@ -242,7 +251,7 @@ func fetchedOrPulled(ctx context.Context, env []string, repo agentRepo, before S
 	}
 	since := sinceStart{fetched: append(repo.fetched(ctx), log.pulled...), made: log.made, madeBeforePull: log.madeBeforePull,
 		checkedOut: append(slices.Clip(log.movedOnto), log.merges...), merges: log.merges, picked: log.picked, rebased: log.rebased, replayed: log.replayed, timed: log.timed}
-	since.resetOnto = slices.DeleteFunc(slices.Clone(log.resetOnto), func(commit string) bool { return !slices.Contains(since.fetched, commit) })
+	since.resetOnto = namedIn(log.resetOnto, since.fetched)
 	fetchHeads := repo.fetchHeadSet()
 	for _, onto := range log.movedOnto {
 		if name, named := log.mergedFrom[onto]; named && repo.fetchedSource(name, fetchHeads) {

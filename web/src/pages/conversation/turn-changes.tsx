@@ -44,12 +44,8 @@ export function TurnChanges({
   })
   const path = `/app/api${href}${whole ? "?whole=1" : ""}`
   const loaded = useData<ChangesData>(path)
-  // The last page read whole for this view stays shown when reading it again fails, as a refresh after a send can.
-  const [kept, setKept] = useState<{ path: string; page: ChangesData }>()
-  const fresh = loaded.state === "ready" ? loaded.data : undefined
-  if (fresh && (kept?.page !== fresh || kept.path !== path))
-    setKept({ path, page: fresh })
-  const page = fresh ?? (kept?.path === path ? kept.page : dataOf(loaded))
+  // A page that can no longer be read for want of a right to it is not kept on show.
+  const page = dataOf(loaded)
   if (!page && loaded.state === "failed" && whole !== null)
     return (
       <ViewFailed

@@ -84,35 +84,46 @@ func converse(ctx context.Context, command *exec.Cmd, cwd string, spec task.Spec
 }
 
 // started starts the harness with its standard input, output and errors piped to the runner.
-func started(command *exec.Cmd) (in io.WriteCloser, out, errs io.ReadCloser, err error) {
+func started(command *exec.Cmd) (in io.WriteCloser, out io.ReadCloser, errs harnessErrors, err error) {
 	if in, err = command.StdinPipe(); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, harnessErrors{}, err
 	}
 	if out, err = command.StdoutPipe(); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, harnessErrors{}, err
 	}
-	if errs, err = command.StderrPipe(); err != nil {
-		return nil, nil, nil, err
-	}
+	errs.read, errs.write = io.Pipe()
+	command.Stderr, command.WaitDelay = errs.write, pipeGrace
 	return in, out, errs, command.Start()
+}
+
+// harnessErrors is where the harness's stderr is read: the harness writes it through the pipe, so a process it left running with
+// the error stream open does not keep the turn from ending.
+type harnessErrors struct {
+	read  *io.PipeReader
+	write *io.PipeWriter
 }
 
 // keepErrors records the harness's stderr until it closes, then waits for the
 // process, so the record is never written from two places at once.
-func keepErrors(errs io.Reader, record *Recorder, command *exec.Cmd) error {
-	reader := bufio.NewReaderSize(errs, 64*1024)
-	var failure error
-	for {
-		text, err := readLine(reader, mostLine)
-		if err != nil {
-			break
+func keepErrors(errs harnessErrors, record *Recorder, command *exec.Cmd) error {
+	failed := make(chan error, 1)
+	go func() {
+		reader := bufio.NewReaderSize(errs.read, 64*1024)
+		var failure error
+		for {
+			text, err := readLine(reader, mostLine)
+			if err != nil {
+				break
+			}
+			if err := record.Err(text); err != nil && failure == nil {
+				failure = err
+			}
 		}
-		if err := record.Err(text); err != nil && failure == nil {
-			failure = err
-		}
-	}
+		failed <- failure
+	}()
 	_ = command.Wait()
-	return failure
+	errs.write.Close()
+	return <-failed
 }
 
 func hangUpOn(command *exec.Cmd, exited <-chan error) error {

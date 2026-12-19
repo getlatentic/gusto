@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // harnessSettings is where the image keeps each harness's own settings, which a kept home is given afresh at the start of
@@ -53,16 +54,40 @@ func (a agent) freshenHome() error {
 		return nil
 	}
 	if a.skills != "" {
+		if err := unlinkWithin(home, a.skills); err != nil {
+			return err
+		}
 		if err := os.RemoveAll(a.skills); err != nil {
 			return err
 		}
 	}
-	return copyOver(harnessSettings, filepath.Join(home, ".config"))
+	return copyOver(harnessSettings, filepath.Join(home, ".config"), home)
+}
+
+// unlinkWithin removes each link on the way from the folder down to a path, so what is then written or removed at the path is
+// inside the folder: the agent made the home, and a link in it can lead anywhere. A path outside the folder is left as it is.
+func unlinkWithin(folder, path string) error {
+	relative, err := filepath.Rel(folder, path)
+	if err != nil || relative == "." || strings.HasPrefix(relative, "..") {
+		return nil
+	}
+	at := folder
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		if err != nil {
+			return nil
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return os.Remove(at)
+		}
+	}
+	return nil
 }
 
 // copyOver copies the files under from to the same places under to, replacing what is there, and leaves what only to has. A
 // from that is not there copies nothing.
-func copyOver(from, to string) error {
+func copyOver(from, to, within string) error {
 	if _, err := os.Stat(from); os.IsNotExist(err) {
 		return nil
 	}
@@ -75,6 +100,9 @@ func copyOver(from, to string) error {
 			return err
 		}
 		target := filepath.Join(to, relative)
+		if err := unlinkWithin(within, target); err != nil {
+			return err
+		}
 		if entry.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}

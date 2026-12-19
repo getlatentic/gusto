@@ -114,6 +114,11 @@ func (s *scrubber) value(value any) any {
 		return value
 	case string:
 		return s.text(value)
+	case json.Number:
+		// A number a pattern matches is no longer one.
+		if replaced := s.text(string(value)); replaced != string(value) {
+			return replaced
+		}
 	}
 	return value
 }

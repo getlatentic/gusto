@@ -38,13 +38,11 @@ func checkCommand(ctx context.Context, spec task.Spec, dir task.Dir, env []strin
 // askWith runs a check command already prepared, in a box or here.
 func askWith(spec task.Spec, command *exec.Cmd) (record.Verdict, []byte, error) {
 	output := &headWriter{most: mostCheckOutput}
-	command.Stdout, command.Stderr = output, output
-	err := command.Run()
-	return record.Verdict{
-		Command: spec.Check,
-		Code:    command.ProcessState.ExitCode(),
-		Passed:  err == nil,
-	}, output.kept(), nil
+	command.Stdout, command.Stderr, command.WaitDelay = output, output, pipeGrace
+	_ = command.Run()
+	// A process the check left running does not make it fail, nor keep it from ending: its code is its answer.
+	code := command.ProcessState.ExitCode()
+	return record.Verdict{Command: spec.Check, Code: code, Passed: code == 0}, output.kept(), nil
 }
 
 // mostCheckOutput is how much of a check's output is kept: the check runs the repository's own code, which may print without end.

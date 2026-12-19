@@ -20,6 +20,8 @@ type headLog struct {
 	// made, whose parents after the first are what it took in. A fetch writes FETCH_HEAD afresh, so a pull is read here too, or a
 	// second pull would hide the first.
 	movedOnto, merges []string
+	// moved is how many times each of movedOnto is in it, so a commit is found in it at once.
+	moved map[string]int
 	// resetOnto is each commit a reset or a checkout moved the head onto: a fetched one is brought, though the head may be moved off
 	// it again with the files kept.
 	resetOnto []string
@@ -246,7 +248,7 @@ func (log *headLog) entry(commit, message string) {
 	case strings.HasPrefix(message, "rebase") && strings.Contains(message, "(abort)"):
 		log.undoRebase()
 		log.settleMade()
-	case strings.HasPrefix(message, "checkout: moving from") && slices.Contains(log.movedOnto, commit):
+	case strings.HasPrefix(message, "checkout: moving from") && log.moved[commit] > 0:
 		// Going back to a commit a pull moved the head onto takes nothing from before that pull to after it: what the agent made on
 		// another branch since stays where it was made.
 	case message == "reset: moving to HEAD":
@@ -285,6 +287,10 @@ func (log *headLog) noteMovedOnto(commit, message string) {
 		log.rebased = append(log.rebased, rebaseStart{at: len(log.movedOnto), commit: commit})
 	}
 	log.movedOnto = append(log.movedOnto, commit)
+	if log.moved == nil {
+		log.moved = map[string]int{}
+	}
+	log.moved[commit]++
 	log.noteMergedFrom(commit, message)
 	if strings.HasPrefix(message, "pull") {
 		log.pulled = append(log.pulled, commit)
@@ -293,6 +299,9 @@ func (log *headLog) noteMovedOnto(commit, message string) {
 
 // undoRebase forgets what an aborted rebase's start moved the head onto: the abort returns the head to where it was.
 func (log *headLog) undoRebase() {
+	for _, commit := range log.movedOnto[min(log.startedMoved, len(log.movedOnto)):] {
+		log.moved[commit]--
+	}
 	log.movedOnto, log.pulled = log.movedOnto[:min(log.startedMoved, len(log.movedOnto))], log.pulled[:min(log.startedPulled, len(log.pulled))]
 	log.rebased = slices.DeleteFunc(log.rebased, func(each rebaseStart) bool { return each.at >= log.startedMoved })
 }

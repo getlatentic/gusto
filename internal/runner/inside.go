@@ -9,6 +9,7 @@ package runner
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -211,50 +212,66 @@ type said struct {
 	stderr bool
 }
 
-// stream reads both pipes into one order and keeps every line. The scanner is
-// given room because an agent's JSON line is routinely longer than the 64 KiB
-// a bufio.Scanner takes by default, and a dropped line is lost from the record.
+// pipeGrace is how long a process's output is waited for after the process has ended: a process it left running holds the pipes
+// open, and a turn does not wait for it.
+const pipeGrace = 2 * time.Second
+
+// stream reads both of the command's outputs into one order and keeps every line. A line longer than mostLine is cut, and the lines
+// after it are still read: a dropped line is lost from the record, and an output nobody reads blocks the agent.
 func stream(ctx context.Context, command *exec.Cmd, record *Recorder) (int, error) {
-	out, err := command.StdoutPipe()
-	if err != nil {
-		return 0, err
-	}
-	errs, err := command.StderrPipe()
-	if err != nil {
-		return 0, err
-	}
+	outRead, outWrite := io.Pipe()
+	errRead, errWrite := io.Pipe()
+	command.Stdout, command.Stderr, command.WaitDelay = outWrite, errWrite, pipeGrace
 	if err := command.Start(); err != nil {
 		return 0, err
 	}
 	lines := make(chan said, 256)
 	var readers sync.WaitGroup
 	readers.Add(2)
-	go scan(out, false, lines, &readers)
-	go scan(errs, true, lines, &readers)
+	go scan(outRead, false, lines, &readers)
+	go scan(errRead, true, lines, &readers)
 	go func() {
 		readers.Wait()
 		close(lines)
 	}()
-	for line := range lines {
-		var err error
-		if line.stderr {
-			err = record.Err(line.text)
-		} else {
-			err = record.Out(line.text)
-		}
-		if err != nil {
-			return 0, err
-		}
+	ended := make(chan error, 1)
+	go func() {
+		ended <- command.Wait()
+		outWrite.Close()
+		errWrite.Close()
+	}()
+	if err := keepLines(lines, record, command); err != nil {
+		<-ended
+		return 0, err
 	}
-	waitErr := command.Wait()
+	waitErr := <-ended
 	if ctx.Err() == context.DeadlineExceeded {
 		return command.ProcessState.ExitCode(), nil
 	}
 	var exit *exec.ExitError
-	if waitErr != nil && !asExit(waitErr, &exit) {
+	if waitErr != nil && !asExit(waitErr, &exit) && !errors.Is(waitErr, exec.ErrWaitDelay) {
 		return 0, waitErr
 	}
 	return command.ProcessState.ExitCode(), nil
+}
+
+// keepLines records each line until the channel closes. When the record cannot be written the process is killed and the rest is
+// read and dropped, so what reads the process's outputs ends, and the first failure is the answer.
+func keepLines(lines <-chan said, record *Recorder, command *exec.Cmd) error {
+	var failure error
+	for line := range lines {
+		if failure != nil {
+			continue
+		}
+		write := record.Out
+		if line.stderr {
+			write = record.Err
+		}
+		if failure = write(line.text); failure != nil {
+			_ = command.Process.Kill()
+		}
+	}
+	return failure
 }
 
 func scan(pipe io.Reader, stderr bool, lines chan<- said, done *sync.WaitGroup) {
