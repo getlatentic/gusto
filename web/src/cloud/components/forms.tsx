@@ -50,11 +50,13 @@ export function Submit({ className, ...props }: ComponentProps<typeof Button>) {
 export function OnceForm({
   button,
   busy,
+  testId = "confirm",
   children,
   ...form
 }: {
   button: string
   busy: string
+  testId?: string
   children?: ReactNode
 } & ComponentProps<"form">) {
   const [sent, setSent] = useState(false)
@@ -69,7 +71,7 @@ export function OnceForm({
       }}
     >
       {children}
-      <Submit aria-disabled={sent || undefined} data-testid="confirm">
+      <Submit aria-disabled={sent || undefined} data-testid={testId}>
         {sent ? busy : button}
       </Submit>
     </form>

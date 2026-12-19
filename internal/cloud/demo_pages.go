@@ -187,6 +187,10 @@ var demoNotices = map[string]string{
 }
 
 func (s *Server) extendDemo(w http.ResponseWriter, r *http.Request, person Person) {
+	if person.Role != Admin {
+		http.Redirect(w, r, "/demo/wait", http.StatusSeeOther)
+		return
+	}
 	_, err := s.Store.ExtendDemo(r.Context(), person.Org)
 	notice := ""
 	switch {
@@ -212,9 +216,13 @@ func (s *Server) stopDemoPage(w http.ResponseWriter, r *http.Request, person Per
 	s.render(w, http.StatusOK, "demo-stop", view{Title: "End your gusto demo"})
 }
 
-// stopDemo ends a visitor's demo now, which is what it does at the end of its time, and takes them to the page that
+// stopDemo ends a demo now, for the person who started it (a colleague brought in may not),, which is what it does at the end of its time, and takes them to the page that
 // says when it is done.
 func (s *Server) stopDemo(w http.ResponseWriter, r *http.Request, person Person) {
+	if person.Role != Admin {
+		http.Redirect(w, r, "/demo/wait", http.StatusSeeOther)
+		return
+	}
 	if err := s.Store.StopDemo(r.Context(), person.Org); err != nil {
 		http.Redirect(w, r, "/org", http.StatusSeeOther)
 		return

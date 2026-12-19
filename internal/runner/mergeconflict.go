@@ -29,7 +29,59 @@ func takeIn(ctx context.Context, g turnGit, merged, tip, base, first string, end
 	if len(conflicted) > mostConflicts {
 		return "", fmt.Errorf("merging in %s conflicts on %d files, more than %d", tip, len(conflicted), mostConflicts)
 	}
-	return withVersionsFrom(ctx, g, tree, resolutionOf(ctx, g, tip, end), conflicted)
+	return asResolved(ctx, g, tree, merged, tip, end, conflicted)
+}
+
+// asResolved takes each conflicted path as the agent resolved it, except those the turn restored, which are as the tip holds them.
+func asResolved(ctx context.Context, g turnGit, tree, merged, tip string, end turnEnd, conflicted []string) (string, error) {
+	resolution := resolutionOf(ctx, g, tip, end)
+	restored, err := restoredAbsent(ctx, g, merged, resolution, conflicted)
+	if err != nil {
+		return "", err
+	}
+	if len(restored) > 0 {
+		if tree, err = withVersionsFrom(ctx, g, tree, tip, restored); err != nil {
+			return "", err
+		}
+		conflicted = slices.DeleteFunc(conflicted, func(path string) bool { return slices.Contains(restored, path) })
+	}
+	if len(conflicted) == 0 {
+		return tree, nil
+	}
+	return withVersionsFrom(ctx, g, tree, resolution, conflicted)
+}
+
+// restoredAbsent is each conflicted path the tree merged into lacks, since the folder had lost the file before the turn, and that the
+// resolution holds, since the turn put it back: git's own merge saw the file in the folder and did not conflict, so what the pull
+// brought is the tip's version, and the turn's change is what the end holds beyond it.
+func restoredAbsent(ctx context.Context, g turnGit, merged, resolution string, conflicted []string) ([]string, error) {
+	held := func(tree string) (map[string]bool, error) {
+		listed, err := gitOut(ctx, withVars(g.env, "GIT_LITERAL_PATHSPECS=1"), nil,
+			append([]string{"ls-tree", "-z", "--name-only", "--full-tree", tree, "--"}, conflicted...)...)
+		if err != nil {
+			return nil, err
+		}
+		names := map[string]bool{}
+		for _, name := range strings.Split(string(listed), "\x00") {
+			names[name] = true
+		}
+		return names, nil
+	}
+	before, err := held(merged)
+	if err != nil {
+		return nil, err
+	}
+	after, err := held(resolution)
+	if err != nil {
+		return nil, err
+	}
+	var restored []string
+	for _, path := range conflicted {
+		if !before[path] && after[path] {
+			restored = append(restored, path)
+		}
+	}
+	return restored, nil
 }
 
 // mergedTips is a brought commit being merged into what the earlier ones made: merged is that so far, tip the commit, base the

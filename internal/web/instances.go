@@ -22,7 +22,7 @@ import (
 // this deployment cannot start sends the person back to the presets, saying so.
 func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
 	if _, found := s.harnessToSetUp(r); !found {
-		s.turnAway(w, r, "/presets", "this deployment cannot start "+r.URL.Query().Get("harness"))
+		s.turnAway(w, r, "/presets", "this deployment cannot start that kind of agent")
 		return
 	}
 	s.appPage(w, r)
@@ -47,7 +47,7 @@ type setUpHarness struct{ Name, Title, What, Mark string }
 func (s *Server) setUpData(r *http.Request) (map[string]any, error) {
 	entry, found := s.harnessToSetUp(r)
 	if !found {
-		return nil, failed{http.StatusNotFound, "this deployment cannot start " + r.URL.Query().Get("harness")}
+		return nil, failed{http.StatusNotFound, "this deployment cannot start that kind of agent"}
 	}
 	models := s.modelOptionsOf(s.offeredTo(r))
 	setups := []option{}
