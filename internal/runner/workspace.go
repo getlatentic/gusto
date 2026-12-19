@@ -290,6 +290,7 @@ func treeOf(ctx context.Context, dir task.Dir, head string, alsoLeftOut []string
 	if err != nil {
 		return "", folderScan{}, err
 	}
+	shareExclude(dir)
 	env := withLineEndings(ctx, dir, ownRepository(dir))
 	staged, err := readStaged(ctx, dir, env)
 	if err != nil {

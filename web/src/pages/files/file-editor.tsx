@@ -29,10 +29,10 @@ async function saveText(
     body,
   })
   if (answer.ok) return ""
-  // A session that ended answers 401. Loading the page again takes the person to sign in, and back to this page after.
+  // A session that ended answers 401. The page is not loaded again, which would lose the text: it stays in the box to be saved once
+  // the person has signed in again.
   if (answer.status === 401) {
-    window.location.reload()
-    return "you were signed out"
+    return "you were signed out. Sign in again in another tab, then save; what you wrote is still here"
   }
   const said = (await answer.json().catch(() => ({}))) as { error?: string }
   return said.error || "it was not saved"

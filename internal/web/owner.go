@@ -111,6 +111,17 @@ func (s *Server) mine(w http.ResponseWriter, r *http.Request) (instance.Instance
 	return held, found
 }
 
+// ownProject is mine for the person's own agents: a room is spoken in on its own pages, with its members and their agents, so it is
+// not found here.
+func (s *Server) ownProject(w http.ResponseWriter, r *http.Request) (instance.Instance, bool) {
+	held, found := s.mine(w, r)
+	if found && held.Room {
+		http.NotFound(w, r)
+		return instance.Instance{}, false
+	}
+	return held, found
+}
+
 func (s *Server) ownInstances(r *http.Request, all []instance.Instance) []instance.Instance {
 	var kept []instance.Instance
 	here := s.teamOf(r)

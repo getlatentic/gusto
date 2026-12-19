@@ -46,7 +46,7 @@ func (s *Server) instancesJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) instanceJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -54,7 +54,7 @@ func (s *Server) instanceJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) threadsJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -70,7 +70,7 @@ func (s *Server) threadsOf(id string) []instance.Thread {
 }
 
 func (s *Server) threadJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -176,7 +176,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 
 // newThreadJSON opens a conversation on one of the person's agents.
 func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -204,7 +204,7 @@ func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
 // saidJSON is one turn said in a person's own thread. An Idempotency-Key makes a retry the same turn: the task the first
 // send made is given back, with `already` true, and nothing is started.
 func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}

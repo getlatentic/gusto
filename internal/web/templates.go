@@ -131,10 +131,19 @@ func (s *Server) startTemplate(w http.ResponseWriter, r *http.Request) {
 		s.turnAway(w, r, back, limitedWords)
 		return
 	}
+	s.startFromTemplate(w, r, held, back, chosen)
+}
+
+// startFromTemplate starts the agent a template describes, under the same limits as any start, and seeds its folder.
+func (s *Server) startFromTemplate(w http.ResponseWriter, r *http.Request, held industry.Template, back, chosen string) {
 	wanted := instance.Instance{
 		Title:   held.Title,
 		Harness: chosen, Model: first(s.offeredTo(r)), Setup: held.Name,
 		Sensitivity: string(held.Sensitivity), Who: s.keeper.who(r), Team: team.Stored(s.teamOf(r)),
+	}
+	if _, why := s.askedWell(wanted); why != "" {
+		s.turnAway(w, r, back, why)
+		return
 	}
 	started, err := s.instances.Start(tasks.Name(held.Name, time.Now()), wanted)
 	if err != nil {

@@ -110,7 +110,6 @@
 91 27 internal/web/sharing.go:(*Server).serveApp
 40 11 internal/web/tasks_query.go:(*Server).readTaskQuery
 19 11 internal/web/templates.go:(*Server).runnersOf
-43 11 internal/web/templates.go:(*Server).startTemplate
 23 12 internal/web/usage_server.go:(*Server).UsageProvider
 85 4 internal/web/web.go:(*Server).Handler
 64 15 internal/web/workspace_write.go:(*Server).putFile
