@@ -6,6 +6,7 @@ import { RouterProvider } from "react-router/dom"
 import { vi } from "vitest"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { AppPagesProvider } from "@/router/app-pages"
 import { makeStore, type AppStore } from "@/store"
 
 // renderPage draws a page at an address, with the server answering /app/api from the data given, keyed by the page address.
@@ -39,11 +40,14 @@ export function renderRoutes(
     })
   )
   const store = makeStore()
-  const router = createMemoryRouter([route(store)], { initialEntries: [at] })
+  const routes = [route(store)]
+  const router = createMemoryRouter(routes, { initialEntries: [at] })
   const drawn = render(
     <Provider store={store}>
       <TooltipProvider>
-        <RouterProvider router={router} />
+        <AppPagesProvider routes={routes}>
+          <RouterProvider router={router} />
+        </AppPagesProvider>
       </TooltipProvider>
     </Provider>
   )

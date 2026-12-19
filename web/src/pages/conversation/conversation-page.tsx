@@ -30,7 +30,7 @@ import type { ConversationData } from "@/pages/conversation/types"
 import { useRoomForm } from "@/pages/conversation/use-room-form"
 import { useReplyEnded } from "@/pages/conversation/use-live-reply"
 import { useRoomLive } from "@/pages/conversation/use-room-live"
-import { withBase } from "@/lib/base"
+import { useGoTo } from "@/router/use-go-to"
 
 // ConversationPage is one conversation: with one agent, or a room of people and agents.
 export function ConversationPage() {
@@ -66,6 +66,7 @@ function Conversation({ page }: { page: ConversationData }) {
   useReplyEnded(page, live.turns.Turns ?? [])
   const forms = useRoomForm(page)
   const [dialog, showDialog] = useRoomDialog()
+  const goTo = useGoTo()
   const composer = useRef<ComposerHandle>(null)
   const [files, setFiles] = useState<OpenFile[]>([])
   const [current, setCurrent] = useState("")
@@ -132,12 +133,7 @@ function Conversation({ page }: { page: ConversationData }) {
               here={live.here}
               onDialog={showDialog}
               onFiles={() => {
-                if (!openFile(roomFilesTab, "Files"))
-                  window.location.assign(
-                    withBase(
-                      `/instances/${encodeURIComponent(page.Instance.ID)}/files?from=${encodeURIComponent(page.Path)}`
-                    )
-                  )
+                if (!openFile(roomFilesTab, "Files")) goTo(filesPagePath(page))
               }}
             />
           </PageBar>
@@ -191,4 +187,11 @@ function Conversation({ page }: { page: ConversationData }) {
       )}
     </ConversationContext.Provider>
   )
+}
+
+// filesPagePath is the room's files as a page of their own, for a window too narrow to open them beside the conversation. It
+// names the conversation, so the page can lead back to it.
+function filesPagePath(page: ConversationData): string {
+  const instance = encodeURIComponent(page.Instance.ID)
+  return `/instances/${instance}/files?from=${encodeURIComponent(page.Path)}`
 }
