@@ -18,6 +18,8 @@ type agent struct {
 	answers      map[string]string
 	asked        []string
 	granted      string
+	// holdPrompt leaves the prompt unanswered until the agent reads a cancel, as a long turn does.
+	holdPrompt bool
 }
 
 const dshCapabilities = `{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"close":{},"list":{},"resume":{}}},"authMethods":[]}`
@@ -35,6 +37,7 @@ func (a *agent) serve(t *testing.T, requests io.Reader, pipe io.WriteCloser) {
 		pipe.Close()
 	}()
 	replies := queueWriter(queued)
+	var held json.RawMessage
 	lines := bufio.NewScanner(requests)
 	for lines.Scan() {
 		var got struct {
@@ -55,8 +58,19 @@ func (a *agent) serve(t *testing.T, requests io.Reader, pipe io.WriteCloser) {
 			continue
 		}
 		a.asked = append(a.asked, got.Method)
+		if len(got.ID) == 0 {
+			if got.Method == "session/cancel" && held != nil {
+				fmt.Fprintf(replies, `{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}`+"\n", held)
+				held = nil
+			}
+			continue
+		}
 		for _, said := range a.before[got.Method] {
 			fmt.Fprintln(replies, said)
+		}
+		if got.Method == "session/prompt" && a.holdPrompt {
+			held = got.ID
+			continue
 		}
 		answer := a.answers[got.Method]
 		if got.Method == "initialize" {
@@ -78,6 +92,12 @@ func (q queueWriter) Write(line []byte) (int, error) {
 
 func run(t *testing.T, a *agent, turn Turn) (Ended, []string, error) {
 	t.Helper()
+	return runSeeing(t, a, turn, func(string) {})
+}
+
+// runSeeing runs a turn and shows see each line the client keeps, as it keeps it.
+func runSeeing(t *testing.T, a *agent, turn Turn, see func(line string)) (Ended, []string, error) {
+	t.Helper()
 	toAgent, fromClient := io.Pipe()
 	fromAgent, toClient := io.Pipe()
 	served := make(chan struct{})
@@ -88,6 +108,7 @@ func run(t *testing.T, a *agent, turn Turn) (Ended, []string, error) {
 	var kept []string
 	ended, err := Converse(fromClient, fromAgent, turn, func(line string) error {
 		kept = append(kept, line)
+		see(line)
 		return nil
 	})
 	fromClient.Close()
@@ -208,5 +229,47 @@ func TestAHarnessThatStopsMidTurnIsAFailure(t *testing.T) {
 	_, err := Converse(fromClient, fromAgent, Turn{Brief: "x"}, func(string) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), errClosed.Error()) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestATurnStoppedBeforeItsPromptIsNeverPrompted(t *testing.T) {
+	stop := make(chan struct{})
+	close(stop)
+	a := &agent{capabilities: dshCapabilities, answers: map[string]string{"session/new": `"result":{"sessionId":"s1"}`}}
+	ended, _, err := run(t, a, Turn{Brief: "fix it", Stop: stop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ended != (Ended{Session: "s1", Stop: "cancelled"}) {
+		t.Fatalf("the turn ended %+v", ended)
+	}
+	if strings.Contains(strings.Join(a.asked, " "), "session/prompt") {
+		t.Fatalf("the agent was asked %v", a.asked)
+	}
+}
+
+// The window between the stopped check and the prompt's write cannot be reached from outside prompt; its order holds
+// because the stop is watched for only after request returns.
+func TestAStopDuringTheTurnCancelsIt(t *testing.T) {
+	stop := make(chan struct{})
+	a := &agent{
+		capabilities: dshCapabilities,
+		answers:      map[string]string{"session/new": `"result":{"sessionId":"s1"}`},
+		before:       map[string][]string{"session/prompt": {chunk}},
+		holdPrompt:   true,
+	}
+	ended, _, err := runSeeing(t, a, Turn{Brief: "fix it", Stop: stop}, func(line string) {
+		if line == chunk {
+			close(stop)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ended.Stop != "cancelled" {
+		t.Fatalf("the turn ended %+v", ended)
+	}
+	if got := strings.Join(a.asked, " "); !strings.HasSuffix(got, "session/prompt session/cancel") {
+		t.Fatalf("the agent was asked %v", got)
 	}
 }
