@@ -17,7 +17,9 @@ const (
 // diffFile is one file's section of a patch: the header git writes about it,
 // then its hunks.
 type diffFile struct {
-	Name    string
+	Name string
+	// From is where git says a renamed file came from: a path the patch deletes, though no section of it is named so.
+	From    string
 	Meta    []string
 	Binary  bool
 	Deleted bool
@@ -60,33 +62,42 @@ func parseDiff(patch string) []diffFile {
 }
 
 type diffReader struct {
-	files  []diffFile
-	inHunk bool
-	old    int
-	new    int
+	files []diffFile
+	// counting keeps each file's name and counts and not its lines, for a patch read only to be summed.
+	counting bool
+	inHunk   bool
+	// inBinary is inside the encoded contents `git diff --binary` writes for a binary file, which are not lines to show.
+	inBinary bool
+	old      int
+	new      int
 }
 
 func (r *diffReader) read(line string) {
+	// A header's carriage return belongs to the patch's line ending; one in a hunk's line is the file's.
+	header := strings.TrimSuffix(line, "\r")
 	switch {
 	case strings.HasPrefix(line, "diff "):
-		r.startFile(line)
+		r.startFile(header)
+	case r.inBinary:
 	case strings.HasPrefix(line, "@@"):
-		r.startHunk(line)
+		r.startHunk(header)
 	case r.inHunk:
 		r.hunkLine(line)
 	default:
-		r.metaLine(line)
+		r.metaLine(header)
 	}
 }
 
 func (r *diffReader) startFile(header string) {
-	r.files = append(r.files, diffFile{Name: gitName(header)})
-	r.inHunk = false
+	r.files = append(r.files, diffFile{Name: keptName(gitName(header), header)})
+	r.inHunk, r.inBinary = false, false
 }
 
 func (r *diffReader) startHunk(header string) {
 	file := r.current()
-	file.Hunks = append(file.Hunks, hunk{Header: header})
+	if !r.counting {
+		file.Hunks = append(file.Hunks, hunk{Header: header})
+	}
 	r.old, r.new = hunkStart(header)
 	r.inHunk = true
 }
@@ -99,6 +110,9 @@ func (r *diffReader) hunkLine(line string) {
 		file.Added++
 	case removedLine:
 		file.Removed++
+	}
+	if r.counting {
+		return
 	}
 	last := &file.Hunks[len(file.Hunks)-1]
 	last.Lines = append(last.Lines, drawn)
@@ -126,13 +140,20 @@ func (r *diffReader) metaLine(line string) {
 	switch {
 	case strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "+++ "):
 		file.rename(line[4:])
+		return
 	case strings.HasPrefix(line, "Binary files "):
 		file.Binary = true
-		file.Meta = append(file.Meta, line)
+	case line == "GIT binary patch":
+		file.Binary = true
+		r.inBinary = true
+	case strings.HasPrefix(line, "rename to "):
+		file.Name = keptName(unquote(strings.TrimPrefix(line, "rename to ")), line)
+	case strings.HasPrefix(line, "rename from "):
+		file.From = keptName(unquote(strings.TrimPrefix(line, "rename from ")), line)
 	case strings.HasPrefix(line, "deleted file mode "):
 		file.Deleted = true
-		file.Meta = append(file.Meta, line)
-	default:
+	}
+	if !r.counting {
 		file.Meta = append(file.Meta, line)
 	}
 }
@@ -149,11 +170,21 @@ func (r *diffReader) current() *diffFile {
 // rename takes a name from a "---" or "+++" line. "+++" comes second, so the
 // new name wins, and a deleted file, whose "+++" is /dev/null, keeps its old one.
 func (f *diffFile) rename(path string) {
+	line := path
 	path, _, _ = strings.Cut(path, "\t")
 	if path == "/dev/null" {
 		return
 	}
-	f.Name = stripSide(unquote(path))
+	f.Name = keptName(stripSide(unquote(path)), line)
+}
+
+// keptName is a name read from line, as a summary may keep it. A name cut from a line keeps the whole line in memory, and the cache
+// counts perNameBytes beside each name for that; a line longer than that allows is copied out of, so a long line is not kept.
+func keptName(name, line string) string {
+	if len(line) > len(name)+perNameBytes {
+		return strings.Clone(name)
+	}
+	return name
 }
 
 var kinds = map[byte]string{'+': addedLine, '-': removedLine, ' ': contextLine, '\\': noteLine}
@@ -162,7 +193,7 @@ var kinds = map[byte]string{'+': addedLine, '-': removedLine, ' ': contextLine, 
 // context line whose leading space was stripped on the way, which some editors
 // and mail clients do.
 func classify(line string) diffLine {
-	if line == "" {
+	if line == "" || line == "\r" {
 		return diffLine{Kind: contextLine}
 	}
 	kind, known := kinds[line[0]]
@@ -216,6 +247,10 @@ func stripSide(path string) string {
 // bare. Git's quoting is C's, which Go's is close enough to for the octal
 // escapes it uses.
 func unquote(path string) string {
+	// Git quotes a name with double quotes alone; a name that begins with a backtick or a single quote is bare.
+	if !strings.HasPrefix(path, `"`) {
+		return path
+	}
 	if unquoted, err := strconv.Unquote(path); err == nil {
 		return unquoted
 	}

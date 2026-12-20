@@ -1,6 +1,6 @@
 import { BotCheck } from "@/cloud/components/bot-check"
 import { Quiet, Refusal, TextLink } from "@/cloud/components/cloud-card"
-import { Field, Submit } from "@/cloud/components/forms"
+import { Field, OnceForm } from "@/cloud/components/forms"
 import { PageIntro, SitePage } from "@/cloud/pages/site-page"
 import type { CloudPage } from "@/cloud/types"
 import { demoFormWords } from "@/domain/demo-form"
@@ -16,7 +16,12 @@ export function DemoFormPage({ page }: { page: CloudPage }) {
         className="mx-auto grid max-w-[26rem] gap-4 px-5 pb-14"
       >
         <Refusal>{page.Error}</Refusal>
-        <form className="grid gap-3" method="post" action="/demo">
+        <OnceForm
+          button={words.submit}
+          busy="Starting your demo…"
+          testId="start-demo"
+          action="/demo"
+        >
           <Field
             label="Your name"
             type="text"
@@ -48,8 +53,7 @@ export function DemoFormPage({ page }: { page: CloudPage }) {
             data-testid="demo-company"
           />
           {page.TurnstileSite && <BotCheck site={page.TurnstileSite} />}
-          <Submit data-testid="start-demo">{words.submit}</Submit>
-        </form>
+        </OnceForm>
         {words.offersCall && page.Book && (
           <Quiet className="text-center">
             Rather be shown? <TextLink href={page.Book}>Book a call</TextLink>

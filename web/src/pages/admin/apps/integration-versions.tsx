@@ -20,6 +20,7 @@ import type {
   VersionRow,
 } from "@/pages/admin/apps/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // OnFor chooses who the plugin is on for, by the addresses people sign in with.
 export function OnFor({ held }: { held: Integration }) {
@@ -37,7 +38,7 @@ export function OnFor({ held }: { held: Integration }) {
           company. Leave it empty for everybody. A team is a label a person
           chooses, and does not decide who may have what.
         </p>
-        <form
+        <SendOnceForm
           className="grid max-w-prose gap-3"
           method="post"
           action={withBase(`/admin/integrations/${held.Name}/for`)}
@@ -51,7 +52,7 @@ export function OnFor({ held }: { held: Integration }) {
           <div>
             <Button type="submit">Save</Button>
           </div>
-        </form>
+        </SendOnceForm>
       </CardContent>
     </Card>
   )
@@ -131,7 +132,7 @@ function VersionLine({
       </TableCell>
       <TableCell className="text-right">
         {version.ID !== held.On && (
-          <form
+          <SendOnceForm
             method="post"
             action={withBase(`${base}/enable`)}
             className="m-0"
@@ -140,7 +141,7 @@ function VersionLine({
             <Button variant="outline" size="sm" type="submit">
               Turn on
             </Button>
-          </form>
+          </SendOnceForm>
         )}
       </TableCell>
     </TableRow>

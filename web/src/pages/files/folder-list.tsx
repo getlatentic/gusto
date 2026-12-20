@@ -125,6 +125,17 @@ export function FolderList({
               </TableRow>
             )
           })}
+          {shown.filesCut && (
+            <TableRow className="hover:bg-transparent">
+              <TableCell
+                colSpan={3}
+                className="px-4 py-3 text-center text-xs whitespace-normal text-subtle"
+              >
+                Only the first {shown.files?.length ?? 0} files, by name, are
+                listed.
+              </TableCell>
+            </TableRow>
+          )}
           {folders.length + files.length === 0 && !state.making && (
             <TableRow className="hover:bg-transparent">
               <TableCell

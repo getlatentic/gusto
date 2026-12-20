@@ -58,8 +58,8 @@ func (s *Server) progressOf(record tasks.Record) turnProgress {
 	if kept, fresh := s.progress.get(record.ID, now); fresh {
 		return kept
 	}
-	ran := ranBy(record.Dir(s.index.Root()))
-	progress := turnProgress{Steps: len(ran)}
+	ran, steps := ranByCounted(record.Dir(s.index.Root()))
+	progress := turnProgress{Steps: steps}
 	if len(ran) > 0 {
 		latest := describe(ran[len(ran)-1])
 		progress.What, progress.Detail = latest.What, latest.Detail

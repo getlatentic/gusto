@@ -9,7 +9,8 @@ import { useAppDispatch } from "@/store"
 
 export type Loaded<T> =
   | { state: "loading"; data?: T }
-  | { state: "ready"; data: T }
+  // stale says why the data on show could not be read again, when it could not and the data of this address is still held.
+  | { state: "ready"; data: T; stale?: string }
   | { state: "failed"; status: number; message: string }
 
 export interface Reading {
@@ -28,6 +29,16 @@ export function useData<T>(path: string, reading: Reading = {}): Loaded<T> {
   })
   if (read.isError) {
     const error = read.error as ApiError
+    // A page that was shown stays while a later read fails, unless the person may not see it any more or it is gone.
+    if (
+      read.currentData !== undefined &&
+      ![401, 403, 404].includes(error.status)
+    )
+      return {
+        state: "ready",
+        data: read.currentData as T,
+        stale: error.message,
+      }
     return { state: "failed", status: error.status, message: error.message }
   }
   if (read.currentData !== undefined)

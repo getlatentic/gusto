@@ -67,7 +67,7 @@ func writeBundle(to io.Writer, dir task.Dir, root string) error {
 		return err
 	}
 	for _, branch := range []string{"out", "workspace"} {
-		if err := addTree(archive, filepath.Join(dir.Path(), branch), path.Join(root, branch)); err != nil {
+		if err := addTree(archive, filepath.Join(dir.Path(), branch), path.Join(root, branch), branch == "out"); err != nil {
 			return err
 		}
 	}
@@ -80,7 +80,7 @@ func writeBundle(to io.Writer, dir task.Dir, root string) error {
 // addTree walks one part of the task. A missing path is not an error: a runner
 // that was destroyed takes workspace/ with it and leaves out/ behind, and what
 // survives is still worth handing over.
-func addTree(archive *tar.Writer, from, to string) error {
+func addTree(archive *tar.Writer, from, to string, inOut bool) error {
 	return filepath.WalkDir(from, func(here string, entry fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -95,6 +95,10 @@ func addTree(archive *tar.Writer, from, to string) error {
 		info, err := entry.Info()
 		if err != nil {
 			return err
+		}
+		// A file the runner is still writing is not part of the record; only out/ holds them.
+		if info.Mode().IsRegular() && inOut && task.IsPart(entry.Name()) {
+			return nil
 		}
 		return add(archive, here, path.Join(to, filepath.ToSlash(within)), info)
 	})

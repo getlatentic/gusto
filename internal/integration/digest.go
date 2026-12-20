@@ -3,6 +3,7 @@ package integration
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -34,20 +35,24 @@ func digest(root, top string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		io.WriteString(hash, filepath.ToSlash(relative)+"\x00")
+		// Each part is written with its length, so no content can read as the end of a name or the start of another file.
+		name := filepath.ToSlash(relative)
+		fmt.Fprintf(hash, "%d:%s\n", len(name), name)
 		if info.Mode()&0o111 != 0 {
 			io.WriteString(hash, "x")
+		} else {
+			io.WriteString(hash, "-")
 		}
 		file, err := os.Open(path)
 		if err != nil {
 			return "", err
 		}
-		_, err = io.Copy(hash, file)
+		fmt.Fprintf(hash, "%d:", info.Size())
+		_, err = io.Copy(hash, io.LimitReader(file, info.Size()))
 		file.Close()
 		if err != nil {
 			return "", err
 		}
-		io.WriteString(hash, "\x00")
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }

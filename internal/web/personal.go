@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -47,7 +46,7 @@ func (s *Server) instancesJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) instanceJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -55,7 +54,7 @@ func (s *Server) instanceJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) threadsJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -71,7 +70,7 @@ func (s *Server) threadsOf(id string) []instance.Thread {
 }
 
 func (s *Server) threadJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -105,7 +104,7 @@ const mostFiles = 50000
 // filesJSON lists the regular files of an agent's folder. A link is not followed or listed, and git's own directory is not
 // part of the work.
 func (s *Server) filesJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.sharedOr404(w, r)
 	if !found {
 		return
 	}
@@ -120,8 +119,12 @@ func folderFiles(root string) ([]syncedFile, bool) {
 		switch {
 		case err != nil:
 			return nil
-		case entry.IsDir() && entry.Name() == ".git":
-			return fs.SkipDir
+		case strings.EqualFold(entry.Name(), ".git"):
+			// A folder, or the file a worktree or a submodule keeps there, in any letter case.
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		case !entry.Type().IsRegular():
 			return nil
 		case len(files) >= mostFiles:
@@ -145,7 +148,7 @@ func folderFiles(root string) ([]syncedFile, bool) {
 
 // fileBytes gives one file of an agent's folder whole, with ranges, resolved inside the folder as the viewer does.
 func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.sharedOr404(w, r)
 	if !found {
 		return
 	}
@@ -155,7 +158,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(resolved)
+	file, err := openInside(resolved)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -173,7 +176,7 @@ func (s *Server) fileBytes(w http.ResponseWriter, r *http.Request) {
 
 // newThreadJSON opens a conversation on one of the person's agents.
 func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -181,7 +184,16 @@ func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&asked)
-	thread, err := s.instances.NewThread(held.ID, strings.TrimSpace(asked.Title))
+	title := strings.TrimSpace(asked.Title)
+	if !within(title, mostTitle) {
+		answerJSON(w, http.StatusBadRequest, map[string]string{"error": "a title is at most 120 characters"})
+		return
+	}
+	thread, err := s.instances.NewThread(held.ID, title)
+	if errors.Is(err, instance.ErrFull) {
+		answerJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		answerJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -192,7 +204,7 @@ func (s *Server) newThreadJSON(w http.ResponseWriter, r *http.Request) {
 // saidJSON is one turn said in a person's own thread. An Idempotency-Key makes a retry the same turn: the task the first
 // send made is given back, with `already` true, and nothing is started.
 func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
-	held, found := s.mine(w, r)
+	held, found := s.ownProject(w, r)
 	if !found {
 		return
 	}
@@ -208,14 +220,16 @@ func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	var said struct {
 		Said string `json:"said"`
-		// Now stops what is running in the thread, so this is taken up as soon as the agent has cancelled it.
-		Now bool `json:"now"`
+		// Now makes this the next turn of the thread and stops the reply being written there. Running, when it is given, is the
+		// reply the caller saw being written, which alone is stopped; "" says they saw none.
+		Now     bool    `json:"now"`
+		Running *string `json:"running"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&said) != nil || strings.TrimSpace(said.Said) == "" {
 		answerJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"said": "..."}: what to say in this thread`})
 		return
 	}
-	record, already, err := s.startTurn(personOf(r), held, thread, strings.TrimSpace(said.Said), key)
+	record, already, note, err := s.sayIn(r, held, thread, strings.TrimSpace(said.Said), key, said.Now, seenOf(said.Running))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, quota.ErrExceeded) {
@@ -224,8 +238,27 @@ func (s *Server) saidJSON(w http.ResponseWriter, r *http.Request) {
 		answerJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	if said.Now && !already {
-		s.interrupt(r, record, personOf(r))
+	answer := map[string]any{"job": record.ID, "state": record.State, "already": already}
+	if note != "" {
+		answer["note"] = note
 	}
-	answerJSON(w, http.StatusAccepted, map[string]any{"job": record.ID, "state": record.State, "already": already})
+	answerJSON(w, http.StatusAccepted, answer)
+}
+
+// seenOf is the reply a caller of the API saw being written, when it names one.
+func seenOf(running *string) seenReply {
+	if running == nil {
+		return seenReply{}
+	}
+	return seenReply{named: true, id: *running}
+}
+
+// sayIn starts a turn for the person asking, and takes it up now when they ask, with a note when that was not done. A retried
+// send is the turn it already made, left as it is.
+func (s *Server) sayIn(r *http.Request, held instance.Instance, thread instance.Thread, said, key string, now bool, seen seenReply) (tasks.Record, bool, string, error) {
+	record, already, err := s.startTurn(personOf(r), held, thread, said, key)
+	if err != nil || already || !now {
+		return record, already, "", err
+	}
+	return record, false, s.steer(r, record, personOf(r), seen), nil
 }

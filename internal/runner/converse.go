@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getlatentic/gusto/internal/acp"
+	rawlines "github.com/getlatentic/gusto/internal/lines"
 	"github.com/getlatentic/gusto/pkg/task"
 )
 
@@ -84,32 +85,49 @@ func converse(ctx context.Context, command *exec.Cmd, cwd string, spec task.Spec
 }
 
 // started starts the harness with its standard input, output and errors piped to the runner.
-func started(command *exec.Cmd) (in io.WriteCloser, out, errs io.ReadCloser, err error) {
+func started(command *exec.Cmd) (in io.WriteCloser, out io.Reader, errs harnessPipes, err error) {
 	if in, err = command.StdinPipe(); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, harnessPipes{}, err
 	}
-	if out, err = command.StdoutPipe(); err != nil {
-		return nil, nil, nil, err
-	}
-	if errs, err = command.StderrPipe(); err != nil {
-		return nil, nil, nil, err
-	}
-	return in, out, errs, command.Start()
+	outRead, outWrite := io.Pipe()
+	errs.read, errs.write = io.Pipe()
+	errs.out = outWrite
+	command.Stdout, command.Stderr, command.WaitDelay = outWrite, errs.write, pipeGrace
+	return in, outRead, errs, command.Start()
+}
+
+// harnessPipes is where the harness's stderr is read and the ends its output is written to: the harness writes through pipes the
+// runner holds, so a process it left running with an output open does not keep the turn from ending, and what the runner has not
+// yet read is not lost when the harness ends.
+type harnessPipes struct {
+	read  *io.PipeReader
+	write *io.PipeWriter
+	out   *io.PipeWriter
 }
 
 // keepErrors records the harness's stderr until it closes, then waits for the
 // process, so the record is never written from two places at once.
-func keepErrors(errs io.Reader, record *Recorder, command *exec.Cmd) error {
-	lines := bufio.NewScanner(errs)
-	lines.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var failure error
-	for lines.Scan() {
-		if err := record.Err(lines.Text()); err != nil && failure == nil {
-			failure = err
+func keepErrors(errs harnessPipes, record *Recorder, command *exec.Cmd) error {
+	failed := make(chan error, 1)
+	go func() {
+		reader := bufio.NewReaderSize(errs.read, 64*1024)
+		var failure error
+		for {
+			text, err := rawlines.Read(reader, mostLine)
+			if err != nil {
+				break
+			}
+			if err := record.Err(text); err != nil && failure == nil {
+				failure = err
+			}
 		}
-	}
+		failed <- failure
+	}()
 	_ = command.Wait()
-	return failure
+	endGroup(command)
+	errs.write.Close()
+	errs.out.Close()
+	return <-failed
 }
 
 func hangUpOn(command *exec.Cmd, exited <-chan error) error {

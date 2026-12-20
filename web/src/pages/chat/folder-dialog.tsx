@@ -1,4 +1,4 @@
-import { useReducer, type KeyboardEvent } from "react"
+import { useEffect, useReducer, useRef, type KeyboardEvent } from "react"
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -99,6 +99,10 @@ function Browser({
 }) {
   const [state, move] = useReducer(explore, start, startExplorer)
   const here = useFolders(state.at)
+  const placeNow = useRef(state.at)
+  useEffect(() => {
+    placeNow.current = state.at
+  }, [state.at])
   const top = useFolders("")
   const dispatch = useAppDispatch()
   const choose = async () => {
@@ -108,9 +112,17 @@ function Browser({
       api.endpoints.page.initiate(foldersAt(place), { subscribe: false })
     )
     if (read.data) onChoose(read.data as ShownFolders)
+    else
+      move({
+        type: "failed",
+        problem: "That folder could not be read. Try again.",
+      })
   }
   // make makes a folder here, then reads this place and the projects again, with the new folder chosen.
+  const making = useRef(false)
   const make = async (name: string) => {
+    if (making.current) return
+    making.current = true
     const form = new FormData()
     form.set("at", state.at)
     form.set("name", name)
@@ -123,7 +135,8 @@ function Browser({
           { type: "Page", id: foldersAt("") },
         ])
       )
-      move({ type: "made", at: made.at })
+      // The answer selects the folder where it was made; a person who has gone to another place since is not taken back.
+      if (placeNow.current === state.at) move({ type: "made", at: made.at })
     } catch (err) {
       move({
         type: "failed",
@@ -131,6 +144,8 @@ function Browser({
           (err instanceof Error && err.message) ||
           "That folder could not be made.",
       })
+    } finally {
+      making.current = false
     }
   }
   const shown = here.shown
@@ -161,14 +176,38 @@ function Browser({
   }
   if (!shown) {
     return (
-      <p className="m-0 p-8 text-center text-sm text-subtle">
-        {here.failed ? "The folders could not be read." : "Looking…"}
-      </p>
+      <div className="grid justify-items-center gap-4 p-8 text-center text-sm text-subtle">
+        <p className="m-0">
+          {here.failed ? "The folders could not be read." : "Looking…"}
+        </p>
+        {here.failed && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                state.at
+                  ? move({ type: "open", at: "" })
+                  : dispatch(
+                      api.util.invalidateTags([
+                        { type: "Page", id: foldersAt("") },
+                      ])
+                    )
+              }
+            >
+              {state.at ? "Go to the projects" : "Try again"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+          </div>
+        )}
+      </div>
     )
   }
   return (
     <div
-      className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]"
+      className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto_auto]"
       onKeyDown={keys}
     >
       <Toolbar shown={shown} state={state} move={move} />
@@ -185,6 +224,11 @@ function Browser({
           onMake={(name) => void make(name)}
         />
       </div>
+      {state.problem && !state.making && (
+        <p role="alert" className="m-0 px-4 pt-2 text-xs text-bad">
+          {state.problem}
+        </p>
+      )}
       <DialogFooter className="m-0 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 rounded-none px-4 py-3 max-sm:grid-cols-[minmax(0,1fr)_auto]">
         <div className="flex items-center gap-2">
           <Button
@@ -457,6 +501,12 @@ function Contents({
             </span>
           </div>
         ))}
+        {shown.filesCut && (
+          <p className="m-0 px-4 py-3 text-center text-xs text-subtle">
+            Only the first {shown.files?.length ?? 0} files, by name, are
+            listed.
+          </p>
+        )}
         {folders.length + files.length === 0 && !state.making && (
           <p className="m-0 px-4 py-12 text-center text-sm text-subtle">
             {emptyWords(shown, state.filter)}

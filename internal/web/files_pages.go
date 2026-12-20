@@ -50,7 +50,7 @@ func (s *Server) placeOf(r *http.Request) (shownFolders, bool) {
 		return s.topFolders(r), true
 	}
 	held, found := s.instances.Get(id)
-	if !found || !s.inTeam(r, held.Team) || !(s.mayUse(r, held.Who) || s.inRoom(r, held)) {
+	if !found || !s.inTeam(r, held.Team) || !s.mayRead(r, held) {
 		return shownFolders{}, false
 	}
 	here, ok := s.agentFolderDir(id, dir)
@@ -162,7 +162,9 @@ func (s *Server) viewedIn(found foundFile, source bool) (viewedFile, error) {
 		file.Kind = kindText
 	}
 	s.fill(&file, found.resolved, found.info.Size())
-	editable(&file, found.resolved, found.info.Size(), found.held.Archived != 0)
+	// A save does not go through a link, so a file reached through one is only read.
+	_, throughLink := folderPath(s.instances.AgentFolder(found.held.ID), strings.TrimPrefix(found.path, "/"))
+	editable(&file, found.resolved, found.info.Size(), found.held.Archived != 0 || throughLink != nil)
 	return file, nil
 }
 

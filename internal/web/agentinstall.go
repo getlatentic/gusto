@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -41,7 +40,7 @@ func (s *Server) handInstall() bool {
 func (s *Server) installAgent(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	back := r.FormValue("back")
-	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") {
+	if !ownPath(back) {
 		back = "/members?new=1"
 	}
 	if !s.admin(r) || !s.installable(name) {

@@ -55,7 +55,8 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test
-        run: go test -race ./...
+        # The runner package drives real git through hundreds of scenarios, which takes over the ten minutes a package is given by default.
+        run: go test -race -timeout 20m ./...
 
   images:
     needs: test

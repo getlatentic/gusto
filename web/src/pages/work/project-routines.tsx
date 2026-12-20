@@ -46,7 +46,12 @@ export function ProjectRoutines({ page }: { page: ProjectData }) {
         <form
           method="post"
           action={withBase(`${at}/routines`)}
-          onSubmit={form.submit}
+          onSubmit={async (event) => {
+            const sent = event.currentTarget
+            const landed = await form.submit(event)
+            // What was added is in the list; the form is empty for the next one, unless the server said why not.
+            if (landed && !landed.includes("refused=")) sent.reset()
+          }}
           className="grid gap-4"
         >
           <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
@@ -88,7 +93,7 @@ function RoutineLine({
 }: {
   routine: Routine
   at: string
-  send: (form: HTMLFormElement) => Promise<void>
+  send: (form: HTMLFormElement) => Promise<unknown>
 }) {
   const last = routineLast(routine.Last)
   const mine = `${at}/routines/${encodeURIComponent(routine.ID)}`

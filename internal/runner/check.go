@@ -1,10 +1,11 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
+	"fmt"
 	"os/exec"
 
 	"github.com/getlatentic/gusto/internal/record"
@@ -36,12 +37,37 @@ func checkCommand(ctx context.Context, spec task.Spec, dir task.Dir, env []strin
 
 // askWith runs a check command already prepared, in a box or here.
 func askWith(spec task.Spec, command *exec.Cmd) (record.Verdict, []byte, error) {
-	output, err := command.CombinedOutput()
-	return record.Verdict{
-		Command: spec.Check,
-		Code:    command.ProcessState.ExitCode(),
-		Passed:  err == nil,
-	}, output, nil
+	output := &headWriter{most: mostCheckOutput}
+	command.Stdout, command.Stderr, command.WaitDelay = output, output, pipeGrace
+	_ = command.Run()
+	endGroup(command)
+	// A process the check left running does not make it fail, nor keep it from ending: its code is its answer.
+	code := command.ProcessState.ExitCode()
+	return record.Verdict{Command: spec.Check, Code: code, Passed: code == 0}, output.kept(), nil
+}
+
+// mostCheckOutput is how much of a check's output is kept: the check runs the repository's own code, which may print without end.
+const mostCheckOutput = 16 << 20
+
+// headWriter keeps the first most bytes written to it, takes the rest without keeping it, and says so at the end.
+type headWriter struct {
+	buf  bytes.Buffer
+	most int
+	cut  bool
+}
+
+func (w *headWriter) Write(p []byte) (int, error) {
+	room := max(w.most-w.buf.Len(), 0)
+	w.cut = w.cut || len(p) > room
+	w.buf.Write(p[:min(len(p), room)])
+	return len(p), nil
+}
+
+func (w *headWriter) kept() []byte {
+	if w.cut {
+		fmt.Fprintf(&w.buf, "\n[the rest of the output, after %d MiB, was not kept]\n", w.most>>20)
+	}
+	return w.buf.Bytes()
 }
 
 // checkWith runs the check within the run's ctx, in a process group that ends with it, behind a wall when wrap is given, and
@@ -64,12 +90,12 @@ func checkWith(ctx context.Context, spec task.Spec, dir task.Dir, env []string, 
 
 // keepCheck writes the check's answer and its whole output into the record.
 func keepCheck(dir task.Dir, verdict record.Verdict, output []byte) error {
-	if err := os.WriteFile(dir.OutFile("gate.log"), output, 0o644); err != nil {
+	if err := dir.WriteOut("gate.log", output); err != nil {
 		return err
 	}
 	text, err := json.MarshalIndent(verdict, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dir.OutFile("gates.json"), append(text, '\n'), 0o644)
+	return dir.WriteOut("gates.json", append(text, '\n'))
 }

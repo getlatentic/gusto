@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { filePanel } from "@/domain/panel-width"
 import { cn } from "@/lib/utils"
 import { RoomFiles } from "@/pages/conversation/room-files"
+import { isChangesHref, TurnChanges } from "@/pages/conversation/turn-changes"
 import { PanelFile } from "@/pages/files/panel-file"
 import type { ConversationData } from "@/pages/conversation/types"
 
@@ -26,6 +27,7 @@ export function FilePanel({
   onClose,
   onCloseAll,
   onOpen,
+  onSent,
 }: {
   page: ConversationData
   open: OpenFile[]
@@ -34,7 +36,14 @@ export function FilePanel({
   onClose: (href: string) => void
   onCloseAll: () => void
   onOpen: (href: string, name: string) => void
+  // onSent is where the server sent the person after a comment on a turn's changes, for a note it carries.
+  onSent: (landed: string) => void
 }) {
+  // Each open turn's changes stay drawn, hidden while another tab is shown, so an unsent comment and a send in flight outlive the
+  // switch.
+  const changes = open.map((file) => file.href).filter(isChangesHref)
+  if (isChangesHref(current) && !changes.includes(current))
+    changes.push(current)
   const { width, divider } = usePanelWidth(
     "gusto-files-w",
     filePanel,
@@ -106,10 +115,20 @@ export function FilePanel({
           <XIcon />
         </Button>
       </div>
+      {changes.map((href) => (
+        <div
+          key={href}
+          hidden={href !== current}
+          className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8"
+          data-testid={href === current ? "panel-changes" : undefined}
+        >
+          <TurnChanges href={href} onSent={onSent} shown={href === current} />
+        </div>
+      ))}
       {current === roomFilesTab ? (
         <RoomFiles page={page} onOpen={onOpen} />
       ) : (
-        <PanelFile key={current} href={current} />
+        !isChangesHref(current) && <PanelFile key={current} href={current} />
       )}
     </aside>
   )

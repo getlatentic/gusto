@@ -12,6 +12,7 @@ export interface ShownFolders {
   folders:
     { name: string; at: string; harness?: string; modified: number }[] | null
   files: { name: string; size: number; modified: number }[] | null
+  filesCut?: boolean
   harness?: string
 }
 
@@ -51,7 +52,7 @@ export function explore(state: Explorer, move: ExplorerMove): Explorer {
       return { ...startExplorer(state.back[state.back.length - 1]), back }
     }
     case "select":
-      return { ...state, selected: move.at }
+      return { ...state, selected: move.at, problem: "" }
     case "filter":
       return { ...state, filter: move.text }
     case "make":

@@ -1,3 +1,4 @@
+import { isPlainClick } from "@/lib/clicks"
 import { Fragment, useState, type ReactNode } from "react"
 import { DownloadIcon, SquarePenIcon } from "lucide-react"
 
@@ -90,7 +91,7 @@ function FileActions({
           href={page.Source}
           className={action}
           onClick={(event) => {
-            if (!onSource) return
+            if (!onSource || !isPlainClick(event)) return
             event.preventDefault()
             onSource()
           }}

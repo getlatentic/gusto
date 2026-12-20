@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Link, useNavigate } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 import type { DateRange } from "react-day-picker"
 import { CalendarIcon, CheckIcon, PlusCircleIcon, XIcon } from "lucide-react"
 
@@ -23,8 +23,8 @@ import {
 } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { dayFromISO, isoDay } from "@/lib/format"
-import type { UsageView } from "@/lib/types"
+import { dayFromISO, isoDay, utcToday } from "@/lib/format"
+import type { UsageFilters } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 // The usage's toolbar narrows the conversations as each control changes, with no button to press: a search, a span of days, and one
@@ -34,10 +34,11 @@ export function UsageToolbar({
   view,
   base,
 }: {
-  view: UsageView
+  view: UsageFilters
   base: string
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const value = (name: string) => view.Values[name]?.[0] ?? ""
   const go = (changes: Record<string, string>) => {
     const query = new URLSearchParams()
@@ -47,6 +48,12 @@ export function UsageToolbar({
     }
     for (const [name, chosen] of Object.entries(changes)) {
       if (chosen) query.set(name, chosen)
+    }
+    // The sort and the page size are the table's, not a filter's, so the server does not put them in Values: they stay as the
+    // address has them.
+    for (const kept of ["sort", "limit"]) {
+      const here = new URLSearchParams(location.search).get(kept)
+      if (here && !(kept in changes)) query.set(kept, here)
     }
     const text = query.toString()
     navigate(text ? `${base}?${text}` : base)
@@ -158,8 +165,7 @@ function DateRangeButton({
   const [open, setOpen] = useState(false)
   const shown: DateRange = { from: dayFromISO(from), to: dayFromISO(to) }
   const [picking, setPicking] = useState<DateRange | undefined>(shown)
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const today = utcToday(new Date())
   const choose = (range: DateRange | undefined) => {
     onChange(
       range?.from ? isoDay(range.from) : "",
@@ -223,6 +229,16 @@ function DateRangeButton({
           }
           selected={picking}
           disabled={{ after: today }}
+          // A day clicked twice is that one day: the range holds it as both its ends only once a second day is picked.
+          onDayClick={(day) => {
+            const held = picking?.from
+            if (
+              held &&
+              isoDay(held) === isoDay(day) &&
+              (!picking.to || isoDay(picking.to) === isoDay(day))
+            )
+              choose({ from: day, to: day })
+          }}
           onSelect={(range) => {
             setPicking(range)
             if (
@@ -322,7 +338,20 @@ function FacetButton({
 }
 
 // StateToggle shows every conversation, or only those whose latest turn failed, with how many failed this week.
-export function StateToggle({ states }: { states: UsageView["States"] }) {
+export interface ViewChoice {
+  Label: string
+  Href: string
+  Current: boolean
+  Count?: string
+}
+
+export function StateToggle({
+  states,
+  label = "Which conversations",
+}: {
+  states: ViewChoice[]
+  label?: string
+}) {
   const navigate = useNavigate()
   const current = states.find((state) => state.Current)?.Label ?? "All"
   return (
@@ -330,7 +359,7 @@ export function StateToggle({ states }: { states: UsageView["States"] }) {
       variant="outline"
       size="sm"
       value={[current]}
-      aria-label="Which conversations"
+      aria-label={label}
       onValueChange={(next) => {
         const state = states.find((each) => each.Label === next[0])
         if (state && !state.Current) navigate(state.Href)

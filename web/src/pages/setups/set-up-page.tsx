@@ -10,6 +10,7 @@ import { FormField } from "@/pages/setups/form-field"
 import type { SetUpData } from "@/pages/setups/types"
 import { WorkMark } from "@/pages/setups/work-mark"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const crumbs = [{ label: "Start an agent", href: "/presets" }]
 
@@ -50,7 +51,7 @@ function SetUpForm({ page }: { page: SetUpData }) {
   return (
     <Card className="max-w-xl">
       <CardContent>
-        <form
+        <SendOnceForm
           className="grid gap-4"
           method="post"
           action={withBase("/instances")}
@@ -106,7 +107,7 @@ function SetUpForm({ page }: { page: SetUpData }) {
               Start
             </Button>
           </div>
-        </form>
+        </SendOnceForm>
       </CardContent>
     </Card>
   )

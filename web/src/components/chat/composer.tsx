@@ -3,6 +3,7 @@ import { ArrowUpIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { composing } from "@/lib/composing"
 
 // grow fits the box to what is written in it, up to its most.
 function grow(box: HTMLTextAreaElement) {
@@ -16,7 +17,7 @@ export function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
     event.defaultPrevented ||
     event.key !== "Enter" ||
     event.shiftKey ||
-    event.nativeEvent.isComposing
+    composing(event)
   )
     return
   event.preventDefault()
@@ -53,7 +54,7 @@ export function Composer({
   describedBy?: string
   autoFocus?: boolean
   canSend: boolean
-  // sendLabel is what the send button says it does, as Send now does while a reply is being written.
+  // sendLabel is what the send button says it does, as Queue does while a reply is being written.
   sendLabel?: string
   onWrite?: (text: string) => void
   boxRef?: Ref<HTMLTextAreaElement>

@@ -69,6 +69,19 @@ func (b liveBackend) Authorize(viewer roomlive.Viewer, room string) error {
 	return nil
 }
 
+// AuthorizeLive asks the rule every route that opens a conversation asks: the person is signed in, and may open it, as a member
+// of the room or as whoever may use the agent. A conversation that is not a room has only its live channel.
+func (b liveBackend) AuthorizeLive(viewer roomlive.Viewer, room string) error {
+	r := sessionOf(viewer).request(room)
+	if !b.s.keeper.knows(r) {
+		return roomlive.ErrUnauthenticated
+	}
+	if _, found := b.s.shared(r); !found {
+		return roomlive.ErrNotFound
+	}
+	return nil
+}
+
 func sessionOf(viewer roomlive.Viewer) liveSession {
 	session, _ := viewer.Session.(liveSession)
 	return session

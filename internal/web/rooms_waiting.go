@@ -26,7 +26,11 @@ func (s *Server) holdingOf(held instance.Instance, record tasks.Record) string {
 	}
 	if wait.Reason == tasks.AgentBusy {
 		if agent, found := held.AgentByID(record.Agent); found {
-			return fmt.Sprintf("Waiting for %s to finish the message before this one. Number %d in line.", agent.Name, wait.Position)
+			doing := s.agentDoing(record.ID)
+			if doing == "" {
+				doing = "the message before this one"
+			}
+			return fmt.Sprintf("Waiting for %s to finish %s. Number %d in line.", agent.Name, doing, wait.Position)
 		}
 	}
 	return waitWords(wait)

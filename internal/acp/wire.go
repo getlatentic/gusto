@@ -8,6 +8,8 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+
+	"github.com/getlatentic/gusto/internal/lines"
 )
 
 // message is any JSON-RPC line: a request carries a method and an id, a
@@ -25,6 +27,9 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// mostLine is the longest line of the agent's that is kept whole.
+const mostLine = 16 * 1024 * 1024
+
 func (e *rpcError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.Code) }
 
 // conn is the client end of one agent's stdio. Everything the agent says is
@@ -34,7 +39,7 @@ func (e *rpcError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.C
 // the agent asks for is answered cancelled, as the protocol has a client do.
 type conn struct {
 	in    io.Writer
-	lines *bufio.Scanner
+	lines *bufio.Reader
 	keep  func(line string) error
 	muted bool
 	next  int
@@ -44,9 +49,17 @@ type conn struct {
 }
 
 func newConn(in io.Writer, out io.Reader, keep func(string) error) *conn {
-	lines := bufio.NewScanner(out)
-	lines.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	return &conn{in: in, lines: lines, keep: keep}
+	return &conn{in: in, lines: bufio.NewReaderSize(out, 64*1024), keep: keep}
+}
+
+// line is the next line the agent wrote. One longer than mostLine is cut, so it is kept as text and the lines after it are still
+// read; an agent that has closed its output is an error for the call.
+func (c *conn) line(method string) (string, error) {
+	line, err := lines.Read(c.lines, mostLine)
+	if errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("%s: %w", method, errClosed)
+	}
+	return line, err
 }
 
 // call sends one request and reads until its answer.
@@ -65,8 +78,12 @@ func (c *conn) request(method string, params any) (int, error) {
 
 // answer reads until the answer to request id, serving whatever the agent asks of the client on the way.
 func (c *conn) answer(method string, id int) (json.RawMessage, error) {
-	for c.lines.Scan() {
-		result, done, err := c.read(c.lines.Text(), fmt.Sprint(id))
+	for {
+		line, err := c.line(method)
+		if err != nil {
+			return nil, err
+		}
+		result, done, err := c.read(line, fmt.Sprint(id))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", method, err)
 		}
@@ -74,10 +91,6 @@ func (c *conn) answer(method string, id int) (json.RawMessage, error) {
 			return result, nil
 		}
 	}
-	if err := c.lines.Err(); err != nil {
-		return nil, err
-	}
-	return nil, fmt.Errorf("%s: %w", method, errClosed)
 }
 
 // read takes one line from the agent: a request is served, anything else is kept, and the answer to id ends the wait.

@@ -3,6 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import type { Integration, ShownServer } from "@/pages/admin/apps/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // Programs are the servers a version brought to run itself. They run only once an admin allows them, for that version only.
 export function Programs({
@@ -40,7 +41,7 @@ export function Programs({
           <p className="m-0">
             <strong>Allowed.</strong>
           </p>
-          <form
+          <SendOnceForm
             method="post"
             action={withBase(`${base}/refuse`)}
             className="m-0"
@@ -48,10 +49,10 @@ export function Programs({
             <Button variant="outline" size="sm" type="submit">
               Stop allowing them
             </Button>
-          </form>
+          </SendOnceForm>
         </>
       ) : (
-        <form
+        <SendOnceForm
           className="grid max-w-prose gap-3"
           method="post"
           action={withBase(`${base}/allow`)}
@@ -64,7 +65,7 @@ export function Programs({
           <div>
             <Button type="submit">Allow the programs</Button>
           </div>
-        </form>
+        </SendOnceForm>
       )}
     </>
   )

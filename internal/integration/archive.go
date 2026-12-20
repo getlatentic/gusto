@@ -138,13 +138,49 @@ func (s *sink) folder(name string) error {
 	if err != nil {
 		return err
 	}
+	if s.files++; s.files > s.maxFiles {
+		return rejected("it holds more than %d files and folders", s.maxFiles)
+	}
 	return os.MkdirAll(target, 0o755)
 }
 
-func (s *sink) zip(data []byte) error {
-	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+// directoryAllowance is how many bytes of a zip's central directory one allowed file may take. archive/zip holds the whole directory
+// before the files can be counted, so what it may read is bounded: from the end of the upload, where the directory is, and nowhere else.
+const directoryAllowance = 1024
+
+// errTooManyFiles is what a zip's reads end with when its directory is larger than the files a plugin may hold take.
+var errTooManyFiles = errors.New("the zip's directory is too large")
+
+// boundedReads is a reader of an upload that gives up when more has been read from it than a directory of the files allowed holds.
+type boundedReads struct {
+	data   []byte
+	budget int
+}
+
+func (b *boundedReads) ReadAt(p []byte, off int64) (int, error) {
+	if b.budget -= len(p); b.budget < 0 {
+		return 0, errTooManyFiles
+	}
+	return bytes.NewReader(b.data).ReadAt(p, off)
+}
+
+// openZip reads a zip's directory, unless it is larger than the files a plugin may hold take. The end records, with the longest
+// comment a zip holds, and zip64's, are read as well as the directory.
+func openZip(data []byte, maxFiles int) (*zip.Reader, error) {
+	reader, err := zip.NewReader(&boundedReads{data: data, budget: maxFiles*directoryAllowance + 1<<17}, int64(len(data)))
+	if errors.Is(err, errTooManyFiles) {
+		return nil, rejected("it holds more than %d files", maxFiles)
+	}
 	if err != nil {
-		return rejected("the upload is not a zip: %v", err)
+		return nil, rejected("the upload is not a zip: %v", err)
+	}
+	return reader, nil
+}
+
+func (s *sink) zip(data []byte) error {
+	reader, err := openZip(data, s.maxFiles)
+	if err != nil {
+		return err
 	}
 	for _, entry := range reader.File {
 		switch {
@@ -177,7 +213,7 @@ func (s *sink) tarGz(data []byte) error {
 		return rejected("the upload is not gzip: %v", err)
 	}
 	defer zipped.Close()
-	archive := tar.NewReader(zipped)
+	archive := tar.NewReader(&inflated{from: zipped, left: s.maxBytes + int64(s.maxFiles)*tarOverhead})
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -199,6 +235,28 @@ func (s *sink) tarGz(data []byte) error {
 			return err
 		}
 	}
+}
+
+// tarOverhead is what a tar entry may take beyond its contents: its header, its padding and its extended headers.
+const tarOverhead = 4096
+
+// inflated reads at most left bytes of what a gzip stream unpacks to, so the bytes of an archive that are not files, which are never
+// counted as written, still end at a limit.
+type inflated struct {
+	from io.Reader
+	left int64
+}
+
+func (i *inflated) Read(p []byte) (int, error) {
+	if i.left <= 0 {
+		return 0, rejected("it unpacks to more than the plugin may hold")
+	}
+	if int64(len(p)) > i.left {
+		p = p[:i.left]
+	}
+	n, err := i.from.Read(p)
+	i.left -= int64(n)
+	return n, err
 }
 
 func kind(flag byte) string {

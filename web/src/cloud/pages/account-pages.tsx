@@ -9,6 +9,8 @@ import {
 } from "@/cloud/components/cloud-card"
 import { OnceForm, Submit } from "@/cloud/components/forms"
 import type { CloudPage } from "@/cloud/types"
+import { plural } from "@/lib/format"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // ConfirmPage is where a mailed link lands: one press confirms it, so a mail scanner that opens the link does not use it.
 export function ConfirmPage({ page }: { page: CloudPage }) {
@@ -32,7 +34,7 @@ export function OrgsPage({ page }: { page: CloudPage }) {
       <BrandBar />
       <Heading>Choose an organization</Heading>
       <Quiet>
-        {page.Email} is in {orgs.length} organizations.
+        {page.Email} is in {orgs.length} {plural(orgs.length, "organization")}.
       </Quiet>
       <ul className="m-0 grid list-none gap-2 p-0" data-testid="orgs">
         {orgs.map((org) => (
@@ -94,9 +96,9 @@ export function LeasePage({ page }: { page: CloudPage }) {
         <p className="m-0">It is about to remove itself.</p>
       )}
       {lease?.CanExtend ? (
-        <form className="grid" method="post" action="/lease/extend">
+        <SendOnceForm className="grid" method="post" action="/lease/extend">
           <Submit data-testid="extend">Keep it for {lease.Step} more</Submit>
-        </form>
+        </SendOnceForm>
       ) : (
         <Quiet>It cannot be kept any longer than this.</Quiet>
       )}

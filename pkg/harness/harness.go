@@ -152,6 +152,10 @@ type Adapter struct {
 	ToolInput  string `json:"toolInput,omitempty"`
 	ToolStatus string `json:"toolStatus,omitempty"`
 	ToolTitle  string `json:"toolTitle,omitempty"`
+	// ToolID is where an agent names a tool call, on the line that starts it and on the line that ends it. ToolOutcome is
+	// where the ending line, one the "toolEnd" purpose of When picks, says how the call went.
+	ToolID      string `json:"toolId,omitempty"`
+	ToolOutcome string `json:"toolOutcome,omitempty"`
 	// SessionID is where the agent says what it calls this conversation.
 	SessionID    string `json:"sessionId,omitempty"`
 	InputTokens  string `json:"inputTokens,omitempty"`
@@ -395,6 +399,24 @@ func Number(line map[string]any, path string) (float64, bool) {
 func (a Adapter) Says(line map[string]any) bool   { return a.reads("text", line) }
 func (a Adapter) Counts(line map[string]any) bool { return a.reads("usage", line) }
 func (a Adapter) Ran(line map[string]any) bool    { return a.reads("tool", line) }
+
+// Ends says whether a line ends a tool call. Only an adapter that names its ending lines has any, as most lines would
+// otherwise match.
+func (a Adapter) Ends(line map[string]any) bool {
+	return a.When["toolEnd"] != nil && a.reads("toolEnd", line)
+}
+
+// Outcome reads how a tool call went from what an agent said of it: whether it has ended, and whether it failed. ACP says
+// "completed" or "failed", and a harness that says whether it erred says true or false.
+func Outcome(said any) (ended, failed bool) {
+	switch strings.ToLower(fmt.Sprint(said)) {
+	case "failed", "failure", "error", "true":
+		return true, true
+	case "completed", "success", "succeeded", "false":
+		return true, false
+	}
+	return false, false
+}
 
 func (a Adapter) reads(purpose string, line map[string]any) bool {
 	for path, want := range a.When[purpose] {

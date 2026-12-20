@@ -175,7 +175,7 @@ func daysOf(report spend.Report, measure string, now time.Time) []bar {
 		if most > 0 {
 			days[i].Height = 100 * amount(tally, measure) / most
 		}
-		days[i].Says = fmt.Sprintf("%s: %s, %d calls, %s tokens", days[i].Date, tally.Money(), tally.Calls,
+		days[i].Says = fmt.Sprintf("%s: %s, %d %s, %s tokens", days[i].Date, tally.Money(), tally.Calls, plural(int(tally.Calls), "call"),
 			compact(tally.InputTokens+tally.OutputTokens))
 	}
 	return days

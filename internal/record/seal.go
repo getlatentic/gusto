@@ -35,7 +35,7 @@ func (a Attestation) String() string {
 
 // Seal signs manifest.json as it is on disk.
 func Seal(dir task.Dir, signer signing.Signer) error {
-	manifest, err := os.ReadFile(dir.OutFile("manifest.json"))
+	manifest, err := dir.ReadOut("manifest.json", mostManifest)
 	if err != nil {
 		return err
 	}
@@ -98,10 +98,13 @@ func sealComplaints(dir task.Dir) []string {
 	return nil
 }
 
+// mostSignature is the largest signature file that is read; the agent can leave a file of any size at its name.
+const mostSignature = 1 << 20
+
 // sealed reads the signature and the manifest bytes it signs. Found is false
 // when there is no signature.
 func sealed(dir task.Dir) (signing.Signature, []byte, bool, error) {
-	text, err := os.ReadFile(dir.OutFile(SignatureFile))
+	text, err := dir.ReadOut(SignatureFile, mostSignature)
 	if errors.Is(err, os.ErrNotExist) {
 		return signing.Signature{}, nil, false, nil
 	}
@@ -112,6 +115,6 @@ func sealed(dir task.Dir) (signing.Signature, []byte, bool, error) {
 	if err != nil {
 		return signing.Signature{}, nil, false, err
 	}
-	manifest, err := os.ReadFile(dir.OutFile("manifest.json"))
+	manifest, err := dir.ReadOut("manifest.json", mostManifest)
 	return signature, manifest, err == nil, err
 }

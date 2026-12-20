@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,8 +201,10 @@ func TestAnACPHarnessIsReadWhereTheProtocolSaysThings(t *testing.T) {
 		t.Errorf("transcript = %q, want %q: each message its own paragraph, and no thinking", said, want)
 	}
 	ran, _ := os.ReadFile(dir.OutFile("commands.jsonl"))
-	if lines := strings.Split(strings.TrimSpace(string(ran)), "\n"); len(lines) != 1 || !strings.Contains(lines[0], `"tool":"edit"`) {
-		t.Errorf("commands = %s, want the one call, once", ran)
+	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"tool":"edit"`) || !strings.Contains(lines[0], `"id":"c1"`) ||
+		lines[1] != `{"failed":false,"of":"c1"}` {
+		t.Errorf("commands = %s, want the one call, once, and then how it went", ran)
 	}
 	if tokens == nil || *tokens != 1000 {
 		t.Errorf("tokens = %v, want the total the harness stated", tokens)
@@ -285,4 +288,39 @@ func jsonlOpencode(t *testing.T) harness.Adapter {
 		t.Fatal(err)
 	}
 	return adapter
+}
+
+// A call is written when it starts and its failure is said only later, so the record writes how it went on a line of its
+// own, and only once the call is over.
+func TestAFailedACPToolCallIsWrittenDownAsFailed(t *testing.T) {
+	dir := task.Dir(t.TempDir())
+	if err := dir.Make(); err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := harness.Load("", "dsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := Open(dir, adapter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"%s"}}}`
+	for _, line := range []string{
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"c1","title":"bash","status":"pending","rawInput":{"command":"make test"}}}}`,
+		fmt.Sprintf(update, "in_progress"),
+		fmt.Sprintf(update, "failed"),
+	} {
+		if err := record.Out(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := record.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ran, _ := os.ReadFile(dir.OutFile("commands.jsonl"))
+	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
+	if len(lines) != 2 || lines[1] != `{"failed":true,"of":"c1"}` {
+		t.Errorf("commands = %s, want the call and that it failed, and nothing for the update while it ran", ran)
+	}
 }

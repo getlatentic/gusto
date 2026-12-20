@@ -155,6 +155,8 @@ export interface TaskData {
     Sites: { Host: string; Times: number }[] | null
   } | null
   Files: { Name: string; SHA256: string }[] | null
+  // FilesCut says more files are named by the record than Files lists.
+  FilesCut?: boolean
   Proof: Proof | null
   StoppedByCap?: { Cap: string; Reason: string }
   Home?: { Outcome: string; Used: string; Limit: string } | null

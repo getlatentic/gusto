@@ -5,6 +5,7 @@ import { Section } from "@/components/section"
 import type { SkillSetData } from "@/pages/admin/apps/types"
 import { NoServers, UseLine } from "@/components/skill-set/set-gives"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // SkillSetSide is what the set is given besides its skills: the deployment's MCP servers, and imported plugins.
 export function SkillSetSide({ page }: { page: SkillSetData }) {
@@ -35,7 +36,7 @@ function Kept({ name, values }: { name: string; values: string[] }) {
 function ServersForm({ page }: { page: SkillSetData }) {
   const plugins = page.Imported.filter((each) => each.Chosen)
   return (
-    <form
+    <SendOnceForm
       className="grid gap-3"
       method="post"
       action={withBase("/admin/skill-sets")}
@@ -60,14 +61,14 @@ function ServersForm({ page }: { page: SkillSetData }) {
           Save
         </Button>
       </div>
-    </form>
+    </SendOnceForm>
   )
 }
 
 function IntegrationsForm({ page }: { page: SkillSetData }) {
   const servers = page.Servers.filter((each) => each.Chosen)
   return (
-    <form
+    <SendOnceForm
       className="mb-3 grid gap-3"
       method="post"
       action={withBase("/admin/skill-sets")}
@@ -87,6 +88,6 @@ function IntegrationsForm({ page }: { page: SkillSetData }) {
           Save
         </Button>
       </div>
-    </form>
+    </SendOnceForm>
   )
 }

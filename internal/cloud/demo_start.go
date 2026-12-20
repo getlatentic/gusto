@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/dbkit"
 )
@@ -21,7 +22,7 @@ func (s *Store) StartDemo(ctx context.Context, name, email, company string) (Per
 		return Person{}, Org{}, errors.New("this host offers no demo")
 	case s.DemosPaused(ctx):
 		return Person{}, Org{}, ErrDemoPaused
-	case name == "" || len(name) > 80:
+	case name == "" || utf8.RuneCountInString(name) > 80:
 		return Person{}, Org{}, ErrDemoNeedsName
 	case strings.TrimSpace(company) == "":
 		return Person{}, Org{}, ErrNeedCompany

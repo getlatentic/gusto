@@ -13,6 +13,7 @@ import { usePageData } from "@/lib/api"
 import { FormField } from "@/pages/setups/form-field"
 import type { BlankData } from "@/pages/setups/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const crumbs = [{ label: "New agent", href: "/presets" }]
 
@@ -47,7 +48,7 @@ function BlankForm({ page }: { page: BlankData }) {
   return (
     <Card className="max-w-xl">
       <CardContent>
-        <form
+        <SendOnceForm
           className="grid gap-4"
           method="post"
           action={withBase("/instances")}
@@ -128,7 +129,7 @@ function BlankForm({ page }: { page: BlankData }) {
               Start
             </Button>
           </div>
-        </form>
+        </SendOnceForm>
       </CardContent>
     </Card>
   )

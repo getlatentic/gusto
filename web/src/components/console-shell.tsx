@@ -12,6 +12,7 @@ import { useChildPath } from "@/router/use-child-path"
 import type { ConsoleShell as Shell } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // The console is the admin's own place: its sections down the side, one way back to the pages everybody uses, and no other
 // link between the two.
@@ -89,14 +90,14 @@ function ConsoleNav({ shell, onGo }: { shell?: Shell; onGo?: () => void }) {
       <a className={item} href={withBase("/")}>
         <ArrowLeftIcon /> Back to gusto
       </a>
-      <form method="post" action={withBase("/logout")} className="m-0">
+      <SendOnceForm method="post" action={withBase("/logout")} className="m-0">
         <button
           type="submit"
           className={cn(item, "cursor-pointer border-0 bg-transparent")}
         >
           <LogOutIcon /> Sign out
         </button>
-      </form>
+      </SendOnceForm>
     </nav>
   )
 }
@@ -104,7 +105,11 @@ function ConsoleNav({ shell, onGo }: { shell?: Shell; onGo?: () => void }) {
 // sectionOf is the console section a page belongs to.
 function sectionOf(path: string): string {
   if (path === "/admin") return "overview"
-  if (path.startsWith("/admin/usage") || path.startsWith("/admin/spending"))
+  if (
+    path.startsWith("/admin/usage") ||
+    path.startsWith("/admin/spending") ||
+    path.startsWith("/admin/requests")
+  )
     return "usage"
   if (
     path.startsWith("/admin/skill-sets/") ||

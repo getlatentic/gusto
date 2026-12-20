@@ -35,6 +35,7 @@ import { usePageData } from "@/lib/api"
 import { initial, usd } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // The organization's budgets as the server keeps them. Each person's budget stops their agents; the organization's only warns.
 export interface OrgBudget {
@@ -286,7 +287,7 @@ function OwnBudget({ row }: { row: BudgetRow }) {
         <EllipsisIcon />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72">
-        <form
+        <SendOnceForm
           method="post"
           action={withBase("/admin/member-budget")}
           className="grid gap-2"
@@ -315,7 +316,7 @@ function OwnBudget({ row }: { row: BudgetRow }) {
           <p className="m-0 text-xs text-muted-foreground">
             Leave it empty to use everyone&apos;s budget again.
           </p>
-        </form>
+        </SendOnceForm>
       </PopoverContent>
     </Popover>
   )
@@ -334,7 +335,7 @@ function BudgetsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="budgets-dialog">
-        <form
+        <SendOnceForm
           method="post"
           action={withBase("/admin/budget")}
           className="grid gap-4"
@@ -389,7 +390,7 @@ function BudgetsDialog({
               Save
             </Button>
           </DialogFooter>
-        </form>
+        </SendOnceForm>
       </DialogContent>
     </Dialog>
   )

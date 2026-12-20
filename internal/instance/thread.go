@@ -44,12 +44,29 @@ type Thread struct {
 // a title changes.
 func (s *Store) NewThread(id, title string) (Thread, error) { return s.NewThreadIn(id, title, "") }
 
+// mostThreads is how many conversations one instance keeps. Each is a file, read whole to number the next one.
+const mostThreads = 500
+
+// ErrFull is that an agent already keeps the most conversations or routines it may.
+var ErrFull = errors.New("an agent keeps no more")
+
+// roomForThread is an error when the instance keeps the most conversations it may. The caller holds the guard.
+func (s *Store) roomForThread(id string) error {
+	if len(s.threads[id]) >= mostThreads {
+		return fmt.Errorf("%w: at most %d conversations", ErrFull, mostThreads)
+	}
+	return nil
+}
+
 // NewThreadIn opens a conversation that works in a folder of the instance's folder.
 func (s *Store) NewThreadIn(id, title, dir string) (Thread, error) {
 	s.guard.Lock()
 	defer s.guard.Unlock()
 	if _, found := s.held[id]; !found {
 		return Thread{}, fmt.Errorf("no instance called %s", id)
+	}
+	if err := s.roomForThread(id); err != nil {
+		return Thread{}, err
 	}
 	return s.openIn(id, title, dir)
 }
@@ -196,6 +213,52 @@ func (s *Store) Said(id, thread, task, remembered string) error {
 	if err == nil && task != "" {
 		s.record(id, thread, KindTurn, task)
 	}
+	return err
+}
+
+// Unsay takes a turn off a thread, as a message taken back before it was answered. Taking one that is not there does
+// nothing.
+func (s *Store) Unsay(id, thread, task string) error {
+	s.guard.Lock()
+	defer s.guard.Unlock()
+	_, err := s.amend(id, thread, func(held *Thread) bool {
+		at := slices.Index(held.Turns, task)
+		if at < 0 {
+			return false
+		}
+		held.Turns = slices.Delete(held.Turns, at, at+1)
+		return true
+	})
+	return err
+}
+
+// Arrange lists a thread's turns that wait in the order they will run: the turns named in order keep the places in the
+// thread they hold between them, filled in that order, and every other turn stays where it is. A turn put ahead is then
+// listed where it runs, and listing again from the queue as it stands puts right an order a crossing step left wrong.
+func (s *Store) Arrange(id, thread string, order []string) error {
+	s.guard.Lock()
+	defer s.guard.Unlock()
+	_, err := s.amend(id, thread, func(held *Thread) bool {
+		holds := make(map[string]bool, len(held.Turns))
+		for _, turn := range held.Turns {
+			holds[turn] = true
+		}
+		named := make(map[string]bool, len(order))
+		order := slices.DeleteFunc(slices.Clone(order), func(turn string) bool { return !holds[turn] })
+		for _, turn := range order {
+			named[turn] = true
+		}
+		next, changed := 0, false
+		for at, turn := range held.Turns {
+			if !named[turn] || next >= len(order) {
+				continue
+			}
+			changed = changed || held.Turns[at] != order[next]
+			held.Turns[at] = order[next]
+			next++
+		}
+		return changed
+	})
 	return err
 }
 

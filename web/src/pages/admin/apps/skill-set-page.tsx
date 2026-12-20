@@ -13,6 +13,7 @@ import {
 } from "@/pages/admin/apps/skill-set-skills"
 import type { SkillSetData } from "@/pages/admin/apps/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const crumbs = [{ label: "Apps & skills", href: "/admin/apps?tab=skills" }]
 
@@ -48,7 +49,7 @@ export function SkillSetPage() {
 // TurnSet turns the skill set on, which offers it to people, or off.
 function TurnSet({ name, off }: { name: string; off: boolean }) {
   return (
-    <form
+    <SendOnceForm
       method="post"
       action={withBase(
         `/admin/skill-sets/${name}/${off ? "enable" : "disable"}`
@@ -58,7 +59,7 @@ function TurnSet({ name, off }: { name: string; off: boolean }) {
       <Button type="submit" variant={off ? "default" : "outline"}>
         {off ? "Turn on" : "Turn off"}
       </Button>
-    </form>
+    </SendOnceForm>
   )
 }
 

@@ -174,16 +174,26 @@ func (s *Store) Import(dir string, source Source, by string) (*Integration, Vers
 		return nil, Version{}, err
 	}
 	if err := copyTree(root, root, target); err != nil {
-		os.RemoveAll(filepath.Dir(target))
+		s.discard(held, target)
 		return nil, Version{}, err
 	}
 	held.Versions = append(held.Versions, version)
 	held.History = append(held.History, Event{At: version.Imported, By: by, Action: Imported, Version: id})
 	if err := s.write(held); err != nil {
-		os.RemoveAll(filepath.Dir(target))
+		held.Versions, held.History = held.Versions[:len(held.Versions)-1], held.History[:len(held.History)-1]
+		s.discard(held, target)
 		return nil, Version{}, err
 	}
 	return held, version, nil
+}
+
+// discard removes what a failed import made: the integration's whole folder when it holds no version, and else the version's.
+func (s *Store) discard(held *Integration, target string) {
+	if len(held.Versions) == 0 {
+		os.RemoveAll(filepath.Join(s.root, held.Name))
+		return
+	}
+	os.RemoveAll(filepath.Dir(target))
 }
 
 // Get is one integration.
@@ -208,6 +218,10 @@ func (s *Store) List() ([]*Integration, error) {
 			continue
 		}
 		held, err := s.read(entry.Name())
+		if errors.Is(err, ErrNotFound) {
+			// A folder with no record is an import that ended before it wrote one.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

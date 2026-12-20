@@ -67,7 +67,11 @@ type Repo struct{ Owner, Name string }
 
 func (r Repo) String() string { return r.Owner + "/" + r.Name }
 
-var scp = regexp.MustCompile(`^[\w.-]+@([^:/]+):([^/]+)/(.+?)(?:\.git)?/?$`)
+// repoPart is an owner or a name that is one segment of a repository's path on the forge: it holds nothing that changes which
+// address the App is asked about.
+var repoPart = regexp.MustCompile(`^\.?[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+
+var scp = regexp.MustCompile(`^[\w.-]+@([^:/]+):([^/]+)/([^/]+?)(?:\.git)?/?$`)
 
 // Locate reads a repository address, in any of the forms git takes, and says
 // whether it is on this forge. A local path, or a repository elsewhere, is not
@@ -78,7 +82,7 @@ func (f Forge) Locate(remote string) (Repo, bool) {
 		return Repo{}, false
 	}
 	if found := scp.FindStringSubmatch(remote); found != nil {
-		return Repo{Owner: found[2], Name: found[3]}, strings.EqualFold(found[1], web.Hostname())
+		return named(found[2], found[3], strings.EqualFold(found[1], web.Hostname()))
 	}
 	parsed, err := url.Parse(remote)
 	if err != nil || parsed.Host == "" {
@@ -90,7 +94,15 @@ func (f Forge) Locate(remote string) (Repo, bool) {
 	}
 	owner, name, found := strings.Cut(strings.Trim(parsed.Path, "/"), "/")
 	name = strings.TrimSuffix(strings.TrimSuffix(name, "/"), ".git")
-	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
+	if !found {
+		return Repo{}, false
+	}
+	return named(owner, name, same)
+}
+
+// named is the repository an address names, when its owner and name are each one plain segment.
+func named(owner, name string, same bool) (Repo, bool) {
+	if !repoPart.MatchString(owner) || !repoPart.MatchString(name) {
 		return Repo{}, false
 	}
 	return Repo{Owner: owner, Name: name}, same
@@ -165,13 +177,21 @@ func refusedForNow(err error) bool {
 // git:// and http:// send everything in the clear.
 var protocols = "GIT_ALLOW_PROTOCOL=https:ssh:file"
 
+// StallLimit is how long a clone over http may move less than a kilobyte a second before git gives up on it: a remote that
+// accepts the connection and then says nothing holds the clone otherwise. A clone that is merely large keeps its speed.
+var StallLimit = 60 * time.Second
+
 func clone(ctx context.Context, env []string, remote, dir, into string) error {
 	if env == nil {
 		env = os.Environ()
 	}
-	// The double dash ends the options, so an address is never read as one.
-	command := exec.CommandContext(ctx, "git", "-C", dir, "clone", "--quiet", "--", remote, into)
-	command.Env = append(env, protocols, "GIT_TERMINAL_PROMPT=0")
+	// The double dash ends the options, so an address is never read as one. A local repository is cloned as a remote one is, its
+	// objects copied rather than hard-linked: the runner refuses objects that share a name with another repository's.
+	command := exec.CommandContext(ctx, "git", "-C", dir, "clone", "--quiet", "--no-local", "--", remote, into)
+	// The transport helper git starts holds the output open after git itself is killed; WaitDelay lets go of it.
+	command.WaitDelay = 2 * time.Second
+	command.Env = append(env, protocols, "GIT_TERMINAL_PROMPT=0", "GIT_HTTP_LOW_SPEED_LIMIT=1000",
+		fmt.Sprintf("GIT_HTTP_LOW_SPEED_TIME=%d", max(1, int(StallLimit/time.Second))))
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("git clone: %w: %s", err, strings.TrimSpace(string(output)))
 	}

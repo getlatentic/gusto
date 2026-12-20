@@ -89,9 +89,25 @@ func (s *Sessions) Issue(w http.ResponseWriter, email string) {
 	s.setSigned(w, s.name(), email, s.life)
 }
 
+// IssueDemo signs in a demo's visitor, whose address nobody has proved: the sign-in holds only while the address belongs to a demo.
+func (s *Sessions) IssueDemo(w http.ResponseWriter, email string) {
+	s.setSigned(w, s.name(), email+demoMark, s.life)
+}
+
+// demoMark ends the address of a sign-in made for a demo.
+const demoMark = "\x00demo"
+
 // Who is the address a request is signed in as.
 func (s *Sessions) Who(r *http.Request) (string, bool) {
-	return s.readSigned(r, s.name())
+	email, _, ok := s.WhoKind(r)
+	return email, ok
+}
+
+// WhoKind is the address a request is signed in as, and whether the sign-in was made for a demo.
+func (s *Sessions) WhoKind(r *http.Request) (email string, demo, ok bool) {
+	email, ok = s.readSigned(r, s.name())
+	email, demo = strings.CutSuffix(email, demoMark)
+	return email, demo, ok
 }
 
 // setSigned sets a cookie that holds an address and when it expires, signed so that only this server can have made it.
@@ -116,9 +132,14 @@ func (s *Sessions) readSigned(r *http.Request, name string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	email, until, found := strings.Cut(string(text), "|")
+	// An address may hold a bar, so the expiry is what follows the last one.
+	at := strings.LastIndex(string(text), "|")
+	if at < 0 {
+		return "", false
+	}
+	email, until := string(text[:at]), string(text[at+1:])
 	seconds, err := strconv.ParseInt(until, 10, 64)
-	if !found || err != nil || !s.now().Before(time.Unix(seconds, 0)) {
+	if err != nil || !s.now().Before(time.Unix(seconds, 0)) {
 		return "", false
 	}
 	return email, true
