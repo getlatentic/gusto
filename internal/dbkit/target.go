@@ -77,7 +77,18 @@ func postgresTarget(u *url.URL, file string) (target, error) {
 	if schema != "" {
 		cfg.RuntimeParams["search_path"] = schema
 	}
+	if cfg.RuntimeParams["application_name"] == "" {
+		cfg.RuntimeParams["application_name"] = applicationOf(schema)
+	}
 	return target{dialect: Postgres, pg: cfg, schema: schema, logURL: withoutPassword(u), secrets: secretsOf(u, cfg)}, nil
+}
+
+// applicationOf is the name this program's connections to a schema give Postgres, so a rollback can see who else uses it.
+func applicationOf(schema string) string {
+	if schema == "" {
+		return "gusto"
+	}
+	return "gusto:" + schema
 }
 
 func secretsOf(u *url.URL, cfg *pgx.ConnConfig) []string {

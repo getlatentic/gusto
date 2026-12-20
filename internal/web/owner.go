@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/getlatentic/gusto/internal/team"
@@ -53,26 +54,57 @@ func (s *Server) mayUse(r *http.Request, owner string) bool {
 	if s.admin(r) {
 		return true
 	}
+	return s.isOwner(r, owner)
+}
+
+// isOwner says whether the person asking is the owner, an admin or not.
+func (s *Server) isOwner(r *http.Request, owner string) bool {
 	return owner != "" && (owner != sharedSignIn || s.soleOwner()) && strings.EqualFold(owner, s.askerName(r))
+}
+
+// yourInstances is the agents the person asking made, an admin's too: not everybody's, which ownInstances lists for an admin.
+func (s *Server) yourInstances(r *http.Request) []instance.Instance {
+	return slices.DeleteFunc(s.ownInstances(r, s.instances.List()), func(each instance.Instance) bool { return !s.isOwner(r, each.Who) })
 }
 
 // owned is the instance the path names when the person asking may use it: its owner, in its team.
 func (s *Server) owned(r *http.Request) (instance.Instance, bool) {
 	held, found := s.instances.Get(r.PathValue("id"))
-	if !found || !s.inTeam(r, held.Team) || !s.mayUse(r, held.Who) {
+	if !found || !s.inTeam(r, held.Team) || !s.mayChange(r, held) {
 		return instance.Instance{}, false
 	}
 	return held, true
+}
+
+// mayChange says whether the person asking may change the instance itself: its owner, and of a room, an owner who is still one of its
+// admins. A founder an admin took out of the room, or made a member of it, has no say over it, though they made it.
+func (s *Server) mayChange(r *http.Request, held instance.Instance) bool {
+	if s.admin(r) {
+		return true
+	}
+	if held.Room && len(held.Members) > 0 && held.RoleOf(s.askerName(r)) != instance.RoleAdmin {
+		return false
+	}
+	return s.mayUse(r, held.Who)
 }
 
 // shared is the instance the path names when the person asking owns it or is in it as a room, in its team: what they
 // may read, say something in, and keep files in. Changing the instance itself stays with its owner.
 func (s *Server) shared(r *http.Request) (instance.Instance, bool) {
 	held, found := s.instances.Get(r.PathValue("id"))
-	if !found || !s.inTeam(r, held.Team) || !(s.mayUse(r, held.Who) || s.inRoom(r, held)) {
+	if !found || !s.inTeam(r, held.Team) || !s.mayRead(r, held) {
 		return instance.Instance{}, false
 	}
 	return held, true
+}
+
+// mayRead says whether the person asking may read what is in the instance: its owner, and of a room, anybody in it, but not an owner
+// who is no longer in it.
+func (s *Server) mayRead(r *http.Request, held instance.Instance) bool {
+	if held.Room && len(held.Members) > 0 {
+		return s.admin(r) || s.inRoom(r, held)
+	}
+	return s.mayUse(r, held.Who) || s.inRoom(r, held)
 }
 
 func (s *Server) sharedOr404(w http.ResponseWriter, r *http.Request) (instance.Instance, bool) {
@@ -107,6 +139,17 @@ func (s *Server) mine(w http.ResponseWriter, r *http.Request) (instance.Instance
 	held, found := s.owned(r)
 	if !found {
 		http.NotFound(w, r)
+	}
+	return held, found
+}
+
+// ownProject is mine for the person's own agents: a room is spoken in on its own pages, with its members and their agents, so it is
+// not found here.
+func (s *Server) ownProject(w http.ResponseWriter, r *http.Request) (instance.Instance, bool) {
+	held, found := s.mine(w, r)
+	if found && held.Room {
+		http.NotFound(w, r)
+		return instance.Instance{}, false
 	}
 	return held, found
 }

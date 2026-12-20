@@ -35,6 +35,10 @@ func (s *Server) usageFailed(w http.ResponseWriter, err error) {
 		http.Error(w, "no such session", http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, usage.ErrBadCursor) {
+		http.Error(w, "that page of the list is not one this server gave", http.StatusBadRequest)
+		return
+	}
 	http.Error(w, "the usage could not be read: "+err.Error(), http.StatusInternalServerError)
 }
 
@@ -75,6 +79,19 @@ func (s *Server) usageCallsJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, next, err := s.sessionCalls(r, id, query)
+	if err != nil {
+		s.usageFailed(w, err)
+		return
+	}
+	s.asJSON(w, callsAnswer{Calls: append([]usage.Row{}, rows...), Next: next})
+}
+
+func (s *Server) usageRequestsJSON(w http.ResponseWriter, r *http.Request) {
+	query, ok := s.usageReader(w, r)
+	if !ok {
+		return
+	}
+	rows, next, err := s.usage.store.Recent(r.Context(), query.Filter, query.Page)
 	if err != nil {
 		s.usageFailed(w, err)
 		return

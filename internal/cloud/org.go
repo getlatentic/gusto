@@ -15,11 +15,17 @@ import (
 // memberships is the person a request is signed in as in each organization they are in, and false when nobody is
 // signed in or their account is gone.
 func (s *Server) memberships(r *http.Request) ([]Person, bool) {
-	email, ok := s.Sessions.Who(r)
+	email, demo, ok := s.Sessions.WhoKind(r)
 	if !ok {
 		return nil, false
 	}
 	all, err := s.Store.Memberships(r.Context(), email)
+	if demo {
+		all = slices.DeleteFunc(all, func(person Person) bool {
+			_, _, held := s.Store.DemoLeft(r.Context(), person.Org)
+			return !held
+		})
+	}
 	if err != nil || len(all) == 0 {
 		return nil, false
 	}
@@ -145,7 +151,7 @@ func (s *Server) computersOf(slug string) (int, map[string]string) {
 
 // resend mails the verification link again, up to the limit for the address.
 func (s *Server) resend(w http.ResponseWriter, r *http.Request, person Person) {
-	if !person.Trial() {
+	if org, _, _ := s.Store.Org(r.Context(), person.Org); !person.Trial() || org.Demo != nil {
 		http.Redirect(w, r, "/org", http.StatusSeeOther)
 		return
 	}

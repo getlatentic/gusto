@@ -288,7 +288,7 @@ func folderOf(r *http.Request) folder {
 func (s *Server) agentFor(r *http.Request, harness, setup string, where folder) (instance.Instance, bool) {
 	var best instance.Instance
 	var seen int64
-	for _, each := range s.ownInstances(r, s.instances.List()) {
+	for _, each := range s.yourInstances(r) {
 		fits := each.Setup == setup && (setup != "" || each.Sensitivity == "")
 		if each.Harness != harness || each.Folder != where.Key || each.Repo != "" || !fits {
 			continue
@@ -302,7 +302,7 @@ func (s *Server) agentFor(r *http.Request, harness, setup string, where folder) 
 
 // lastUsed is the person's agents, the one used last first.
 func (s *Server) lastUsed(r *http.Request) []yours {
-	held := s.ownInstances(r, s.instances.List())
+	held := s.yourInstances(r)
 	used := make([]yours, 0, len(held))
 	for _, each := range held {
 		used = append(used, s.lately(each))

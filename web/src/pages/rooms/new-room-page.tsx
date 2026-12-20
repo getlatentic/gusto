@@ -22,13 +22,17 @@ export function NewRoomPage() {
   const navigate = useNavigate()
   const refreshAll = useRefreshAll()
   const [making, setMaking] = useState(false)
+  const [failed, setFailed] = useState("")
   const make = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setMaking(true)
+    setFailed("")
     try {
       const landed = await sendForm(event.currentTarget)
       refreshAll()
       navigate(landed)
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : "The room was not made.")
     } finally {
       setMaking(false)
     }
@@ -44,7 +48,11 @@ export function NewRoomPage() {
         <Loading loaded={loaded}>
           {(page) => (
             <>
-              {page.Refused && <Notice>{page.Refused}</Notice>}
+              {(failed || page.Refused) && (
+                <Notice>
+                  {failed ? `The room was not made. ${failed}` : page.Refused}
+                </Notice>
+              )}
               <Card className="p-6">
                 <form
                   method="post"

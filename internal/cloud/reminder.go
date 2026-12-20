@@ -78,7 +78,7 @@ func (s *Server) confirmAgain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not signed in", http.StatusUnauthorized)
 		return
 	}
-	if !person.Trial() {
+	if org, _, _ := s.Store.Org(r.Context(), slug); !person.Trial() || org.Demo != nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

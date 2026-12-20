@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from "react"
 import { EllipsisIcon } from "lucide-react"
 
+import { SendOnceForm } from "@/components/send-once-form"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -89,11 +90,11 @@ function PostItem({
   const form = useRef<HTMLFormElement>(null)
   return (
     <>
-      <form ref={form} method="post" action={action.action} hidden>
+      <SendOnceForm ref={form} action={action.action} hidden>
         {Object.entries(action.fields).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
         ))}
-      </form>
+      </SendOnceForm>
       <DropdownMenuItem
         variant={action.destructive ? "destructive" : "default"}
         onClick={() => form.current?.requestSubmit()}

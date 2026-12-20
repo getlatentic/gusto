@@ -15,18 +15,10 @@ import (
 // written by a harness nobody trusts, and it reaches the page only through
 // html/template, which escapes it.
 
-// patchView is diff.patch drawn file by file.
+// patchView is a patch of the record drawn file by file.
 type patchView struct {
 	excerpt
 	Files []diffFile
-}
-
-func readPatch(dir task.Dir, id string) (patchView, bool) {
-	patch, found := readExcerpt(dir, id, "diff.patch", drawn)
-	if !found {
-		return patchView{}, false
-	}
-	return patchView{excerpt: patch, Files: parseDiff(patch.Text)}, true
 }
 
 // checkView is the check's answer. The verdict comes from the manifest, so a run

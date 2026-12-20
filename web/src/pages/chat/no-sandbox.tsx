@@ -2,12 +2,13 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import type { ChatData } from "@/pages/chat/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // NoSandbox asks a person to agree, once, before agents run on a computer that cannot put them in a sandbox.
 export function NoSandbox({ wall }: { wall: NonNullable<ChatData["Wall"]> }) {
   return (
     <Card className="w-full max-w-136 p-6">
-      <form
+      <SendOnceForm
         method="post"
         action={withBase("/setup/no-sandbox")}
         className="grid gap-6"
@@ -43,7 +44,7 @@ export function NoSandbox({ wall }: { wall: NonNullable<ChatData["Wall"]> }) {
             I understand, start agents with no sandbox
           </Button>
         </div>
-      </form>
+      </SendOnceForm>
     </Card>
   )
 }

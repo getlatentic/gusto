@@ -32,7 +32,12 @@ export function ProjectApps({ page }: { page: ProjectData }) {
                 onSubmit={form.submit}
                 className="m-0"
               >
-                <Button type="submit" variant="outline" size="sm">
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={form.sending}
+                >
                   {appIsRunning(app.State) ? "Stop" : "Dismiss"}
                 </Button>
               </form>

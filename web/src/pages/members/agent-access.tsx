@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -8,10 +9,20 @@ import { withBase } from "@/lib/base"
 
 const person = "flex h-11 items-center gap-3 px-2"
 
+// useEmptiedWhenLonger is a key that changes when the list grows, so the form that let a person in is drawn again with an empty
+// field; a person removed, or a list read again, leaves what is typed.
+function useEmptiedWhenLonger(length: number) {
+  const [seen, setSeen] = useState({ length, key: 0 })
+  if (length > seen.length) setSeen({ length, key: seen.key + 1 })
+  else if (length < seen.length) setSeen({ length, key: seen.key })
+  return seen.key
+}
+
 // AgentAccess is who may work with the agent: its maker, and the people they let. Its maker, or an admin, lets more people or
 // stops one.
 export function AgentAccess({ agent }: { agent: AgentPage }) {
   const { submit, failed, sending } = useMembersForm()
+  const fresh = useEmptiedWhenLonger(agent.Access.length)
   const action = `/members/agents/${encodeURIComponent(agent.ID)}/access`
   return (
     <section aria-label="Access" className="grid gap-3">
@@ -75,8 +86,7 @@ export function AgentAccess({ agent }: { agent: AgentPage }) {
       </ul>
       {agent.Mine && (
         <form
-          // A person let in empties the field, since the form is drawn again for the longer list.
-          key={agent.Access.length}
+          key={fresh}
           method="post"
           action={withBase(action)}
           onSubmit={submit}

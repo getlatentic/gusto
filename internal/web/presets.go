@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/internal/industry"
 	"github.com/getlatentic/gusto/internal/preset"
@@ -110,6 +111,9 @@ func (s *Server) engineTitle(name string) string {
 	return name
 }
 
+// mostModelName is how many letters the name of a model a preset keeps may have.
+const mostModelName = 200
+
 // savePreset keeps the engine, the model and the role a chat was about to start with, under a name.
 func (s *Server) savePreset(w http.ResponseWriter, r *http.Request) {
 	back := "/chat"
@@ -122,11 +126,16 @@ func (s *Server) savePreset(w http.ResponseWriter, r *http.Request) {
 		s.turnAway(w, r, back, "choose an agent you may use before saving")
 		return
 	}
+	model := strings.TrimSpace(r.FormValue("model"))
+	if utf8.RuneCountInString(model) > mostModelName {
+		s.turnAway(w, r, back, "that model's name is too long")
+		return
+	}
 	role := strings.TrimSpace(r.FormValue("role"))
 	if _, found := industry.Get(role); role != "" && !found {
 		role = ""
 	}
-	saved, err := s.presets.Save(s.keeper.who(r), preset.Preset{Name: r.FormValue("name"), Harness: harness, Model: strings.TrimSpace(r.FormValue("model")), Role: role})
+	saved, err := s.presets.Save(s.keeper.who(r), preset.Preset{Name: r.FormValue("name"), Harness: harness, Model: model, Role: role})
 	if err != nil {
 		s.turnAway(w, r, back, err.Error())
 		return

@@ -24,6 +24,7 @@ import { SavePreset } from "@/pages/chat/save-preset"
 import { Starters } from "@/pages/chat/starters"
 import type { ChatData } from "@/pages/chat/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 function offerOf(page: ChatData): Offer {
   return {
@@ -91,7 +92,7 @@ export function ChatStart({ page }: { page: ChatData }) {
   }
   return (
     <div className="flex w-full max-w-208 flex-col">
-      <form
+      <SendOnceForm
         method="post"
         action={withBase("/chat")}
         className="order-2"
@@ -167,7 +168,7 @@ export function ChatStart({ page }: { page: ChatData }) {
             )
           }
         />
-      </form>
+      </SendOnceForm>
       <div className="order-3">
         <Starters onChoose={write} />
       </div>

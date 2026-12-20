@@ -13,6 +13,7 @@ import { Submit } from "@/cloud/components/forms"
 import type { CloudPage } from "@/cloud/types"
 import { currentStep } from "@/domain/cloud-org"
 import { cn } from "@/lib/utils"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const openDemo = (page: CloudPage) =>
   `/open?org=${encodeURIComponent(page.Org?.Slug ?? "")}`
@@ -74,11 +75,11 @@ export function DemoWaitPage({ page }: { page: CloudPage }) {
               </ButtonLink>
             )}
             {page.Extendable && (
-              <form method="post" action="/demo/extend">
+              <SendOnceForm method="post" action="/demo/extend">
                 <Submit data-testid="extend-demo">
                   Give me 10 more minutes
                 </Submit>
-              </form>
+              </SendOnceForm>
             )}
           </>
         )}
@@ -133,7 +134,7 @@ export function DemoColleaguePage({ page }: { page: CloudPage }) {
             when the demo ends.
           </p>
           <Refusal>{page.Error}</Refusal>
-          <form
+          <SendOnceForm
             method="post"
             action="/demo/colleague"
             className="grid grid-cols-[1fr_auto] items-center gap-3"
@@ -150,7 +151,7 @@ export function DemoColleaguePage({ page }: { page: CloudPage }) {
               data-testid="colleague-email"
             />
             <Submit data-testid="invite-colleague">Invite</Submit>
-          </form>
+          </SendOnceForm>
           {back}
         </>
       ) : (
@@ -175,11 +176,11 @@ export function DemoStopPage() {
         Your organization, its computers and everything your agents made are
         deleted straight away. This cannot be undone.
       </p>
-      <form className="grid" method="post" action="/demo/end">
+      <SendOnceForm className="grid" method="post" action="/demo/end">
         <Submit variant="destructive" data-testid="end-demo">
           End my demo
         </Submit>
-      </form>
+      </SendOnceForm>
       <Quiet className="text-center">
         <TextLink href="/demo/wait">Keep going</TextLink>
       </Quiet>

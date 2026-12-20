@@ -38,6 +38,9 @@ func markdown(text string) template.HTML {
 	// person reading knows the agent's folder, not the box.
 	text = strings.ReplaceAll(text, "/job/workspace/", "")
 	var drawn bytes.Buffer
+	if !drawable(text) {
+		return template.HTML("<pre>" + template.HTMLEscapeString(text) + "</pre>")
+	}
 	if err := replies.Convert([]byte(text), &drawn); err != nil {
 		return template.HTML("<pre>" + template.HTMLEscapeString(text) + "</pre>")
 	}

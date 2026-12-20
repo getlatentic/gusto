@@ -1,3 +1,4 @@
+import { SendOnceForm } from "@/components/send-once-form"
 import { RowMenu, Section, type RowAction } from "@/cloud/pages/org/org-parts"
 import type { CloudBilling, CloudProposal } from "@/cloud/types"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -52,16 +53,12 @@ export function OrgBilling({ billing }: { billing: CloudBilling }) {
       {billing.Admin && (billing.Offers ?? []).length > 0 && (
         <div className="flex flex-wrap gap-2">
           {(billing.Offers ?? []).map((offer) => (
-            <form
-              key={offer.Provider}
-              method="post"
-              action="/org/billing/subscribe"
-            >
+            <SendOnceForm key={offer.Provider} action="/org/billing/subscribe">
               <input type="hidden" name="provider" value={offer.Provider} />
               <Button size="sm" type="submit" data-testid="subscribe">
                 {offer.Words}
               </Button>
-            </form>
+            </SendOnceForm>
           ))}
         </div>
       )}
@@ -118,12 +115,12 @@ function Proposal({
       )}
       <div className="flex flex-wrap gap-2">
         {proposal.Pending && (
-          <form method="post" action="/org/billing/proposals/approve">
+          <SendOnceForm action="/org/billing/proposals/approve">
             <input type="hidden" name="id" value={proposal.ID} />
             <Button size="sm" type="submit" data-testid="approve-proposal">
               Approve and go to {provider}
             </Button>
-          </form>
+          </SendOnceForm>
         )}
         {proposal.Awaiting && proposal.ApproveURL && (
           <a
@@ -133,7 +130,7 @@ function Proposal({
             Approve at {provider}
           </a>
         )}
-        <form method="post" action="/org/billing/proposals/decline">
+        <SendOnceForm action="/org/billing/proposals/decline">
           <input type="hidden" name="id" value={proposal.ID} />
           <Button
             variant="outline"
@@ -143,7 +140,7 @@ function Proposal({
           >
             Decline
           </Button>
-        </form>
+        </SendOnceForm>
       </div>
     </div>
   )

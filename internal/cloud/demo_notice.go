@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // noticeOfDemo mails the address that follows demos up, when there is one, that a visitor has started one. What the visitor typed
@@ -32,7 +33,11 @@ func (s *Server) noticeOfDemo(ctx context.Context, slug string) {
 func oneLine(text string) string {
 	line := strings.Join(strings.Fields(text), " ")
 	if len(line) > 200 {
-		line = line[:200]
+		cut := 200
+		for !utf8.RuneStart(line[cut]) {
+			cut--
+		}
+		line = line[:cut]
 	}
 	return line
 }

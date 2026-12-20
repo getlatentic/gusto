@@ -96,3 +96,13 @@ func TestAPatchCutPartWayThroughAHunkKeepsWhatItHas(t *testing.T) {
 		t.Fatalf("a cut patch read as %+v", files)
 	}
 }
+
+// A binary file's encoded contents, as `git diff --binary` writes them, are not shown as lines, and the file after it is read.
+func TestABinaryFilesEncodedContentsAreNotLines(t *testing.T) {
+	files := parseDiff("diff --git a/image.bin b/image.bin\nnew file mode 100644\nindex 0000000000000000000000000000000000000000..1111111111111111111111111111111111111111\n" +
+		"GIT binary patch\nliteral 4\nLcmZQzWMT#Y01f~L\n\nliteral 0\nHcmV?d00001\n\n" +
+		"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-x\n+y\n")
+	if len(files) != 2 || !files[0].Binary || len(files[0].Hunks) != 0 || len(files[0].Meta) != 3 || files[1].Name != "a.txt" || files[1].Added != 1 {
+		t.Errorf("read %+v", files)
+	}
+}

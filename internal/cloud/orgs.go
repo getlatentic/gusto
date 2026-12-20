@@ -1,10 +1,12 @@
 package cloud
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 )
 
 // orgsPage is where a person in several organizations chooses which one to be in. Somebody in one goes straight
@@ -19,13 +21,22 @@ func (s *Server) orgsPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/org", http.StatusSeeOther)
 		return
 	}
-	orgs, err := s.Store.OrgsOf(r.Context(), all[0].Email)
+	orgs, err := s.orgsIn(r.Context(), all)
 	if err != nil {
 		slog.Error("a person's organizations could not be read", "error", err)
 		s.render(w, http.StatusInternalServerError, "signin", view{Title: "Sign in", Error: "Something went wrong on our side. Try again."})
 		return
 	}
 	s.render(w, http.StatusOK, "orgs", view{Title: "Choose an organization", Email: all[0].Email, Orgs: orgs})
+}
+
+// orgsIn is the organizations a request's memberships are in. A demo's sign-in has only the demo's, whatever else the address
+// it typed has.
+func (s *Server) orgsIn(ctx context.Context, all []Person) ([]Org, error) {
+	orgs, err := s.Store.OrgsOf(ctx, all[0].Email)
+	return slices.DeleteFunc(orgs, func(org Org) bool {
+		return !slices.ContainsFunc(all, func(person Person) bool { return person.Org == org.Slug })
+	}), err
 }
 
 // switchable is one of a person's organizations as the switcher on an organization's pages lists it.
@@ -53,7 +64,7 @@ func (s *Server) orgsJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not signed in", http.StatusUnauthorized)
 		return
 	}
-	orgs, err := s.Store.OrgsOf(r.Context(), all[0].Email)
+	orgs, err := s.orgsIn(r.Context(), all)
 	if err != nil {
 		slog.Error("a person's organizations could not be read", "error", err)
 		http.Error(w, "the organizations could not be read", http.StatusInternalServerError)

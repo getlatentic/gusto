@@ -10,12 +10,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/getlatentic/gusto/internal/atomicfile"
 )
@@ -161,6 +165,229 @@ func (d Dir) PlainOut(n string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// OpenOut opens out/n to read when it is a plain file, checked on the file opened, so what PlainOut said cannot have been swapped
+// since for a pipe that would hold the reader. A link out of out/ is refused.
+func (d Dir) OpenOut(n string) (*os.File, error) {
+	root, err := d.outRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.OpenFile(n, os.O_RDONLY|readFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		return nil, fmt.Errorf("out/%s is not a plain file", n)
+	}
+	return file, nil
+}
+
+// ErrOutTooLarge is what ReadOut says of a file larger than the reader allows.
+var ErrOutTooLarge = errors.New("the file is larger than may be read")
+
+// ReadOut reads out/n whole, as OpenOut opens it, when it is at most most bytes: an agent that can write out/ can leave a file of
+// any size there.
+func (d Dir) ReadOut(n string, most int64) ([]byte, error) {
+	text, skipped, err := d.readOut(n, most)
+	if err == nil && skipped > 0 {
+		return nil, ErrOutTooLarge
+	}
+	return text, err
+}
+
+// ReadOutEnd reads the last most bytes of out/n, as OpenOut opens it, and how many bytes before them it left unread.
+func (d Dir) ReadOutEnd(n string, most int64) (text []byte, skipped int64, err error) {
+	return d.readOut(n, most)
+}
+
+// readOut reads the last most bytes of out/n into a buffer of their size, and says how many bytes came before them.
+func (d Dir) readOut(n string, most int64) ([]byte, int64, error) {
+	file, err := d.OpenOut(n)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	skipped := max(info.Size()-most, 0)
+	text := make([]byte, info.Size()-skipped)
+	read, err := file.ReadAt(text, skipped)
+	if err != nil && err != io.EOF {
+		return nil, 0, err
+	}
+	return text[:read], skipped, nil
+}
+
+// CreateOut makes out/n afresh for the runner to write. An agent that can write out/ can leave a link, a pipe or a folder at the
+// name, which the runner would write through, wait on, or fail at; whatever is there is removed first and the file is made new,
+// so it is neither followed nor waited on. out/ itself must be a folder.
+func (d Dir) CreateOut(n string) (*os.File, error) {
+	root, err := d.writableOutRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	// A process of the agent's still writing into out/ may put the name back between the removal and the open, so the pair is tried
+	// again a few times.
+	for range 5 {
+		if err := removeAll(root, n); err != nil {
+			return nil, err
+		}
+		file, err := root.OpenFile(n, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if !errors.Is(err, fs.ErrExist) {
+			return file, err
+		}
+	}
+	return nil, fmt.Errorf("%s keeps being made again", d.OutFile(n))
+}
+
+// PublishOut puts out/from in place as out/to, whole and at once, so a reader finds the old file, no file, or the new one, and never
+// one that is still being written. Whatever is at out/to is replaced, and nothing is followed.
+func (d Dir) PublishOut(from, to string) error {
+	root, err := d.writableOutRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := removeAll(root, to); err != nil {
+		return err
+	}
+	return root.Rename(from, to)
+}
+
+// PartSuffix ends the name a file of out/ is written under until it is whole: out/n.part is put in place as out/n (PublishOut). A
+// file with this ending is the runner's own and unfinished, and is not part of the record.
+const PartSuffix = ".part"
+
+// IsPart says a name in out/ is a file still being written.
+func IsPart(name string) bool { return strings.HasSuffix(name, PartSuffix) }
+
+// WriteOut writes out/n afresh, as CreateOut makes it, and puts it in place whole, so a reader finds the old file, no file, or the
+// new one, and never one that is empty or half written.
+func (d Dir) WriteOut(n string, data []byte) error {
+	file, err := d.CreateOut(n + PartSuffix)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if closed := file.Close(); err == nil {
+		err = closed
+	}
+	if err == nil {
+		err = d.PublishOut(n+PartSuffix, n)
+	}
+	if err != nil {
+		d.RemoveOut(n + PartSuffix)
+	}
+	return err
+}
+
+// RemoveOut removes whatever is at out/n, not following a link.
+func (d Dir) RemoveOut(n string) error {
+	root, err := d.writableOutRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return removeAll(root, n)
+}
+
+// removeAll removes whatever is at n in root. A folder an agent left there with no permissions to be removed is given them first, as
+// the agent that left it could give them itself.
+func removeAll(root *os.Root, n string) error {
+	err := root.RemoveAll(n)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	allowTree(root, n, 0)
+	err = root.RemoveAll(n)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	// A tree too deep or too wide to be given its permissions is moved aside, so the name is free for the record; it is the agent's
+	// own, and goes with the task's folder.
+	return root.Rename(n, ".removed-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+}
+
+// mostRemovedDepth and mostRemovedEntries bound how far allowTree goes into a folder it is to remove.
+const (
+	mostRemovedDepth   = 512
+	mostRemovedEntries = 65536
+)
+
+// allowTree gives the owner every permission on a folder and the folders in it.
+func allowTree(root *os.Root, name string, depth int) {
+	if info, err := root.Lstat(name); err != nil || !info.IsDir() || depth > mostRemovedDepth {
+		return
+	}
+	_ = root.Chmod(name, 0o700)
+	sub, err := root.OpenRoot(name)
+	if err != nil {
+		return
+	}
+	defer sub.Close()
+	dir, err := sub.Open(".")
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	entries, _ := dir.ReadDir(mostRemovedEntries)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			allowTree(sub, entry.Name(), depth+1)
+		}
+	}
+}
+
+func (d Dir) outRoot() (*os.Root, error) {
+	task, err := os.OpenRoot(string(d))
+	if err != nil {
+		return nil, err
+	}
+	defer task.Close()
+	if info, err := task.Lstat("out"); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a folder", d.Out())
+	}
+	return task.OpenRoot("out")
+}
+
+// writableOutRoot is outRoot for the runner to write in. An agent that can write beside out/ may have put a link or a file in its
+// place, or taken its permissions away; the runner owns the record, so the link or file is removed (not followed) and a folder is
+// made, and a folder is given its owner's permissions back. Every step goes through the task's folder, which no link leaves, so a
+// link swapped in between the steps leads nowhere outside the task.
+func (d Dir) writableOutRoot() (*os.Root, error) {
+	task, err := os.OpenRoot(string(d))
+	if err != nil {
+		return nil, err
+	}
+	defer task.Close()
+	info, err := task.Lstat("out")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := task.Mkdir("out", 0o755); err != nil {
+			return nil, err
+		}
+	case err != nil:
+		return nil, fmt.Errorf("%s is not a folder", d.Out())
+	case !info.IsDir():
+		if err := task.Remove("out"); err != nil {
+			return nil, err
+		}
+		if err := task.Mkdir("out", 0o755); err != nil {
+			return nil, err
+		}
+	case info.Mode().Perm()&0o700 != 0o700:
+		if err := task.Chmod("out", 0o755); err != nil {
+			return nil, err
+		}
+	}
+	return task.OpenRoot("out")
+}
+
 // SetupDir is where a task's skills and server definitions wait for the
 // runner. It sits outside out/ and the working folder, so it is neither signed
 // record nor in the bundle a reviewer downloads.
@@ -198,11 +425,28 @@ func Read(d Dir) (Spec, error) {
 	return spec, nil
 }
 
+// spendable is whether a money cap, when there is one, is a number something can be spent under.
+func spendable(cap *float64) bool {
+	return cap == nil || !(*cap < 0 || math.IsNaN(*cap) || math.IsInf(*cap, 0))
+}
+
+// mostSeconds is the longest time budget a task takes: a year, far below what a duration holds.
+const mostSeconds = 366 * 24 * 60 * 60
+
 // Check refuses a money cap nothing could spend under. A negative cap would
 // refuse every call and read, to whoever set it, like a typo that capped nothing.
 func (b Budget) Check() error {
-	if b.USD != nil && (*b.USD < 0 || math.IsNaN(*b.USD) || math.IsInf(*b.USD, 0)) {
+	if !spendable(b.USD) {
 		return fmt.Errorf("a budget of $%.4f is not a cap anything can spend under", *b.USD)
+	}
+	if !spendable(b.MonthUSD) {
+		return fmt.Errorf("a monthly allowance of $%.4f is not a cap anything can spend under", *b.MonthUSD)
+	}
+	if b.Seconds < 0 || b.Seconds > mostSeconds {
+		return fmt.Errorf("a budget of %d seconds is not a time anything can run for: it is from 0 to %d", b.Seconds, mostSeconds)
+	}
+	if b.Turns < 0 {
+		return fmt.Errorf("a budget of %d turns is not a number of turns", b.Turns)
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // FormDialog is one form of the page in a dialog: what it is for, its fields, and the button that posts it to action. It opens
 // from its own trigger, or from whoever holds open.
@@ -46,7 +47,11 @@ export function FormDialog({
       <DialogContent
         className={cn("max-h-[calc(100dvh-4rem)] overflow-y-auto", className)}
       >
-        <form method="post" action={withBase(action)} className="grid gap-4">
+        <SendOnceForm
+          method="post"
+          action={withBase(action)}
+          className="grid gap-4"
+        >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{words}</DialogDescription>
@@ -58,7 +63,7 @@ export function FormDialog({
             </DialogClose>
             <Button type="submit">{submit}</Button>
           </DialogFooter>
-        </form>
+        </SendOnceForm>
       </DialogContent>
     </Dialog>
   )

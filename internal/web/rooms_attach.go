@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode"
 
 	"github.com/getlatentic/gusto/internal/instance"
 )
@@ -53,9 +54,24 @@ func (s *Server) withAttachments(w http.ResponseWriter, r *http.Request, held in
 
 // withNames is a message with the names of the files it carries on a line of their own.
 func withNames(said string, names []string) string {
-	line := "Attached: " + strings.Join(names, ", ")
+	line := "Attached: " + strings.Join(oneLineNames(names), ", ")
 	if said == "" {
 		return line
 	}
 	return said + "\n\n" + line
+}
+
+// oneLineNames is the names with every control character, a line break as much as any, taken out, so a name cannot start a line of the
+// message it is written into.
+func oneLineNames(names []string) []string {
+	plain := make([]string, len(names))
+	for at, name := range names {
+		plain[at] = oneLineName(name)
+	}
+	return plain
+}
+
+// oneLineName is a name with each run of control characters made one space.
+func oneLineName(name string) string {
+	return strings.Join(strings.FieldsFunc(name, unicode.IsControl), " ")
 }

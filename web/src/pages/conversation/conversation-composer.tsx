@@ -1,11 +1,12 @@
 import {
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
   type FormEvent,
   type Ref,
 } from "react"
-import { useNavigate } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import { PaperclipIcon, SquareIcon, XIcon } from "lucide-react"
 
 import { Composer } from "@/components/chat/composer"
@@ -13,11 +14,15 @@ import { Button } from "@/components/ui/button"
 import { attach, sizeWords } from "@/domain/live-room"
 import { sendForm } from "@/lib/forms"
 import { ChoiceSelect } from "@/pages/chat/choice-select"
+import { afterSent, refusalIn } from "@/pages/conversation/comment-send"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
-import { useRefreshAll } from "@/lib/api"
+import { useHolding } from "@/pages/conversation/use-live-reply"
+import { SeenReply } from "@/pages/conversation/seen-reply"
+import { useRefreshConversation } from "@/pages/conversation/use-refresh-conversation"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // ConversationComposer is where a person writes in a conversation. In a room, words alone go over the live socket when it is
 // up; anything else (files, or no socket) is sent by the form, as is everything in a conversation with one agent.
@@ -49,31 +54,62 @@ export function ConversationComposer({
     },
   }))
   const navigate = useNavigate()
+  const { search } = useLocation()
   const [attached, setAttached] = useState<File[]>([])
   const [unsent, setUnsent] = useState("")
   const [sending, setSending] = useState(false)
   const room = page.Instance.Room
-  // Sending while a reply is written takes the message up now: the reply is stopped, and the agent keeps what it did.
-  const now = !room && page.Waiting
-  const refresh = useRefreshAll()
-  const sent = () => {
-    setText("")
-    setAttached([])
+  // While a reply is written, Send queues the message for when it ends, and Steer takes it up now.
+  const replying = !room && page.Waiting
+  const refreshConversation = useRefreshConversation(page.Path)
+  const refresh = () => refreshConversation()
+  // here is the conversation the box is in now, so that a send that lands after the person left it does not take them back.
+  const here = useRef({ path: page.Path, mounted: true })
+  useEffect(() => {
+    const now = here.current
+    now.path = page.Path
+    now.mounted = true
+    return () => {
+      now.mounted = false
+    }
+  }, [page.Path])
+  const sent = (said: string, files: File[]) => {
+    setText((now) => afterSent(now, said))
+    setAttached((now) => now.filter((file) => !files.includes(file)))
     setUnsent("")
   }
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (sending || (!text.trim() && attached.length === 0)) return
+    const said = text
+    const sentFrom = page.Path
+    const files = attached
     setSending(true)
     try {
       if (room && live.online && attached.length === 0) {
         await live.say(text.trim())
-        sent()
+        sent(said, files)
       } else {
-        const landed = await sendForm(event.currentTarget, attached)
-        sent()
+        const landed = await sendForm(
+          event.currentTarget,
+          attached,
+          (event.nativeEvent as SubmitEvent).submitter
+        )
+        const why = landed ? refusalIn(landed) : ""
+        if (why) {
+          setUnsent(`That was not sent. ${why}`)
+          return
+        }
+        sent(said, files)
         refresh()
-        if (landed && landed.split("#")[0] !== page.Path) navigate(landed)
+        // A note from an earlier send rides in the address; landing on the page without it drops the note.
+        if (
+          landed &&
+          here.current.mounted &&
+          here.current.path === sentFrom &&
+          (landed.split("#")[0] !== page.Path || search !== "")
+        )
+          navigate(landed)
       }
     } catch (err) {
       // Not heard: the words stay in the box, and sending again sends them under the same id.
@@ -94,7 +130,7 @@ export function ConversationComposer({
       onSubmit={send}
       className="relative mx-auto w-full max-w-208"
     >
-      {now && <input type="hidden" name="now" value="1" />}
+      {replying && <SeenReply page={page} />}
       <p
         id="unsent"
         role={shownUnsent ? "alert" : undefined}
@@ -111,7 +147,7 @@ export function ConversationComposer({
         boxRef={box}
         text={text}
         canSend={!sending && (text.trim() !== "" || attached.length > 0)}
-        sendLabel={now ? "Send now, stopping the reply" : "Send"}
+        sendLabel={replying ? "Queue, to send when the reply ends" : "Send"}
         onWrite={(next) => {
           setText(next)
           if (next.trim()) live.typed()
@@ -162,10 +198,7 @@ export function ConversationComposer({
           ) : undefined
         }
         send={
-          !room &&
-          page.Waiting &&
-          text.trim() === "" &&
-          attached.length === 0 ? (
+          replying && text.trim() === "" && attached.length === 0 ? (
             <StopReply page={page} onStopped={refresh} />
           ) : undefined
         }
@@ -173,6 +206,9 @@ export function ConversationComposer({
           <>
             {!room && page.Several && (
               <ModelChoice page={page} onChanged={refresh} />
+            )}
+            {replying && text.trim() !== "" && (
+              <Steer page={page} disabled={sending} />
             )}
           </>
         }
@@ -270,6 +306,38 @@ function ModelChoice({
   )
 }
 
+// Steer sends the message now instead of after the reply: no agent here takes a message in the middle of a reply, so the reply
+// is stopped and the message starts at once in the same session, which keeps what the reply did.
+// While nothing replies here yet, the message goes first and nothing is stopped, which its title says as the live state has it.
+function Steer({
+  page,
+  disabled,
+}: {
+  page: ConversationData
+  disabled: boolean
+}) {
+  const waiting = useHolding(page) !== ""
+  return (
+    <Button
+      type="submit"
+      name="now"
+      value="1"
+      variant="outline"
+      size="xs"
+      className="rounded-full"
+      data-testid="steer"
+      disabled={disabled}
+      title={
+        waiting
+          ? "Send this first, before what waits. Nothing is replying here yet."
+          : "Stop the reply and send this now. The agent keeps what it did."
+      }
+    >
+      Steer
+    </Button>
+  )
+}
+
 // StopReply stops the reply being written. It stands where Send does while the box is empty.
 function StopReply({
   page,
@@ -278,26 +346,47 @@ function StopReply({
   page: ConversationData
   onStopped: () => void
 }) {
+  const [problem, setProblem] = useState("")
   return (
-    <Button
-      type="button"
-      size="icon-sm"
-      className="rounded-full"
-      aria-label="Stop"
-      title="Stop"
-      onClick={() => {
-        const form = document.createElement("form")
-        form.method = "post"
-        form.action = withBase(`/jobs/${encodeURIComponent(page.Latest)}/stop`)
-        const back = document.createElement("input")
-        back.name = "back"
-        back.value = page.Path
-        form.append(back)
-        void sendForm(form).then(onStopped, onStopped)
-      }}
-    >
-      <SquareIcon className="fill-current" />
-    </Button>
+    <>
+      {problem && (
+        <span role="alert" className="mr-2 text-xs text-bad">
+          {problem}
+        </span>
+      )}
+      <Button
+        type="button"
+        size="icon-sm"
+        className="rounded-full"
+        aria-label="Stop"
+        title="Stop"
+        onClick={() => {
+          const form = document.createElement("form")
+          form.method = "post"
+          form.action = withBase(
+            `/jobs/${encodeURIComponent(page.Latest)}/stop`
+          )
+          const back = document.createElement("input")
+          back.name = "back"
+          back.value = page.Path
+          form.append(back)
+          setProblem("")
+          void sendForm(form).then(
+            (landed) => {
+              const why = landed ? refusalIn(landed) : ""
+              if (why) setProblem(`Not stopped: ${why}`)
+              onStopped()
+            },
+            (error: Error) => {
+              setProblem(`Not stopped: ${error.message}`)
+              onStopped()
+            }
+          )
+        }}
+      >
+        <SquareIcon className="fill-current" />
+      </Button>
+    </>
   )
 }
 
@@ -313,7 +402,7 @@ function Archived({ page }: { page: ConversationData }) {
         brings it back.
       </span>
       {page.Settings.Runs && (
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(
             `/rooms/${encodeURIComponent(page.Instance.ID)}/archive`
@@ -329,7 +418,7 @@ function Archived({ page }: { page: ConversationData }) {
           >
             Unarchive
           </Button>
-        </form>
+        </SendOnceForm>
       )}
     </div>
   )

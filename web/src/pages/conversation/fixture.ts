@@ -39,6 +39,7 @@ export function turnOf(id: string, change: Partial<TurnView> = {}): TurnView {
     Refused: null,
     Previews: null,
     Files: null,
+    Changes: null,
     File: "",
     ...change,
   }
@@ -70,6 +71,7 @@ export function conversationOf(
     },
     DirectAgent: null,
     Turns: [turnOf("t1")],
+    Queued: null,
     Starters: null,
     Several: false,
     Models: null,
@@ -84,6 +86,7 @@ export function conversationOf(
     Mentions: null,
     Names: null,
     Stream: null,
+    Live: null,
     Version: "1",
     Headcount: 2,
     Settings: {

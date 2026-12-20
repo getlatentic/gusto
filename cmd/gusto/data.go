@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -234,7 +235,7 @@ func dataRollback(args []string) int {
 	if f.to == "" || set.NArg() > 0 {
 		return usageError("data rollback", "name the release to go back to with -to")
 	}
-	formats, err := datadir.FormatsOf(f.to)
+	release, err := datadir.Named(f.to)
 	if err != nil {
 		return fail(err)
 	}
@@ -242,21 +243,39 @@ func dataRollback(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	dirs := dataDirs(stores)
-	if err := canAllGoBack(dirs, formats); err != nil {
+	alone, err := holdForRollback(stores)
+	if err != nil {
 		return fail(err)
 	}
+	defer alone.Release()
+	dirs, where := dataDirs(stores), indexesOf(stores)
+	ctx := context.Background()
+	if err := errors.Join(canAllGoBack(dirs, release.Formats), canIndexesGoBack(ctx, where, release)); err != nil {
+		return fail(err)
+	}
+	// The indexes go first: each step of theirs is a transaction, so one that fails leaves the folders as they were.
+	if err := rollIndexesBack(ctx, where, release); err != nil {
+		return fail(err)
+	}
+	if err := rollDirsBack(dirs, release); err != nil {
+		return fail(err)
+	}
+	return 0
+}
+
+// rollDirsBack takes each store's directory to the format the release wrote.
+func rollDirsBack(dirs map[datadir.Store]string, release datadir.Release) error {
 	for _, store := range datadir.Stores {
 		dir, kept := dirs[store]
 		if !kept {
 			continue
 		}
-		if err := datadir.Rollback(store, dir, formats[store], releaseName()); err != nil {
-			return fail(err)
+		if err := datadir.Rollback(store, dir, release.Formats[store], releaseName()); err != nil {
+			return err
 		}
-		fmt.Printf("%s is at format %d, as %s wrote it\n", dir, formats[store], f.to)
+		fmt.Printf("%s is at format %d, as %s wrote it\n", dir, release.Formats[store], release.Name)
 	}
-	return 0
+	return nil
 }
 
 // canAllGoBack is whether every store's directory can be taken to the format it had in formats, each refusal said.

@@ -64,12 +64,14 @@ func (s *Server) startInstanceJSON(w http.ResponseWriter, r *http.Request) {
 type stepJSON struct {
 	What   string `json:"what"`
 	Detail string `json:"detail,omitempty"`
+	Failed bool   `json:"failed,omitempty"`
+	Worked bool   `json:"worked,omitempty"`
 }
 
 func stepsJSON(steps []step) []stepJSON {
 	out := make([]stepJSON, 0, len(steps))
 	for _, each := range steps {
-		out = append(out, stepJSON{What: each.What, Detail: each.Detail})
+		out = append(out, stepJSON{What: each.What, Detail: each.Detail, Failed: each.Failed, Worked: each.Worked})
 	}
 	return out
 }
@@ -94,7 +96,7 @@ func (s *Server) ownTask(r *http.Request) (tasks.Record, bool) {
 
 func (s *Server) turnOf(record tasks.Record) turnJSON {
 	dir := record.Dir(s.index.Root())
-	shown := turnJSON{Task: record, Steps: stepsJSON(stepsOf(dir)), Reply: said(dir), Changed: changed(dir)}
+	shown := turnJSON{Task: record, Steps: stepsJSON(stepsOf(dir)), Reply: said(dir), Changed: s.changed(dir)}
 	if shown.Changed == nil {
 		shown.Changed = []string{}
 	}

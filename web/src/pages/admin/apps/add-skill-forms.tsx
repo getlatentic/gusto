@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input"
 import { Choices, Field } from "@/pages/admin/apps/field"
 import type { ImportedChoice } from "@/pages/admin/apps/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // The forms that add a skill, each posted as the browser sends it; the server answers with the new skill set's or plugin's page.
 
@@ -17,7 +18,7 @@ export function WriteSkillSetForm({
   imported: ImportedChoice[]
 }) {
   return (
-    <form
+    <SendOnceForm
       className="grid max-w-xl gap-4"
       method="post"
       action={withBase("/admin/skill-sets")}
@@ -52,7 +53,7 @@ export function WriteSkillSetForm({
       <div>
         <Button type="submit">Create</Button>
       </div>
-    </form>
+    </SendOnceForm>
   )
 }
 
@@ -69,7 +70,7 @@ export function PluginName({ plugin }: { plugin: ImportedChoice }) {
 // GitImportForm imports an Agent Plugin from a repository, pinned to the commit its branch or tag resolves to.
 export function GitImportForm() {
   return (
-    <form
+    <SendOnceForm
       className="grid max-w-xl gap-4"
       method="post"
       action={withBase("/admin/integrations/import")}
@@ -104,14 +105,14 @@ export function GitImportForm() {
       <div>
         <Button type="submit">Import from git</Button>
       </div>
-    </form>
+    </SendOnceForm>
   )
 }
 
 // UploadImportForm imports an Agent Plugin from an archive sent with the form.
 export function UploadImportForm() {
   return (
-    <form
+    <SendOnceForm
       className="grid max-w-xl gap-4"
       method="post"
       action={withBase("/admin/integrations/import")}
@@ -133,6 +134,6 @@ export function UploadImportForm() {
       <div>
         <Button type="submit">Import the upload</Button>
       </div>
-    </form>
+    </SendOnceForm>
   )
 }

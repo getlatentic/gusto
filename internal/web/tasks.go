@@ -66,6 +66,9 @@ func taskOn(held instance.Instance, r *http.Request) (task.Spec, error) {
 	if spec.Brief == "" || len(spec.Check) == 0 {
 		return task.Spec{}, errors.New("a task needs something to do and a command that says it worked")
 	}
+	if !within(spec.Brief, mostBrief) {
+		return task.Spec{}, errors.New("a task's brief is at most 100,000 characters")
+	}
 	if !spec.Sensitivity.Known() {
 		return task.Spec{}, fmt.Errorf("%q is not a sensitivity this server knows", spec.Sensitivity)
 	}

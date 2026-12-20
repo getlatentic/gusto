@@ -42,6 +42,11 @@ export function appRoutes(store: AppStore): RouteObject[] {
                 Component: m.ConversationPage,
               }))
             ),
+            page({ path: "/instances/:id/threads/:thread/changes/:turn" }, () =>
+              import("@/pages/conversation/changes-page").then((m) => ({
+                Component: m.ChangesPage,
+              }))
+            ),
             membersRoute(store),
             page({ path: "/files" }, () =>
               import("@/pages/files/files-page").then((m) => ({
@@ -177,6 +182,11 @@ export function appRoutes(store: AppStore): RouteObject[] {
             page({ path: "usage" }, () =>
               import("@/pages/admin/usage").then((m) => ({
                 Component: m.UsagePage,
+              }))
+            ),
+            page({ path: "requests" }, () =>
+              import("@/pages/admin/requests").then((m) => ({
+                Component: m.RequestsPage,
               }))
             ),
             page({ path: "usage/:session" }, () =>

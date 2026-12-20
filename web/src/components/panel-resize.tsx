@@ -4,7 +4,11 @@ import { clampWidth, keptWidth, type Bounds } from "@/domain/panel-width"
 
 function readKept(key: string, bounds: Bounds): number {
   try {
-    return keptWidth(localStorage.getItem(key), bounds)
+    return keptWidth(
+      localStorage.getItem(key),
+      bounds,
+      window.innerWidth / remPx()
+    )
   } catch {
     return bounds.usual
   }
