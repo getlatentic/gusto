@@ -80,7 +80,18 @@ describe("review 83: forms that spend a rate-limited resource send once", () => 
     render(
       <OrgPage
         page={orgView({
-          Plan: { Subscribe: true, Offer: "Subscribe", Manage: false },
+          Billing: {
+            Admin: true,
+            Active: false,
+            Words: "Free trial",
+            Provider: "",
+            Seats: 0,
+            People: 1,
+            Offers: [{ Provider: "stripe", Words: "Subscribe" }],
+            Manage: false,
+            Cancel: false,
+            Proposals: null,
+          },
         })}
       />
     )
