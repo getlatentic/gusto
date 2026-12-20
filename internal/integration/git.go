@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,7 +32,8 @@ type Clone struct {
 // Fetch clones an address at a branch, a tag or a commit into a new folder under parent, and returns the folder holding the plugin,
 // which is path inside the repository, or its top. The source it returns names the commit that was fetched.
 func (c Clone) Fetch(ctx context.Context, address, ref, subfolder, parent string) (string, Source, error) {
-	if err := c.check(ctx, address); err != nil {
+	pin, err := c.admit(ctx, address)
+	if err != nil {
 		return "", Source{}, err
 	}
 	if ref != "" && (strings.HasPrefix(ref, "-") || strings.ContainsAny(ref, " \t\r\n\x00:~^?*[\\")) {
@@ -46,7 +49,7 @@ func (c Clone) Fetch(ctx context.Context, address, ref, subfolder, parent string
 	if err != nil {
 		return "", Source{}, err
 	}
-	commit, err := c.fetch(ctx, address, ref, into)
+	commit, err := c.fetch(ctx, address, ref, pin, into)
 	if err != nil {
 		os.RemoveAll(into)
 		return "", Source{}, err
@@ -67,7 +70,15 @@ func (c Clone) Fetch(ctx context.Context, address, ref, subfolder, parent string
 	return top, Source{Kind: "git", Address: address, Ref: ref, Commit: commit}, nil
 }
 
-func (c Clone) check(ctx context.Context, address string) error {
+// admit refuses an address that is not one to fetch from, and says what the host is pinned to.
+func (c Clone) admit(ctx context.Context, address string) (string, error) {
+	if err := c.check(address); err != nil {
+		return "", err
+	}
+	return c.pinned(ctx, address)
+}
+
+func (c Clone) check(address string) error {
 	parsed, err := url.Parse(address)
 	if err != nil || (parsed.Host == "" && parsed.Scheme != "file") {
 		return errors.New("the address must be a full git address, such as https://github.com/example/plugin.git")
@@ -88,8 +99,16 @@ func (c Clone) check(ctx context.Context, address string) error {
 	case strings.HasPrefix(address, "-"):
 		return errors.New("the address is not an address")
 	}
-	if c.AllowPrivate || parsed.Scheme == "file" {
-		return nil
+	return nil
+}
+
+// pinned is the address git is told to use for the host, as curl's resolve list takes it, once the host has been looked up and every
+// address it has found is public: git is not left to look the host up again, which a name that changes its answer (DNS rebinding)
+// would use to reach the machine's own network. It is "" where nothing is pinned: a private address an administrator allowed, or a file.
+func (c Clone) pinned(ctx context.Context, address string) (string, error) {
+	parsed, err := url.Parse(address)
+	if err != nil || c.AllowPrivate || parsed.Scheme == "file" {
+		return "", err
 	}
 	resolve := c.Resolve
 	if resolve == nil {
@@ -99,24 +118,57 @@ func (c Clone) check(ctx context.Context, address string) error {
 	}
 	ips, err := resolve(ctx, parsed.Hostname())
 	if err != nil || len(ips) == 0 {
-		return fmt.Errorf("the host %s cannot be found", parsed.Hostname())
+		return "", fmt.Errorf("the host %s cannot be found", parsed.Hostname())
+	}
+	port, found := parsed.Port(), []string{}
+	if port == "" {
+		port = "443"
 	}
 	for _, ip := range ips {
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-			return fmt.Errorf("%s is on a private network, which this does not reach unless an administrator allows it", parsed.Hostname())
+		if !public(ip) {
+			return "", fmt.Errorf("%s is on a private network, which this does not reach unless an administrator allows it", parsed.Hostname())
 		}
+		found = append(found, "["+ip.String()+"]")
 	}
-	return nil
+	return parsed.Hostname() + ":" + port + ":" + strings.Join(found, ","), nil
+}
+
+// notPublic is the IPv4 ranges that are neither the public internet nor private, loopback or link-local to Go: carrier-grade NAT
+// (100.64.0.0/10, where overlay networks live and Alibaba Cloud's metadata service is), benchmarking, IETF protocol assignments
+// and the reserved block.
+var notPublic = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+	// Forms that carry an IPv4 address a translating network reaches: IPv4-compatible, NAT64, 6to4 and Teredo.
+	netip.MustParsePrefix("::/96"), netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("2001::/32"),
+}
+
+// public says whether an address is on the public internet.
+func public(ip net.IP) bool {
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		return false
+	}
+	address, ok := netip.AddrFromSlice(ip)
+	return ok && !slices.ContainsFunc(notPublic, func(prefix netip.Prefix) bool { return prefix.Contains(address.Unmap()) })
+}
+
+// pinFlags is the git option that has curl use the addresses a host was checked as.
+func pinFlags(pin string) []string {
+	if pin == "" {
+		return nil
+	}
+	return []string{"-c", "http.curloptResolve=" + pin}
 }
 
 // fetch gets one commit, at depth one, with nothing of the machine's git configuration and no questions asked, and says which commit
 // it is. It never runs anything the repository holds: no hooks, no filters, no submodules.
-func (c Clone) fetch(ctx context.Context, address, ref, into string) (string, error) {
+func (c Clone) fetch(ctx context.Context, address, ref, pin, into string) (string, error) {
 	run := func(args ...string) (string, error) {
-		command := exec.CommandContext(ctx, "git", append([]string{
+		command := exec.CommandContext(ctx, "git", append(pinFlags(pin), append([]string{
 			"-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.file.allow=" + fileAllowed(address),
 			"-c", "http.followRedirects=false", "-c", "core.fsmonitor=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false",
-		}, args...)...)
+		}, args...)...)...)
 		command.Dir = into
 		command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + into, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=https:file", "LC_ALL=C"}
 		var out, problems bytes.Buffer

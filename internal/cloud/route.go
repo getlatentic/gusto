@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -279,8 +280,12 @@ func (s *Server) entryToken(w http.ResponseWriter, r *http.Request, person Perso
 // cloud, whose sign-in an organization at a path shares. What they may do there is the organization's server's to decide.
 // It is "" for a request with no sign-in, which the organization's server sends to sign in.
 func (s *Server) vouch(r *http.Request, slug string) string {
-	email, ok := s.Sessions.Who(r)
+	email, demo, ok := s.Sessions.WhoKind(r)
 	if !ok {
+		return ""
+	}
+	// A demo's sign-in, whose address nobody has proved, is vouched only to the demo it was made for.
+	if all, _ := s.memberships(r); demo && !slices.ContainsFunc(all, func(person Person) bool { return person.Org == slug }) {
 		return ""
 	}
 	key, err := s.Controller.EntryKey(slug)

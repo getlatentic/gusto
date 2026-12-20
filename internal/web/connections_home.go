@@ -92,7 +92,7 @@ func homeSize(bytes int64) string {
 		value, suffix = value/unit, next
 	}
 	if suffix == "bytes" {
-		return fmt.Sprintf("%d bytes", bytes)
+		return fmt.Sprintf("%d %s", bytes, plural(int(bytes), "byte"))
 	}
 	return fmt.Sprintf("%.1f %s", value, suffix)
 }

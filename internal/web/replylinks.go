@@ -25,6 +25,14 @@ import (
 // was working.
 const folderMark = "gusto-workspace:"
 
+// mostBrackets is how many "[" a text may hold to be drawn as Markdown: the time to draw links that are never closed grows with the
+// square of how many there are, and a text with more is shown as it was written.
+const mostBrackets = 2048
+
+// mostMarkdown is how long a text may be and still be drawn as Markdown: the time to draw some texts grows with the square of their
+// length, and a longer text is shown as written.
+const mostMarkdown = 48 << 10
+
 var hasScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 
 // fileLinks draws the links of one reply of one agent's conversation.
@@ -35,8 +43,45 @@ type fileLinks struct {
 	base string
 }
 
+// drawable says whether a text is short enough, and has few enough link openings, to be drawn as Markdown in a time that does not grow
+// past what a page may take.
+func drawable(text string) bool {
+	return len(text) <= mostMarkdown && strings.Count(text, "[") <= mostBrackets && strings.Count(text, "*")+strings.Count(text, "_") <= mostEmphasis &&
+		!nestedTooDeep(text)
+}
+
+// mostEmphasis is how many "*" and "_" a text may hold to be drawn as Markdown: the time to draw delimiters that are never closed grows
+// with the square of their number.
+const mostEmphasis = 4096
+
+// mostNesting is how many quote and list markers may open a line of a text drawn as Markdown: the time to draw a container inside a
+// container grows with the square of the depth.
+const mostNesting = 32
+
+// nestedTooDeep says whether any line opens with more than mostNesting quote, list or indent marks.
+func nestedTooDeep(text string) bool {
+	for line := range strings.SplitSeq(text, "\n") {
+		marks := 0
+		for _, r := range line {
+			if !strings.ContainsRune("-*+>\t 0123456789.)", r) {
+				break
+			}
+			if r != ' ' {
+				marks++
+			}
+		}
+		if marks > mostNesting {
+			return true
+		}
+	}
+	return false
+}
+
 // replyIn is a reply as HTML, with its links to the agent's files made to open them.
 func (s *Server) replyIn(text, id, dir, back string) template.HTML {
+	if !drawable(text) {
+		return template.HTML("<pre>" + template.HTMLEscapeString(text) + "</pre>")
+	}
 	text = strings.ReplaceAll(text, "](/job/workspace/", "]("+folderMark)
 	text = strings.ReplaceAll(text, "/job/workspace/", "")
 	renderers := goldmark.New(
@@ -106,6 +151,14 @@ func (f fileLinks) isFile(destination string) bool {
 	return destination != "" && !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, "#") && !hasScheme.MatchString(destination)
 }
 
+// unescaped is a destination as the name it is of, since one is written percent-encoded when it holds a space.
+func unescaped(destination string) string {
+	if plain, err := url.PathUnescape(destination); err == nil {
+		return plain
+	}
+	return destination
+}
+
 // address is where a link to the agent's file or folder goes, when it is one that is there.
 func (f fileLinks) address(destination string) (string, bool) {
 	if !f.isFile(destination) {
@@ -118,7 +171,7 @@ func (f fileLinks) address(destination string) (string, bool) {
 	if cut := strings.IndexAny(destination, "?#"); cut >= 0 {
 		destination = destination[:cut]
 	}
-	joined := path.Join(base, destination)
+	joined := path.Join(base, unescaped(destination))
 	if joined == "." || joined == ".." || strings.HasPrefix(joined, "../") {
 		return "", false
 	}

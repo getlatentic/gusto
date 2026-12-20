@@ -31,6 +31,13 @@ func (s *Server) inviteColleague(w http.ResponseWriter, r *http.Request, person 
 		http.Redirect(w, r, "/org", http.StatusSeeOther)
 		return
 	}
+	if !s.sentFromOwnOrg(w, r, person) {
+		return
+	}
+	if !s.invites.Allow(r.Context(), person.Org) {
+		s.drawColleague(w, r, http.StatusTooManyRequests, person, view{Error: "That is a lot of invitations for one hour. Try again later."})
+		return
+	}
 	address := r.PostFormValue("email")
 	secret, err := s.Store.Invite(r.Context(), person.Org, person, address)
 	if err != nil {

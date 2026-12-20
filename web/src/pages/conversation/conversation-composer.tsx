@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { attach, sizeWords } from "@/domain/live-room"
 import { sendForm } from "@/lib/forms"
 import { ChoiceSelect } from "@/pages/chat/choice-select"
+import { afterSent, refusalIn } from "@/pages/conversation/comment-send"
 import { MentionBox } from "@/pages/conversation/mention-box"
 import type { ConversationData } from "@/pages/conversation/types"
 import type { RoomLive } from "@/pages/conversation/use-room-live"
@@ -20,6 +22,7 @@ import { useHolding } from "@/pages/conversation/use-live-reply"
 import { SeenReply } from "@/pages/conversation/seen-reply"
 import { useRefreshConversation } from "@/pages/conversation/use-refresh-conversation"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // ConversationComposer is where a person writes in a conversation. In a room, words alone go over the live socket when it is
 // up; anything else (files, or no socket) is sent by the form, as is everything in a conversation with one agent.
@@ -60,29 +63,52 @@ export function ConversationComposer({
   const replying = !room && page.Waiting
   const refreshConversation = useRefreshConversation(page.Path)
   const refresh = () => refreshConversation()
-  const sent = () => {
-    setText("")
-    setAttached([])
+  // here is the conversation the box is in now, so that a send that lands after the person left it does not take them back.
+  const here = useRef({ path: page.Path, mounted: true })
+  useEffect(() => {
+    const now = here.current
+    now.path = page.Path
+    now.mounted = true
+    return () => {
+      now.mounted = false
+    }
+  }, [page.Path])
+  const sent = (said: string, files: File[]) => {
+    setText((now) => afterSent(now, said))
+    setAttached((now) => now.filter((file) => !files.includes(file)))
     setUnsent("")
   }
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (sending || (!text.trim() && attached.length === 0)) return
+    const said = text
+    const sentFrom = page.Path
+    const files = attached
     setSending(true)
     try {
       if (room && live.online && attached.length === 0) {
         await live.say(text.trim())
-        sent()
+        sent(said, files)
       } else {
         const landed = await sendForm(
           event.currentTarget,
           attached,
           (event.nativeEvent as SubmitEvent).submitter
         )
-        sent()
+        const why = landed ? refusalIn(landed) : ""
+        if (why) {
+          setUnsent(`That was not sent. ${why}`)
+          return
+        }
+        sent(said, files)
         refresh()
         // A note from an earlier send rides in the address; landing on the page without it drops the note.
-        if (landed && (landed.split("#")[0] !== page.Path || search !== ""))
+        if (
+          landed &&
+          here.current.mounted &&
+          here.current.path === sentFrom &&
+          (landed.split("#")[0] !== page.Path || search !== "")
+        )
           navigate(landed)
       }
     } catch (err) {
@@ -320,26 +346,47 @@ function StopReply({
   page: ConversationData
   onStopped: () => void
 }) {
+  const [problem, setProblem] = useState("")
   return (
-    <Button
-      type="button"
-      size="icon-sm"
-      className="rounded-full"
-      aria-label="Stop"
-      title="Stop"
-      onClick={() => {
-        const form = document.createElement("form")
-        form.method = "post"
-        form.action = withBase(`/jobs/${encodeURIComponent(page.Latest)}/stop`)
-        const back = document.createElement("input")
-        back.name = "back"
-        back.value = page.Path
-        form.append(back)
-        void sendForm(form).then(onStopped, onStopped)
-      }}
-    >
-      <SquareIcon className="fill-current" />
-    </Button>
+    <>
+      {problem && (
+        <span role="alert" className="mr-2 text-xs text-bad">
+          {problem}
+        </span>
+      )}
+      <Button
+        type="button"
+        size="icon-sm"
+        className="rounded-full"
+        aria-label="Stop"
+        title="Stop"
+        onClick={() => {
+          const form = document.createElement("form")
+          form.method = "post"
+          form.action = withBase(
+            `/jobs/${encodeURIComponent(page.Latest)}/stop`
+          )
+          const back = document.createElement("input")
+          back.name = "back"
+          back.value = page.Path
+          form.append(back)
+          setProblem("")
+          void sendForm(form).then(
+            (landed) => {
+              const why = landed ? refusalIn(landed) : ""
+              if (why) setProblem(`Not stopped: ${why}`)
+              onStopped()
+            },
+            (error: Error) => {
+              setProblem(`Not stopped: ${error.message}`)
+              onStopped()
+            }
+          )
+        }}
+      >
+        <SquareIcon className="fill-current" />
+      </Button>
+    </>
   )
 }
 
@@ -355,7 +402,7 @@ function Archived({ page }: { page: ConversationData }) {
         brings it back.
       </span>
       {page.Settings.Runs && (
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(
             `/rooms/${encodeURIComponent(page.Instance.ID)}/archive`
@@ -371,7 +418,7 @@ function Archived({ page }: { page: ConversationData }) {
           >
             Unarchive
           </Button>
-        </form>
+        </SendOnceForm>
       )}
     </div>
   )

@@ -1,60 +1,18 @@
 package web
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
-	"os"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/getlatentic/gusto/internal/instance"
 	"github.com/getlatentic/gusto/internal/tasks"
-	"github.com/getlatentic/gusto/pkg/proxy"
 	"github.com/getlatentic/gusto/pkg/spend"
 	"github.com/getlatentic/gusto/pkg/task"
 )
-
-// turn is one thing said and what came back of it.
-type turn struct {
-	tasks.Record
-	Said    string
-	Replied string
-	// Final is the reply's last words, what the agent said after the last step that was followed by any; empty when they
-	// are all of it or cannot be told.
-	Final string
-	// Steps is what the harness did on the way to its reply, and Changed the
-	// files it left different.
-	Steps   []step
-	Changed []string
-	Deleted []string
-	// Files is how a conversation draws Changed: a card for each file, read from the agent's folder.
-	Files *turnFiles
-	// Previews are the folders among Changed that hold a page, which can be looked at.
-	Previews []string
-	// Spent is the proxy's count of what the turn's calls cost.
-	Spent   spend.Tally
-	Metered bool
-	// Stopped is the harness's last words when the turn failed, which is the
-	// reason as near as the record has one.
-	Stopped string
-	// Home is set when the person's kept home being full is why the turn did not run or was stopped.
-	Home *fullHome
-	// Capped is the spending limit that refused the turn's model, in the proxy's own words, when one did, and Limit the same
-	// in a sentence for the people reading the turn.
-	Capped *spend.Refusal
-	Limit  string
-	// Blocked is how many requests to other sites the proxy refused, and Refused
-	// the sites they were for: the guarantee, shown where the work is rather than a page away.
-	Blocked int
-	Refused []blocked
-	// Apps says whose connected apps a room turn could use, shown with its steps.
-	Apps string
-	roomTurn
-}
 
 // conversationState is a conversation as it is now, read for one person: its turns in their places, and where the room's stream
 // and version stood when they were read.
@@ -110,7 +68,7 @@ func (s *Server) fullTurns(held instance.Instance, thread instance.Thread) []tur
 			continue
 		}
 		shown := s.fullTurn(record, ledger)
-		shown.Files = s.fileChips(held.ID, shown.Changed, shown.Deleted)
+		shown.Files = s.fileChips(held.ID, shown.changes)
 		turns = append(turns, shown)
 	}
 	return turns
@@ -217,97 +175,6 @@ func (s *Server) activityOfRoom(held instance.Instance, thread instance.Thread) 
 	return s.roomActivity(thread)
 }
 
-// fullTurn is a turn as the page shows it, read from the turn's own directory.
-func (s *Server) fullTurn(entry tasks.Record, ledger *spend.Ledger) turn {
-	dir := entry.Dir(s.index.Root())
-	shown := turn{Record: entry, Said: entry.Brief, Steps: stepsOf(dir)}
-	shown.Replied, shown.Final = wordsOf(dir, entry)
-	shown.Changed, shown.Deleted = changes(dir)
-	shown.Previews = previewsOf(shown.Changed)
-	shown.Spent, shown.Metered = spentBy(ledger, entry.ID)
-	if entry.State == tasks.Failed || entry.State == tasks.Interrupted {
-		shown.Stopped = stopped(dir)
-		shown.Home = homeFullOf(dir)
-	}
-	if refusal, err := spend.Stopped(dir.OutFile("proxy.jsonl"), entry.Started); err == nil {
-		shown.Capped = refusal
-	}
-	switch {
-	case shown.Capped != nil && shown.Spent.Calls == 0:
-		// The model was never asked, so what the agent said is only the refusal again.
-		shown.Replied, shown.Final = "", ""
-	case shown.Capped != nil:
-		// The page says what stopped the turn under the reply, so the agent printing the refusal again is left out.
-		shown.Replied, shown.Final = withoutRefusal(shown.Replied), withoutRefusal(shown.Final)
-	}
-	shown.Limit = s.limitWords(entry, shown.Capped)
-	if calls := callsOf(dir); calls != nil {
-		shown.Blocked, shown.Refused = len(calls.Denied), calls.Sites()
-	}
-	shown.Apps = s.usedApps(entry, dir)
-	return shown
-}
-
-// withoutRefusal is a reply without the lines where the agent repeats the proxy's refusal.
-func withoutRefusal(replied string) string {
-	var kept []string
-	for _, line := range strings.Split(replied, "\n") {
-		if !strings.Contains(line, proxy.Refusal) {
-			kept = append(kept, line)
-		}
-	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
-}
-
-// said is what the harness replied, read from the turn's own transcript.
-func said(dir task.Dir) string {
-	return bounded(transcript(dir))
-}
-
-// wordsOf is what the harness replied, and for a turn that ended as it meant to, its last words: what it said after the last
-// step before them. A turn stopped or failed has no last words apart from all it wrote, which is the account of how far it got.
-func wordsOf(dir task.Dir, entry tasks.Record) (replied, final string) {
-	text := transcript(dir)
-	if entry.State != tasks.Passed || entry.StoppedBy != "" {
-		return bounded(text), ""
-	}
-	last := finalWords(text, dir)
-	if len(last) == len(bytes.TrimSpace(text)) {
-		last = nil
-	}
-	return bounded(text), bounded(last)
-}
-
-func transcript(dir task.Dir) []byte {
-	if !dir.PlainOut("transcript.log") {
-		return nil
-	}
-	text, err := os.ReadFile(dir.OutFile("transcript.log"))
-	if err != nil {
-		return nil
-	}
-	return text
-}
-
-// bounded is the end of a reply, as a page is not the place to read a megabyte.
-func bounded(text []byte) string {
-	const most = 40 * 1024
-	if len(text) > most {
-		return "…" + string(text[len(text)-most:])
-	}
-	return string(text)
-}
-
-// finalWords is the transcript after the last step that ran before its last words, found by where each step says it ran. A turn
-// with no such step, or whose steps do not say where they ran, has none apart from all of it.
-func finalWords(text []byte, dir task.Dir) []byte {
-	at, found := lastStepBefore(dir, len(bytes.TrimRightFunc(text, unicode.IsSpace)))
-	if !found {
-		return nil
-	}
-	return bytes.TrimSpace(text[min(at, len(text)):])
-}
-
 // say is one turn: an ordinary task that mounts the instance and names the
 // thread, so the queue knows not to run it beside another turn in the same
 // folder.
@@ -338,7 +205,8 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.FormValue("now") == "1" {
 		if note := s.steer(r, record, who, seenIn(r)); note != "" {
-			s.turnAway(w, r, threadPath(thread), note)
+			// The message is queued; the note is for the person and is not a refusal, which the page says with queued=1.
+			http.Redirect(w, r, s.withMessage(threadPath(thread), "refused", note)+"&queued=1", http.StatusSeeOther)
 			return
 		}
 	}
@@ -406,6 +274,9 @@ func (s *Server) stopFor(r *http.Request, record tasks.Record, by string) string
 // task that same asker made with it, and gives that one back, so a send that was retried is one turn. It says whether the
 // task was already there. Sends with an id go one at a time, so two of them arriving together cannot both find nothing.
 func (s *Server) startTurn(asked string, held instance.Instance, thread instance.Thread, brief, key string) (tasks.Record, bool, error) {
+	if held.Room && held.Archived != 0 {
+		return tasks.Record{}, false, errors.New(roomArchivedWords)
+	}
 	if key != "" {
 		s.keyed.Lock()
 		defer s.keyed.Unlock()

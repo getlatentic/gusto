@@ -14,6 +14,7 @@ import { ChooseAgent } from "@/pages/setups/choose-agent"
 import type { TemplateData } from "@/pages/setups/types"
 import { WorkMark } from "@/pages/setups/work-mark"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const crumbs = [{ label: "Presets", href: "/presets" }]
 
@@ -95,7 +96,7 @@ function StartTemplate({ page }: { page: TemplateData }) {
     return <Button disabled>Start</Button>
   }
   return (
-    <form
+    <SendOnceForm
       method="post"
       action={withBase(`/templates/${encodeURIComponent(template.Name)}`)}
       className="m-0"
@@ -104,7 +105,7 @@ function StartTemplate({ page }: { page: TemplateData }) {
       <Button type="submit" data-testid="start-template">
         Start {template.Title}
       </Button>
-    </form>
+    </SendOnceForm>
   )
 }
 

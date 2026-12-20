@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/getlatentic/gusto/internal/usage"
 )
@@ -119,11 +118,11 @@ func usagePeriod(values url.Values) string {
 
 // dateWords is a date the filter holds as a person reads it, or nothing for what is not a date.
 func dateWords(day string) string {
-	when, err := time.Parse("2006-01-02", day)
-	if err != nil {
+	when, err := usageTime(day, false)
+	if err != nil || when.IsZero() {
 		return ""
 	}
-	return when.Format("2 Jan 2006")
+	return when.UTC().Format("2 Jan 2006")
 }
 
 // unpricedNote says which calls the sum leaves out, when it leaves out some but not all, so a sum is never read as complete.

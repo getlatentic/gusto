@@ -21,7 +21,11 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, app apps.App,
 		return
 	}
 	asked := path.Clean("/" + strings.TrimPrefix(r.URL.Path, prefix))
-	folder := filepath.Join(s.instances.AgentFolder(app.Instance), filepath.FromSlash(app.Folder))
+	folder, inside := pageFolder(s.instances.AgentFolder(app.Instance), app.Folder)
+	if !inside {
+		http.NotFound(w, r)
+		return
+	}
 	resolved, found := pageFile(folder, asked)
 	if !found {
 		http.NotFound(w, r)
@@ -47,6 +51,16 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, app apps.App,
 		h.Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals")
 	}
 	http.ServeContent(w, r, resolved, info.ModTime(), file)
+}
+
+// pageFolder is the folder a page is shared from, inside the agent's folder: a link on the way to it, or at it, does not lead out of
+// the agent's folder or into git's directory.
+func pageFolder(root, shared string) (string, bool) {
+	asked := path.Clean("/" + shared)
+	if asked == "/" {
+		return root, true
+	}
+	return resolveInFolder(root, asked)
 }
 
 // pageFile is the file a page's path names in its folder, and the folder's index.html for a folder. Nothing outside the

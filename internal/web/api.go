@@ -58,7 +58,7 @@ func receive(w http.ResponseWriter, r *http.Request) (Submission, error) {
 func (r received) submission() Submission {
 	spec := r.Spec.Spec
 	spec.Team = cmp.Or(r.Spec.Team, spec.Team)
-	return Submission{Spec: spec, Adapter: r.Adapter}
+	return Submission{Spec: notATurn(spec), Adapter: r.Adapter}
 }
 
 // Answer is the id of the task this server took, or the reason it took none.
@@ -127,6 +127,13 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusCreated, Answer{ID: id})
+}
+
+// notATurn is a sent task with no word of which instance, conversation, agent or person it is a turn of: the server alone says
+// which instance's folder a turn mounts and whose budget it counts against.
+func notATurn(spec task.Spec) task.Spec {
+	spec.Session, spec.Thread, spec.Dir, spec.Remembered, spec.Agent, spec.Person = "", "", "", "", "", ""
+	return spec
 }
 
 // wellFormed refuses a sent task whose repository, folder, ref or budget this server does not take.

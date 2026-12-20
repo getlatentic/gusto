@@ -59,7 +59,7 @@ func Refuse(dir task.Dir, reason error) error {
 	if err := os.MkdirAll(dir.Out(), 0o755); err != nil {
 		return errors.Join(reason, err)
 	}
-	if err := os.WriteFile(dir.OutFile("transcript.log"), []byte(said), 0o644); err != nil {
+	if err := dir.WriteOut("transcript.log", []byte(said)); err != nil {
 		return errors.Join(reason, err)
 	}
 	return reason

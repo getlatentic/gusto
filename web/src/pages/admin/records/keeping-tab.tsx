@@ -13,6 +13,7 @@ import { Section } from "@/pages/admin/records/section"
 import { Holds } from "@/pages/admin/records/holds"
 import type { Keeping, PolicyRow } from "@/pages/admin/records/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // KeepingTab is what the tasks take on disk, the policy that removes finished work, the next sweep, and what is held from it.
 export function KeepingTab({ keeping }: { keeping: Keeping }) {
@@ -60,7 +61,7 @@ export function KeepingTab({ keeping }: { keeping: Keeping }) {
 // days is how long a policy keeps something; nothing set keeps it for good.
 const days = (count: number) =>
   count ? (
-    `${count} days`
+    `${count} ${plural(count, "day")}`
   ) : (
     <span className="text-muted-foreground">Forever</span>
   )
@@ -132,10 +133,10 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
                     {action.kind}
                   </TableCell>
                   <TableCell className="@max-md:hidden">
-                    {action.days} days ago
+                    {action.days} {plural(action.days, "day")} ago
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {action.bytes} bytes
+                    {action.bytes} {plural(action.bytes, "byte")}
                   </TableCell>
                 </TableRow>
               ))}
@@ -145,7 +146,7 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
       ) : (
         <p className="m-0 text-muted-foreground">Nothing is due.</p>
       )}
-      <form
+      <SendOnceForm
         method="post"
         action={withBase("/admin/retention/sweep")}
         className="m-0"
@@ -153,7 +154,7 @@ function NextSweep({ keeping }: { keeping: Keeping }) {
         <Button size="sm" variant="outline" type="submit">
           Sweep now
         </Button>
-      </form>
+      </SendOnceForm>
       {keeping.Last && (
         <p className="m-0 text-muted-foreground">
           The last sweep was {keeping.LastAt}:{" "}

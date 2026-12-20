@@ -16,6 +16,7 @@ import {
 import { OnBadge } from "@/pages/admin/apps/on-badge"
 import type { Integration, IntegrationData } from "@/pages/admin/apps/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const crumbs = [{ label: "Apps & skills", href: "/admin/apps?tab=skills" }]
 
@@ -54,7 +55,7 @@ function IntegrationActions({ held }: { held: Integration }) {
   return (
     <div className="flex flex-none items-center gap-2">
       {held.On && (
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(`${base}/disable`)}
           className="m-0"
@@ -62,10 +63,10 @@ function IntegrationActions({ held }: { held: Integration }) {
           <Button variant="outline" size="sm" type="submit">
             Turn off
           </Button>
-        </form>
+        </SendOnceForm>
       )}
       {held.Before && (
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(`${base}/restore`)}
           className="m-0"
@@ -79,7 +80,7 @@ function IntegrationActions({ held }: { held: Integration }) {
             <span className="max-sm:hidden">Put the earlier version back</span>
             <span className="sm:hidden">Earlier version</span>
           </Button>
-        </form>
+        </SendOnceForm>
       )}
     </div>
   )

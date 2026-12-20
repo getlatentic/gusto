@@ -69,6 +69,7 @@ func (s *Server) personViews() []appView {
 		{"/chat", always, s.chatData},
 		{"/rooms/new", always, s.newRoomData},
 		{conversationRoute, always, s.conversationData},
+		{changesRoute, always, s.changesData},
 		{"/members", always, s.membersData},
 		{agentRoute, always, s.agentData},
 		{personRoute, always, s.personData},
@@ -107,6 +108,7 @@ func (s *Server) publicViews() []appView {
 func (s *Server) pageFound(route string) func(*http.Request) bool {
 	return map[string]func(*http.Request) bool{
 		conversationRoute:   s.hasConversation,
+		changesRoute:        s.hasTurnChanges,
 		agentRoute:          s.hasAgent,
 		personRoute:         s.hasPerson,
 		filesRoute:          s.hasPlace,

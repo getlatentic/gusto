@@ -1,7 +1,6 @@
 package audit
 
 import (
-	"os"
 	"path/filepath"
 
 	"github.com/getlatentic/gusto/internal/record"
@@ -136,18 +135,28 @@ func outcomeOf(state Fact[any], manifest record.Manifest) Outcome {
 	}
 }
 
+// patchFiles is each file the patch changes, read as a stream: a patch carries binary files whole.
+func patchFiles(dir task.Dir) ([]string, error) {
+	patch, err := dir.OpenOut("diff.patch")
+	if err != nil {
+		return nil, err
+	}
+	defer patch.Close()
+	return changedFiles(patch)
+}
+
 // changedOf reads the patch. Its hash is the one the manifest holds, which is
 // the run's own, even when the policy rewrote the copy the export carries.
 func changedOf(dir task.Dir, manifest record.Manifest, why string) Changed {
 	sum, named := hashIn(manifest, "diff.patch")
-	patch, err := os.ReadFile(dir.OutFile("diff.patch"))
+	files, err := patchFiles(dir)
 	if !named || err != nil {
 		if !named {
 			why = NotRecorded
 		}
 		return Changed{Patch: absent[string](why), SHA256: absent[string](why), Files: absent[[]string](why)}
 	}
-	return Changed{Patch: known("out/diff.patch"), SHA256: known(sum), Files: known(changedFiles(patch))}
+	return Changed{Patch: known("out/diff.patch"), SHA256: known(sum), Files: known(files)}
 }
 
 // proxyOf counts the proxy's record, or keeps the word for why there is none.

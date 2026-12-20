@@ -20,6 +20,8 @@ type turnFiles struct {
 	Shown   []fileChip
 	More    []fileChip
 	Removed []fileChip
+	// Unlisted is how many more files the reply changed than it has chips for; the changes name them.
+	Unlisted int
 }
 
 // fileChip is one file a reply produced.
@@ -31,13 +33,15 @@ type fileChip struct {
 	Gone string
 }
 
-// fileChips is the chips for the files a reply changed in an agent's folder, or nothing when it changed none.
-func (s *Server) fileChips(instance string, changed, deleted []string) *turnFiles {
+// fileChips is the chips for the files a reply changed in an agent's folder, or nothing when it changed none: one for each file the
+// conversation names, and a count of the rest.
+func (s *Server) fileChips(instance string, changes turnPatchView) *turnFiles {
+	changed, deleted := changes.Changed, changes.Deleted
 	if len(changed) == 0 {
 		return nil
 	}
 	root := s.instances.AgentFolder(instance)
-	files := &turnFiles{}
+	files := &turnFiles{Unlisted: changes.Files - len(changed)}
 	for _, name := range changed {
 		chip := fileChipOf(root, name, slices.Contains(deleted, name))
 		switch {

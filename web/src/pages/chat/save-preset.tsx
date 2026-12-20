@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // SavePreset keeps the current agent, model and role as a preset under a name.
 export function SavePreset({
@@ -17,7 +18,7 @@ export function SavePreset({
 }) {
   return (
     <Card className="mt-3 p-3">
-      <form
+      <SendOnceForm
         method="post"
         action={withBase("/presets")}
         className="flex items-center gap-2"
@@ -38,7 +39,7 @@ export function SavePreset({
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-      </form>
+      </SendOnceForm>
     </Card>
   )
 }

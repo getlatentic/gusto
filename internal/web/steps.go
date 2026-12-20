@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/getlatentic/gusto/pkg/task"
 )
@@ -50,7 +52,7 @@ func describe(done ran) step {
 
 // inWords is a step in words: its verb, or the server and tool it called, and what it was about.
 func inWords(done ran) step {
-	tool := strings.ToLower(strings.TrimSpace(done.Tool))
+	tool := cutToACharacter(strings.ToLower(strings.TrimSpace(done.Tool)), mostStepText)
 	about := subjectOf(done)
 	if server, name, found := strings.Cut(strings.TrimPrefix(tool, "mcp__"), "__"); found && strings.HasPrefix(tool, "mcp__") {
 		shown := step{What: capital(server), Detail: words(name)}
@@ -112,10 +114,24 @@ func tidy(value any) string {
 	}
 	text = inAgentFolder(text)
 	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 120 {
-		text = text[:120] + "…"
+	if len(text) > mostStepText {
+		text = cutToACharacter(text, mostStepText) + "…"
 	}
 	return text
+}
+
+// mostStepText is how many bytes a step's name or detail holds.
+const mostStepText = 120
+
+// cutToACharacter is the first most bytes of text, ended at a whole character.
+func cutToACharacter(text string, most int) string {
+	if len(text) <= most {
+		return text
+	}
+	for most > 0 && !utf8.RuneStart(text[most]) {
+		most--
+	}
+	return text[:most]
 }
 
 // agentFolderRoot is where an agent's folder is on whatever it runs in: /job/workspace in a container, and in a computer
@@ -138,8 +154,9 @@ func words(name string) string {
 }
 
 func capital(text string) string {
-	if text == "" {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
 		return text
 	}
-	return strings.ToUpper(text[:1]) + text[1:]
+	return string(unicode.ToUpper(first)) + text[size:]
 }

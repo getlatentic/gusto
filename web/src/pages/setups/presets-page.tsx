@@ -9,6 +9,7 @@ import { usePageData } from "@/lib/api"
 import { RolePicker } from "@/pages/setups/role-picker"
 import type { PresetRow, PresetsData } from "@/pages/setups/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // PresetsPage is where a new agent is chosen: the person's own presets, each ready-made kind of work, or a skill set of their own.
 export function PresetsPage() {
@@ -71,7 +72,7 @@ function YourPresets({ presets }: { presets: PresetRow[] }) {
               >
                 New chat
               </AppLink>
-              <form
+              <SendOnceForm
                 method="post"
                 action={withBase(
                   `/presets/${encodeURIComponent(preset.ID)}/delete`
@@ -87,7 +88,7 @@ function YourPresets({ presets }: { presets: PresetRow[] }) {
                 >
                   <Trash2Icon />
                 </Button>
-              </form>
+              </SendOnceForm>
             </li>
           ))}
         </ul>

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Link, useNavigate } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 import type { DateRange } from "react-day-picker"
 import { CalendarIcon, CheckIcon, PlusCircleIcon, XIcon } from "lucide-react"
 
@@ -38,6 +38,7 @@ export function UsageToolbar({
   base: string
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const value = (name: string) => view.Values[name]?.[0] ?? ""
   const go = (changes: Record<string, string>) => {
     const query = new URLSearchParams()
@@ -47,6 +48,12 @@ export function UsageToolbar({
     }
     for (const [name, chosen] of Object.entries(changes)) {
       if (chosen) query.set(name, chosen)
+    }
+    // The sort and the page size are the table's, not a filter's, so the server does not put them in Values: they stay as the
+    // address has them.
+    for (const kept of ["sort", "limit"]) {
+      const here = new URLSearchParams(location.search).get(kept)
+      if (here && !(kept in changes)) query.set(kept, here)
     }
     const text = query.toString()
     navigate(text ? `${base}?${text}` : base)
@@ -222,6 +229,16 @@ function DateRangeButton({
           }
           selected={picking}
           disabled={{ after: today }}
+          // A day clicked twice is that one day: the range holds it as both its ends only once a second day is picked.
+          onDayClick={(day) => {
+            const held = picking?.from
+            if (
+              held &&
+              isoDay(held) === isoDay(day) &&
+              (!picking.to || isoDay(picking.to) === isoDay(day))
+            )
+              choose({ from: day, to: day })
+          }}
           onSelect={(range) => {
             setPicking(range)
             if (

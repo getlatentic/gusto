@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,7 @@ import (
 // this deployment cannot start sends the person back to the presets, saying so.
 func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
 	if _, found := s.harnessToSetUp(r); !found {
-		s.turnAway(w, r, "/presets", "this deployment cannot start "+r.URL.Query().Get("harness"))
+		s.turnAway(w, r, "/presets", "this deployment cannot start that kind of agent")
 		return
 	}
 	s.appPage(w, r)
@@ -46,7 +47,7 @@ type setUpHarness struct{ Name, Title, What, Mark string }
 func (s *Server) setUpData(r *http.Request) (map[string]any, error) {
 	entry, found := s.harnessToSetUp(r)
 	if !found {
-		return nil, failed{http.StatusNotFound, "this deployment cannot start " + r.URL.Query().Get("harness")}
+		return nil, failed{http.StatusNotFound, "this deployment cannot start that kind of agent"}
 	}
 	models := s.modelOptionsOf(s.offeredTo(r))
 	setups := []option{}
@@ -105,10 +106,8 @@ func (s *Server) startInstance(w http.ResponseWriter, r *http.Request) {
 // It says why not when it cannot, and which page to send them back to: the page and the API both start an agent this way,
 // so what a person may start does not depend on how they asked.
 func (s *Server) beginInstance(r *http.Request, wanted instance.Instance) (started instance.Instance, back, why string) {
-	if wanted.Repo != "" {
-		if err := repoaccess.Acceptable(wanted.Repo, s.localRepos); err != nil {
-			return started, "/instances/new?harness=" + wanted.Harness, err.Error()
-		}
+	if back, why := s.askedWell(wanted); why != "" {
+		return started, back, why
 	}
 	if wanted.Harness == "" {
 		wanted.Harness = s.firstReady()
@@ -136,6 +135,23 @@ func (s *Server) beginInstance(r *http.Request, wanted instance.Instance) (start
 		return started, "/presets", err.Error()
 	}
 	return started, "", ""
+}
+
+// askedWell is why the title, the repository or the count of agents asked for is not one to start with, and which page to send the person
+// back to, or nothing.
+func (s *Server) askedWell(wanted instance.Instance) (back, why string) {
+	if !within(wanted.Title, mostTitle) {
+		return "/", "a title is at most 120 characters"
+	}
+	if wanted.Who != "" && s.instances.StartedBy(wanted.Who) >= mostAgentsStarted {
+		return "/", fmt.Sprintf("a person starts at most %d agents", mostAgentsStarted)
+	}
+	if wanted.Repo != "" {
+		if err := repoaccess.Acceptable(wanted.Repo, s.localRepos); err != nil {
+			return "/instances/new?harness=" + wanted.Harness, err.Error()
+		}
+	}
+	return "", ""
 }
 
 // instanceName is what a new instance's id begins with: its repository's name, or its agent type's when it has none.
@@ -176,7 +192,16 @@ func (s *Server) openThread(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
-	thread, err := s.instances.NewThread(held.ID, strings.TrimSpace(r.FormValue("title")))
+	if held.Archived != 0 {
+		s.turnAway(w, r, "/instances/"+held.ID, "an archived room is kept as it was")
+		return
+	}
+	title := strings.TrimSpace(r.FormValue("title"))
+	if !within(title, mostTitle) {
+		s.turnAway(w, r, "/instances/"+held.ID, "a title is at most 120 characters")
+		return
+	}
+	thread, err := s.instances.NewThread(held.ID, title)
 	if err != nil {
 		s.turnAway(w, r, "/instances/"+held.ID, err.Error())
 		return

@@ -15,10 +15,10 @@ export interface Conversation {
   openFile: (href: string, name: string) => boolean
   stop: (ref: string, form: HTMLFormElement) => void
   // send sends a form of the page as it stands, without leaving the page.
-  send: (form: HTMLFormElement) => Promise<void>
-  // submit sends one of the room's forms without leaving the page.
-  submit: (event: FormEvent<HTMLFormElement>) => Promise<void>
-  post: (action: string, fields?: Record<string, string>) => Promise<void>
+  send: (form: HTMLFormElement) => Promise<boolean>
+  // submit sends one of the room's forms without leaving the page, and says whether it was sent.
+  submit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>
+  post: (action: string, fields?: Record<string, string>) => Promise<boolean>
   // detail is how much of an agent's work the person reading shows.
   detail: ChatDetail
   setDetail: (detail: ChatDetail) => void

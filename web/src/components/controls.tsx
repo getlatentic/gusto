@@ -2,6 +2,7 @@ import { type ReactNode } from "react"
 import { Link } from "react-router"
 
 import { AppLink } from "@/components/app-link"
+import { Notice } from "@/components/page"
 import { buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -133,6 +134,17 @@ export function Pager({
   )
 }
 
+// StaleNote says that the page on show is not the latest, when a later read of it failed.
+export function StaleNote({ loaded }: { loaded: Loaded<unknown> }) {
+  if (loaded.state !== "ready" || !loaded.stale) return null
+  return (
+    <Notice>
+      The latest changes did not load ({loaded.stale}). What is shown may be out
+      of date.
+    </Notice>
+  )
+}
+
 // Loading draws a page while its data comes, and says why when it could not.
 export function Loading<T>({
   loaded,
@@ -163,6 +175,9 @@ export function Loading<T>({
     )
   }
   return (
-    <div aria-busy={loaded.state === "loading"}>{children(loaded.data)}</div>
+    <div aria-busy={loaded.state === "loading"}>
+      <StaleNote loaded={loaded} />
+      {children(loaded.data)}
+    </div>
   )
 }

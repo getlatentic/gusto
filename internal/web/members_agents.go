@@ -68,7 +68,16 @@ func (s *Server) agentFromForm(r *http.Request, held crew.Agent) (crew.Agent, er
 			return held, err
 		}
 	}
-	return held, nil
+	return held, overlongAboutAgent(r)
+}
+
+// overlongAboutAgent is why a specialty or persona the form sent is too long, or nothing. What was kept is not looked at again, so an
+// agent kept before the limits can still be changed in its other fields.
+func overlongAboutAgent(r *http.Request) error {
+	if !within(r.FormValue("specialty"), mostSpecialty) || !within(r.FormValue("persona"), mostPersona) {
+		return errors.New("a specialty is at most 80 characters, and a persona at most 20,000")
+	}
+	return nil
 }
 
 // giveSkills gives an agent a ready-made role or a skill set. A role is put in place as a skill set the first time it is given.

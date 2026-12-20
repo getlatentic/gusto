@@ -34,6 +34,7 @@ import { usePageData } from "@/lib/api"
 import type { UsageData, UsageView } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { withBase } from "@/lib/base"
+import { plural } from "@/lib/format"
 
 const askedBy = "Asked by"
 const agentOwner = "Agent · owner"
@@ -111,12 +112,14 @@ function Usage({ view, base }: { view: UsageView; base: string }) {
       {view.Building.building && (
         <Notice tone="warn">
           The index is still being built, {view.Building.done} of{" "}
-          {view.Building.total} tasks. What is below is not yet everything.
+          {view.Building.total} {plural(view.Building.total, "task")}. What is
+          below is not yet everything.
         </Notice>
       )}
       {(view.Rows?.length || view.Filtered || view.Values.state?.length) && (
         <UsageToolbar
-          key={JSON.stringify(view.Values)}
+          // The search box is not drawn anew by its own search, or the person typing in it would lose it.
+          key={JSON.stringify({ ...view.Values, q: undefined })}
           view={view}
           base={base}
         />

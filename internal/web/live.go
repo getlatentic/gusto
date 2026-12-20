@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -65,8 +64,8 @@ func (s *Server) turnLive(w http.ResponseWriter, r *http.Request) {
 // a run from before that was kept has no such place, and is given as its steps and then its words.
 func timelineOf(dir task.Dir) liveTurn {
 	said, cut := transcriptOf(dir)
-	ran := ranBy(dir)
-	live := liveTurn{Items: []liveItem{}, Steps: len(ran), Cut: cut.dropped > 0, Skip: cut.dropped}
+	ran, steps := ranByCounted(dir)
+	live := liveTurn{Items: []liveItem{}, Steps: steps, Cut: leftOut(cut, steps, len(ran)), Skip: cut.dropped}
 	placed := true
 	for _, each := range ran {
 		placed = placed && each.At != nil
@@ -76,7 +75,7 @@ func timelineOf(dir task.Dir) liveTurn {
 			shown := describe(each)
 			live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail, Failed: shown.Failed, Worked: shown.Worked})
 		}
-		if text := strings.TrimSpace(said); text != "" {
+		if text := readable(said); text != "" {
 			live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
 		}
 		return live
@@ -87,17 +86,28 @@ func timelineOf(dir task.Dir) liveTurn {
 		for end > at && end < len(said) && !utf8.RuneStart(said[end]) {
 			end++
 		}
-		if text := strings.TrimSpace(said[at:end]); text != "" {
+		if text := readable(said[at:end]); text != "" {
 			live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
 		}
 		at = end
 		shown := describe(each)
 		live.Items = append(live.Items, liveItem{Kind: "step", What: shown.What, Detail: shown.Detail, Failed: shown.Failed, Worked: shown.Worked})
 	}
-	if text := strings.TrimSpace(said[at:]); text != "" {
+	if text := readable(said[at:]); text != "" {
 		live.Items = append(live.Items, liveItem{Kind: "said", Text: text})
 	}
 	return live
+}
+
+// readable is the words of a piece of the transcript with stray bytes that are not text left out. They are left out here, not
+// from the transcript, since a step's place is a byte count into the transcript as it was written.
+func readable(piece string) string {
+	return strings.TrimSpace(strings.ToValidUTF8(piece, ""))
+}
+
+// leftOut is whether the start of a turn is not shown: some of the transcript, or some of the steps, were dropped.
+func leftOut(cut dropped, steps, shown int) bool {
+	return cut.dropped > 0 || steps > shown
 }
 
 // dropped is how many bytes of the start of the transcript were left out.
@@ -109,16 +119,22 @@ func transcriptOf(dir task.Dir) (string, dropped) {
 	if !dir.PlainOut("transcript.log") {
 		return "", dropped{}
 	}
-	text, err := os.ReadFile(dir.OutFile("transcript.log"))
+	text, unread, err := dir.ReadOutEnd("transcript.log", liveRead)
 	if err != nil {
 		return "", dropped{}
 	}
 	skip := 0
-	if len(text) > liveRead {
-		skip = len(text) - liveRead
+	if unread > 0 {
 		for skip < len(text) && text[skip] != ' ' && text[skip] != '\n' {
 			skip++
 		}
+		// Words with no break in them are cut at a character, not left out whole.
+		if skip == len(text) {
+			skip = 0
+			for skip < len(text) && !utf8.RuneStart(text[skip]) {
+				skip++
+			}
+		}
 	}
-	return strings.ToValidUTF8(string(text[skip:]), ""), dropped{dropped: skip}
+	return string(text[skip:]), dropped{dropped: int(unread) + skip}
 }

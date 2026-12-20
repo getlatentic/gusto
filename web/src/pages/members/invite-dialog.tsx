@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { Invite } from "@/pages/members/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // InviteDialog invites a person to the organization. The form goes to gusto cloud, which keeps who is in it, as the browser sends
 // it: gusto cloud asks again whether the person may invite, and sends them back to this page saying the invitation went.
@@ -27,7 +28,7 @@ export function InviteDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="sm:max-w-108" data-testid="invite-dialog">
-        <form
+        <SendOnceForm
           method="post"
           action={withBase(invite.Action)}
           className="grid gap-5"
@@ -59,7 +60,7 @@ export function InviteDialog({
             </DialogClose>
             <Button type="submit">Send the invitation</Button>
           </DialogFooter>
-        </form>
+        </SendOnceForm>
       </DialogContent>
     </Dialog>
   )

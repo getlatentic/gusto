@@ -20,6 +20,12 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, person Person) {
 		return
 	}
 	address := r.PostFormValue("email")
+	// The mail limit is asked before the invitation is made: making one ends the link mailed before it, and a link not mailed would
+	// leave the person with none that works.
+	if held, err := NormalEmail(address); err == nil && !s.mails.Allow(r.Context(), held) {
+		s.drawOrg(r.Context(), w, http.StatusTooManyRequests, person, "That address has been mailed too often. Try again later.")
+		return
+	}
 	secret, err := s.Store.InviteTo(r.Context(), person.Org, person, address, r.PostFormValue("team"))
 	if err != nil {
 		s.drawOrg(r.Context(), w, refusedStatus(err), person, sentence(err))
@@ -27,10 +33,6 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, person Person) {
 	}
 	email, _ := NormalEmail(address)
 	s.record(r, person, changelog.MemberInvited, map[string]string{"email": email, "role": string(Runner)})
-	if !s.mails.Allow(r.Context(), email) {
-		s.drawOrg(r.Context(), w, http.StatusTooManyRequests, person, "That address has been mailed too often. Try again later.")
-		return
-	}
 	org, _, _ := s.Store.Org(r.Context(), person.Org)
 	s.send(email, person.Email+" invited you to "+org.Name+" on gusto",
 		person.Email+" invited you to join "+org.Name+" on gusto:\n\n"+s.link("/invite", secret)+

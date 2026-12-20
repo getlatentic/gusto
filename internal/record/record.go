@@ -153,10 +153,13 @@ func encode(manifest Manifest) ([]byte, error) {
 	return append(text, '\n'), nil
 }
 
+// mostManifest is the largest manifest that is read: an agent that can write out/ can leave a file of any size, or a pipe, at its name.
+const mostManifest = 16 << 20
+
 // Read the manifest. A field this build does not know is ignored, and a version
 // it does not know is refused, for the reasons task.Readable gives.
 func Read(dir task.Dir) (Manifest, error) {
-	text, err := os.ReadFile(dir.OutFile("manifest.json"))
+	text, err := dir.ReadOut("manifest.json", mostManifest)
 	if err != nil {
 		return Manifest{}, err
 	}

@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // CloudCard is one of gusto cloud's pages that is a single step: a card in the middle of the window. A wide card has the room for
 // a booking calendar.
@@ -52,11 +53,11 @@ export function BrandBar() {
 
 export function SignOut({ className }: { className?: string }) {
   return (
-    <form method="post" action="/signout" className={className}>
+    <SendOnceForm method="post" action="/signout" className={className}>
       <Button variant="outline" type="submit" data-testid="sign-out">
         Sign out
       </Button>
-    </form>
+    </SendOnceForm>
   )
 }
 

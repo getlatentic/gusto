@@ -1,9 +1,11 @@
 import type { ReactNode } from "react"
+import { useOutletContext } from "react-router"
 import { ArrowLeftIcon, UsersIcon } from "lucide-react"
 
 import { AppLink } from "@/components/app-link"
-import { Loading } from "@/components/controls"
+import { Loading, StaleNote } from "@/components/controls"
 import { dataOf, type Loaded } from "@/lib/api"
+import type { MembersOutlet } from "@/pages/members/members-layout"
 import type { RoomLink } from "@/pages/members/types"
 
 // The parts an agent's page and a person's page are both made of.
@@ -20,6 +22,7 @@ export function Opening<T>({
   loaded: Loaded<T>
   children: (page: T) => ReactNode
 }) {
+  const outlet = useOutletContext<MembersOutlet | undefined>()
   const page = dataOf(loaded)
   if (page === undefined) {
     return (
@@ -28,7 +31,12 @@ export function Opening<T>({
       </div>
     )
   }
-  return <div aria-busy={loaded.state === "loading"}>{children(page)}</div>
+  return (
+    <div aria-busy={loaded.state === "loading"}>
+      {!outlet?.stale && <StaleNote loaded={loaded} />}
+      {children(page)}
+    </div>
+  )
 }
 
 // BackToMembers is the way back to the list on a narrow window, where the list folds away while somebody is open.

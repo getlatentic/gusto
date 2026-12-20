@@ -211,13 +211,13 @@ describe("a task's page", () => {
     const [html, logo] = within(patch).getAllByTestId("patch-file")
     fireEvent.click(within(html).getByRole("button"))
     expect(html.querySelector("b, p, script")).toBeNull()
-    const rows = [...html.querySelectorAll("tr")].map((row) =>
-      [...row.cells].map((cell) => cell.textContent)
-    )
+    const rows = [
+      ...html.querySelectorAll<HTMLTableRowElement>("tbody tr"),
+    ].map((row) => [...row.cells].map((cell) => cell.textContent))
     expect(rows).toEqual([
       ["", "", "@@ -1 +1 @@"],
-      ["1", "", "<p>old</p>"],
-      ["", "1", "<script>alert('diff')</script>"],
+      ["1", "", "removed: <p>old</p>"],
+      ["", "1", "added: <script>alert('diff')</script>"],
     ])
     expect(html.querySelector('[data-kind="removed"]')!.className).toContain(
       "bg-bad-wash"
@@ -225,7 +225,7 @@ describe("a task's page", () => {
     expect(html.textContent).toContain("+1−1")
     fireEvent.click(within(logo).getByRole("button"))
     expect(logo.textContent).toContain(
-      "A binary file. The patch names it and does not carry its contents."
+      "A binary file, so its contents are not shown here."
     )
   })
 
@@ -345,7 +345,7 @@ describe("a task's page", () => {
       within(proof).getByRole("button", { name: "Verify this run" })
     )
     expect(proof.textContent).toContain(
-      "Verified: signed by acme, and all 1 files match."
+      "Verified: signed by acme, and its file matches."
     )
     expect(proof.textContent).toContain(
       "Check it on your own machine, without gusto."
@@ -388,7 +388,7 @@ describe("a task's page", () => {
     for (const [change, words] of [
       [
         { Signed: false, Signer: "", Key: "" },
-        "All 1 files match. Not signed: this server had no signing key when it ran.",
+        "Its file matches. Not signed: this server had no signing key when it ran.",
       ],
       [
         {
@@ -396,7 +396,7 @@ describe("a task's page", () => {
           Signer: "",
           Unchecked: "its key, stranger, is not in the keyring",
         },
-        "All 1 files match; its key, stranger, is not in the keyring.",
+        "Its file matches; its key, stranger, is not in the keyring.",
       ],
     ] as const) {
       const { unmount } = draw(taskOf({ Proof: { ...proof, ...change } }))

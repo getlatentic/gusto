@@ -155,9 +155,21 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 		s.appPage(w, r)
 		return
 	}
+	file, err := dir.OpenOut(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, dir.OutFile(name))
+	// ServeFile sends a path ending in /index.html to its folder, so the file is given as it is.
+	http.ServeContent(w, r, name, info.ModTime(), file)
 }
 
 // recordFileAsked is the record and the file of it the address names, when the person may see them.
@@ -176,7 +188,11 @@ func shownAsPage(path string) bool {
 	if err != nil || info.IsDir() {
 		return false
 	}
-	head, _ := readSome(path, 8<<10)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	head, _ := readSome(resolved, 8<<10)
 	switch kindOf(filepath.Base(path), head) {
 	case kindText, kindMarkdown, kindTable, kindHTML:
 		return true
@@ -187,10 +203,13 @@ func shownAsPage(path string) bool {
 // recordFileData is one of a run's files as the viewer draws it: as text, whatever it is, under the record it is part of.
 func (s *Server) recordFileData(r *http.Request) (map[string]any, error) {
 	record, dir, name, found := s.recordFileAsked(r)
-	if !found || !shownAsPage(dir.OutFile(name)) {
+	if !found || !dir.PlainOut(name) || !shownAsPage(dir.OutFile(name)) {
 		return nil, failed{http.StatusNotFound, "there is no such file"}
 	}
-	path := dir.OutFile(name)
+	path, err := filepath.EvalSymlinks(dir.OutFile(name))
+	if err != nil {
+		return nil, failed{http.StatusNotFound, "there is no such file"}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, failed{http.StatusNotFound, "there is no such file"}

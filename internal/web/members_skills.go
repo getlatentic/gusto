@@ -27,12 +27,14 @@ func (s *Server) skillChoices() []skillChoice {
 	return choices
 }
 
-// skillsOf is the skill set an agent is given, with its skills, or nothing when it has none.
+// skillsOf is the skill set an agent is given, with its skills, or nothing when it has none or the set is off: a set that is off
+// is not offered to people, runs for nobody, and is not shown.
 func (s *Server) skillsOf(name string) (setup.Setup, bool) {
 	if name == "" || s.setups == nil {
 		return setup.Setup{}, false
 	}
-	return s.setups.Get(name)
+	held, found := s.setups.Get(name)
+	return held, found && !held.Off
 }
 
 func (s *Server) skillTitle(name string) string {

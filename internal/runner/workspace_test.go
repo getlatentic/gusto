@@ -1,6 +1,7 @@
 package runner_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,10 +102,11 @@ func TestStagingAWorkingFolderRunsNothingItsOwnGitConfigurationNames(t *testing.
 	if !strings.Contains(string(patch), "+two") || !strings.Contains(string(patch), "-one") {
 		t.Errorf("the patch does not say what changed:\n%s", patch)
 	}
-	if entries, _ := os.ReadDir(os.TempDir()); len(entries) > 0 {
+	trees := filepath.Join(os.TempDir(), fmt.Sprintf("gusto-runner-%d", os.Getuid()))
+	if entries, _ := os.ReadDir(trees); len(entries) > 0 {
 		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), "gusto-trees-") {
-				if _, err := os.Stat(filepath.Join(os.TempDir(), entry.Name(), "HEAD")); err == nil {
+			if strings.HasPrefix(entry.Name(), "trees-") {
+				if _, err := os.Stat(filepath.Join(trees, entry.Name(), "HEAD")); err == nil {
 					t.Errorf("%s was left behind", entry.Name())
 				}
 			}

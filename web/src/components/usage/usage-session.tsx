@@ -49,9 +49,7 @@ export function UsageSession({ place }: { place: UsagePlace }) {
         }
       />
       <PageBody>
-        <Loading loaded={loaded}>
-          {(page) => <Session key={page.Session.Search} page={page} />}
-        </Loading>
+        <Loading loaded={loaded}>{(page) => <Session page={page} />}</Loading>
       </PageBody>
     </>
   )

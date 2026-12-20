@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/getlatentic/gusto/internal/runner"
@@ -54,7 +53,7 @@ func (s *Server) stopPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := "/jobs/" + r.PathValue("id")
-	if to := r.FormValue("back"); strings.HasPrefix(to, "/") && !strings.HasPrefix(to, "//") {
+	if to := r.FormValue("back"); ownPath(to) {
 		back = to
 	}
 	if status == http.StatusConflict || status == http.StatusOK {

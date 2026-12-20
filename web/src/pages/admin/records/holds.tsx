@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table"
 import type { Hold } from "@/pages/admin/records/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 type Held = Record<string, Hold> | null
 
@@ -110,12 +111,12 @@ function HoldLine({
         {hold.why}
       </TableCell>
       <TableCell className="text-right">
-        <form method="post" action={withBase(release)} className="m-0">
+        <SendOnceForm method="post" action={withBase(release)} className="m-0">
           <input type="hidden" name={field} value={value} />
           <Button size="sm" variant="outline" type="submit">
             Release
           </Button>
-        </form>
+        </SendOnceForm>
       </TableCell>
     </TableRow>
   )
@@ -138,7 +139,7 @@ function HoldForm({
   submit: string
 }) {
   return (
-    <form
+    <SendOnceForm
       method="post"
       action={withBase(action)}
       className="m-0 flex flex-wrap items-end gap-3"
@@ -154,6 +155,6 @@ function HoldForm({
       <Button size="sm" variant="outline" type="submit">
         {submit}
       </Button>
-    </form>
+    </SendOnceForm>
   )
 }

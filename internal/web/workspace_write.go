@@ -39,7 +39,7 @@ func folderPath(root, name string) (string, error) {
 	parts := strings.Split(name, "/")
 	// Every name is checked before any is looked at, so a name that comes after one that does not exist yet is checked too.
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || part == ".git" {
+		if part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git") {
 			return "", errPath
 		}
 	}
@@ -157,6 +157,9 @@ func (s *Server) stillWhatTheWriterSaw(id, name, full string, saw string) (curre
 	case !info.Mode().IsRegular():
 		return "", false, errPath
 	}
+	// The file is read again whatever was remembered: a writer's say-so is checked against what the file holds now, and a file
+	// that was rewritten keeping its size and time must not pass for the one the writer saw.
+	s.known.forget(id + "\x00" + name)
 	sum, err := s.known.of(id+"\x00"+name, full, info)
 	if err != nil {
 		return "", false, err

@@ -26,9 +26,13 @@ export function MessageTools({
         aria-label={copied ? "Copied" : "Copy"}
         title={copied ? "Copied" : "Copy"}
         onClick={() => {
-          void navigator.clipboard?.writeText(copy())
-          setCopied(true)
-          window.setTimeout(() => setCopied(false), 1_500)
+          void navigator.clipboard?.writeText(copy()).then(
+            () => {
+              setCopied(true)
+              window.setTimeout(() => setCopied(false), 1_500)
+            },
+            () => undefined
+          )
         }}
       >
         {copied ? <CheckIcon className="text-ok" /> : <CopyIcon />}

@@ -22,6 +22,7 @@ export function escapeText(text: string): string {
 export function numberedLines(html: string): string[] {
   const open: string[] = []
   return html
+    .replace(/\r\n?/g, "\n")
     .replace(/\n$/, "")
     .split("\n")
     .map((line) => {

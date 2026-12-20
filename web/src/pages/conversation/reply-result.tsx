@@ -11,6 +11,7 @@ import { plural } from "@/lib/format"
 import { useConversation } from "@/pages/conversation/conversation-context"
 import type { ConversationData, TurnView } from "@/pages/conversation/types"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 const alert = "m-0 rounded-sm bg-bad-wash px-4 py-3 text-sm text-bad"
 const disclosure =
@@ -45,7 +46,7 @@ export function ReplyResult({
       <Blocked turn={turn} />
       {page.Sharing &&
         (turn.Previews ?? []).map((preview) => (
-          <form
+          <SendOnceForm
             key={preview}
             method="post"
             action={withBase(`/instances/${page.Instance.ID}/apps`)}
@@ -56,7 +57,7 @@ export function ReplyResult({
             <Button type="submit" variant="outline" size="sm">
               Preview {preview !== "." ? preview : "this page"}
             </Button>
-          </form>
+          </SendOnceForm>
         ))}
     </div>
   )

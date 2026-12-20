@@ -66,6 +66,12 @@ export function TaskProof({ page }: { page: TaskData }) {
               </li>
             ))}
           </ul>
+          {page.FilesCut && (
+            <p className="m-0 mt-2 text-xs text-muted-foreground">
+              Only the first {files.length} of {proof.Files} files are listed;
+              the record holds them all.
+            </p>
+          )}
         </Disclosure>
       </Disclosure>
     </SectionCard>
@@ -93,7 +99,7 @@ function ProofSays({ proof }: { proof: Proof }) {
   if (proof.Unchecked) {
     return (
       <p className="m-0 mb-2 font-medium">
-        All {proof.Files} files match; {proof.Unchecked}.
+        {everyFile(proof.Files, true)}; {proof.Unchecked}.
       </p>
     )
   }
@@ -101,13 +107,13 @@ function ProofSays({ proof }: { proof: Proof }) {
     return (
       <p className={`m-0 mb-2 text-ok ${seal}`}>
         <ShieldCheckIcon aria-hidden="true" /> Verified: signed by{" "}
-        {proof.Signer}, and all {proof.Files} files match.
+        {proof.Signer}, and {everyFile(proof.Files)}.
       </p>
     )
   }
   return (
     <p className="m-0 mb-2 font-medium">
-      All {proof.Files} files match. Not signed: this server had no signing key
+      {everyFile(proof.Files, true)}. Not signed: this server had no signing key
       when it ran.
     </p>
   )
@@ -127,12 +133,19 @@ function VerifyCommand({ command }: { command: string }) {
         size="xs"
         onClick={() =>
           void navigator.clipboard
-            .writeText(command)
+            ?.writeText(command)
             .then(() => setCopied(true))
+            .catch(() => {})
         }
       >
         {copied ? "Copied" : "Copy"}
       </Button>
     </div>
   )
+}
+
+// everyFile says that the files of a record match, as a sentence of its own or as part of one.
+function everyFile(count: number, sentence = false): string {
+  const said = count === 1 ? "its file matches" : `all ${count} files match`
+  return sentence ? said[0].toUpperCase() + said.slice(1) : said
 }

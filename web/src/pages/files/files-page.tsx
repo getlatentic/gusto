@@ -1,8 +1,8 @@
-import { useReducer } from "react"
+import { useReducer, useRef } from "react"
 import { PlusIcon, SquarePenIcon } from "lucide-react"
 
 import { AppLink } from "@/components/app-link"
-import { Loading } from "@/components/controls"
+import { Loading, StaleNote } from "@/components/controls"
 import { PageBar, PageBody } from "@/components/page"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,7 +33,12 @@ export function FilesPage() {
       </>
     )
   }
-  return <Place key={page.Here.at} page={page} />
+  return (
+    <>
+      <StaleNote loaded={loaded} />
+      <Place key={page.Here.at} page={page} />
+    </>
+  )
 }
 
 function Place({ page }: { page: FilesData }) {
@@ -42,7 +47,10 @@ function Place({ page }: { page: FilesData }) {
   const refreshAll = useRefreshAll()
   const { crumbs, title } = trailOf(here)
   // make makes a folder here, then reads every page again: a project made at the top is also a conversation's place.
+  const making = useRef(false)
   const make = async (name: string) => {
+    if (making.current) return
+    making.current = true
     const form = new FormData()
     form.set("at", here.at)
     form.set("name", name)
@@ -58,6 +66,8 @@ function Place({ page }: { page: FilesData }) {
           (err instanceof Error && err.message) ||
           "That folder could not be made.",
       })
+    } finally {
+      making.current = false
     }
   }
   return (

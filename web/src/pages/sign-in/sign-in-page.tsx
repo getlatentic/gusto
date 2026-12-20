@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { ProviderIcon } from "@/pages/sign-in/provider-icon"
 import { PublicPanel } from "@/pages/sign-in/public-panel"
 import { withBase } from "@/lib/base"
+import { SendOnceForm } from "@/components/send-once-form"
 
 // SignInPage is where a person signs in: with the organization's identity provider, or the shared password where there is one.
 // The password is only ever posted, never put in an address. In the desktop app it continues in the person's browser.
@@ -90,7 +91,7 @@ function SharedPassword({ page }: { page: SignIn }) {
   return (
     <>
       {page.Provider && <Separator />}
-      <form
+      <SendOnceForm
         className="grid gap-3"
         method="post"
         action={withBase(signInAction(page))}
@@ -114,7 +115,7 @@ function SharedPassword({ page }: { page: SignIn }) {
         >
           Sign in
         </Button>
-      </form>
+      </SendOnceForm>
     </>
   )
 }

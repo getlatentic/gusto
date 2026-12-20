@@ -92,6 +92,11 @@ func (s *Server) teamOf(r *http.Request) string {
 
 // chooseTeam makes one of the person's teams the one their pages are in, and sends them to its start.
 func (s *Server) chooseTeam(w http.ResponseWriter, r *http.Request) {
+	// A link on another site is not the person's choice.
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
 	s.keepTeam(w, r, s.askerName(r), r.PathValue("id"))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
